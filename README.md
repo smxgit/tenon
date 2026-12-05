@@ -152,3 +152,7 @@ design is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (in French).
 6. v0.6 Build and distribution: minimal builds, OCI images, packages
 7. v0.7 Audit and supply chain: `tenon audit`, SBOM, signatures
 8. v0.8 Dev UI, continuous tests, cross-cutting features
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).
