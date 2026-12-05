@@ -55,6 +55,7 @@ type APIGroup struct {
 func (r *Router) API(prefix string, opts ...Option) *APIGroup {
 	g := &APIGroup{router: r, prefix: prefix}
 	g.cfg = routeConfig{onError: g.writeError}.with(opts)
+	r.addFallback(prefix, g.writeError)
 	return g
 }
 
@@ -122,13 +123,13 @@ func apiRoute[In any, PIn interface {
 }, Out any](g *APIGroup, method, pattern string, h func(context.Context, In) (Out, error), opts []Option) {
 	log := g.router.log
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in In
-		if err := bindInput(PIn(&in), r); err != nil {
+		f := newFrame[In](r, false)
+		if err := bindInput(PIn(&f.in), r); err != nil {
 			g.writeError(w, r, err)
 			return
 		}
-		ctx, st := withState(r, false)
-		out, err := h(ctx, in)
+		st := &f.requestState
+		out, err := h(st, f.in)
 		if err != nil {
 			g.writeError(w, r, err)
 			return

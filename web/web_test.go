@@ -360,6 +360,57 @@ func TestPages(t *testing.T) {
 	})
 }
 
+func TestFallbacks(t *testing.T) {
+	r, _ := newTestRouter(t)
+	api := r.API("/api/users", Public())
+	api.GET("/", func(context.Context, NoInput) ([]user, error) { return nil, nil })
+	api.GET("/{id}", func(_ context.Context, in getUser) (user, error) { return user{ID: in.ID}, nil })
+	api.DELETE("/{id}", func(context.Context, getUser) (NoContent, error) { return NoContent{}, nil })
+	r.Pages("/", Public(), Layout(layout)).GET("/", func(context.Context, NoInput) (View, error) { return text("home"), nil })
+
+	tests := []struct {
+		name, method, path string
+		status             int
+		allow              string
+		problem            bool
+	}{
+		{"api unknown path", "GET", "/api/users/1/posts", 404, "", true},
+		{"api wrong method", "POST", "/api/users/1", 405, "GET, HEAD, DELETE", true},
+		{"api wrong method on prefix", "POST", "/api/users", 405, "GET, HEAD", true},
+		{"api prefix with slash", "GET", "/api/users/", 404, "", true},
+		{"page unknown path", "GET", "/nope", 404, "", false},
+		{"page wrong method", "DELETE", "/", 405, "GET, HEAD", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(r, tt.method, tt.path, "")
+			if rec.Code != tt.status || rec.Header().Get("Allow") != tt.allow {
+				t.Fatalf("got %d Allow=%q, want %d Allow=%q; body %q",
+					rec.Code, rec.Header().Get("Allow"), tt.status, tt.allow, rec.Body.String())
+			}
+			if tt.problem {
+				if p := decodeProblem(t, rec); p.Status != tt.status {
+					t.Fatalf("problem = %+v", p)
+				}
+			} else if !strings.HasPrefix(rec.Body.String(), "<main>") {
+				t.Fatalf("page error not rendered in layout: %q", rec.Body.String())
+			}
+		})
+	}
+	// Matched routes are untouched.
+	if rec := do(r, "GET", "/api/users/7", ""); rec.Code != 200 {
+		t.Fatalf("GET /api/users/7 = %d", rec.Code)
+	}
+	if rec := do(r, "GET", "/api/users", ""); rec.Code != 200 {
+		t.Fatalf("GET /api/users = %d (no redirect expected)", rec.Code)
+	}
+	for _, rt := range r.Routes() {
+		if !strings.HasPrefix(rt.Method, "G") && !strings.HasPrefix(rt.Method, "D") {
+			t.Fatalf("fallback listed as a route: %+v", rt)
+		}
+	}
+}
+
 func TestLocalPath(t *testing.T) {
 	for u, want := range map[string]bool{
 		"/": true, "/a?b=c": true, "//evil": false, "/\\evil": false, "http://x": false, "": false, "/a\r\nX: y": false,

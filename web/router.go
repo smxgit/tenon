@@ -50,12 +50,15 @@ type Router struct {
 	log     *slog.Logger
 	maxBody int64
 
-	mu      sync.Mutex
-	global  []Middleware
-	routes  []Route
-	once    sync.Once
-	handler http.Handler
-	serving bool
+	mu     sync.Mutex
+	global []Middleware
+	routes []Route
+	// fallbacks answers unmatched requests under each group prefix, in the
+	// group's error format. The first group of a prefix wins.
+	fallbacks map[string]func(http.ResponseWriter, *http.Request, error)
+	once      sync.Once
+	handler   http.Handler
+	serving   bool
 }
 
 // NewRouter returns an empty router.
@@ -108,6 +111,7 @@ func (r *Router) build() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.serving = true
+	r.registerFallbacks()
 	var h http.Handler = r.mux
 	h = r.recoverer(h)
 	if r.maxBody > 0 {
@@ -267,9 +271,15 @@ func (st *requestState) Value(key any) any {
 	return st.Context.Value(key)
 }
 
-func withState(r *http.Request, htmx bool) (context.Context, *requestState) {
-	st := &requestState{Context: r.Context(), r: r, htmx: htmx}
-	return st, st
+// frame holds a typed handler's input next to its request state, so that
+// both cost a single allocation.
+type frame[In any] struct {
+	requestState
+	in In
+}
+
+func newFrame[In any](r *http.Request, htmx bool) *frame[In] {
+	return &frame[In]{requestState: requestState{Context: r.Context(), r: r, htmx: htmx}}
 }
 
 func stateFrom(ctx context.Context) *requestState {
@@ -301,4 +311,73 @@ func SetHeader(ctx context.Context, key, value string) {
 
 func (st *requestState) applyHeaders(w http.ResponseWriter) {
 	maps.Copy(w.Header(), st.header)
+}
+
+// fallbackMethods are the methods probed to build the Allow header of a 405.
+var fallbackMethods = []string{
+	http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+	http.MethodPatch, http.MethodDelete, http.MethodOptions,
+}
+
+// addFallback records the error writer of the first group on prefix.
+func (r *Router) addFallback(prefix string, onError func(http.ResponseWriter, *http.Request, error)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.serving {
+		panic("web: group created after the router started serving")
+	}
+	key := strings.TrimSuffix(prefix, "/")
+	if r.fallbacks == nil {
+		r.fallbacks = make(map[string]func(http.ResponseWriter, *http.Request, error))
+	}
+	if _, ok := r.fallbacks[key]; !ok {
+		r.fallbacks[key] = onError
+	}
+}
+
+// registerFallbacks registers, for each group prefix P, method-less
+// patterns P and P/ that catch requests no route matched. ServeMux prefers
+// any more specific route, so they only see unmatched requests. The caller
+// holds r.mu.
+func (r *Router) registerFallbacks() {
+	own := make(map[string]bool)
+	for key := range r.fallbacks {
+		if key == "" {
+			own["/"] = true
+		} else {
+			own[key] = true
+			own[key+"/"] = true
+		}
+	}
+	for key, onError := range r.fallbacks {
+		h := r.fallback(own, onError)
+		if key == "" {
+			r.mux.Handle("/", h)
+			continue
+		}
+		r.mux.Handle(key, h)
+		r.mux.Handle(key+"/", h)
+	}
+}
+
+// fallback answers 405 with an Allow header when another method matches the
+// path, and 404 otherwise.
+func (r *Router) fallback(own map[string]bool, onError func(http.ResponseWriter, *http.Request, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var allowed []string
+		for _, m := range fallbackMethods {
+			probe := *req
+			probe.Method = m
+			if _, pattern := r.mux.Handler(&probe); pattern != "" && !own[pattern] {
+				allowed = append(allowed, m)
+			}
+		}
+		if len(allowed) > 0 {
+			w.Header().Set("Allow", strings.Join(allowed, ", "))
+			onError(w, req, NewError(http.StatusMethodNotAllowed, "method_not_allowed",
+				"method "+req.Method+" is not allowed on this resource"))
+			return
+		}
+		onError(w, req, NotFound("no resource at this path"))
+	})
 }

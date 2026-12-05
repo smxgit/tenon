@@ -91,6 +91,7 @@ func (r *Router) Pages(prefix string, opts ...Option) *PageGroup {
 	g := &PageGroup{router: r, prefix: prefix}
 	g.cfg = routeConfig{errorView: DefaultErrorView}.with(opts)
 	g.cfg.onError = g.errorHandler(g.cfg)
+	r.addFallback(prefix, g.cfg.onError)
 	return g
 }
 
@@ -158,13 +159,14 @@ func pageRoute[In any, PIn interface {
 	cfg.onError = onError
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "HX-Request")
-		var in In
-		if err := bindInput(PIn(&in), r); err != nil {
+		f := newFrame[In](r, isHTMX(r))
+		if err := bindInput(PIn(&f.in), r); err != nil {
 			onError(w, r, err)
 			return
 		}
-		ctx, st := withState(r, isHTMX(r))
-		view, err := h(ctx, in)
+		st := &f.requestState
+		ctx := context.Context(st)
+		view, err := h(ctx, f.in)
 		if err != nil {
 			onError(w, r, err)
 			return
