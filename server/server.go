@@ -2,7 +2,9 @@
 // against slow clients, bounded headers, TLS 1.2 minimum, and no plain HTTP
 // unless the configuration says so.
 //
-// TLS modes in this version: "files" (certificate and key provided) and
+// TLS modes: "acme" (certificates obtained and renewed from an ACME CA such
+// as Let's Encrypt; the default outside dev when server.domains is set),
+// "files" (certificate and key provided, reloaded when they change) and
 // "off" (a proxy terminates TLS; trusted proxies must then be declared).
 // Without a mode, startup fails, except under the dev profile, where the
 // server listens over HTTP on a loopback address only.
@@ -11,20 +13,25 @@ package server
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/smxgit/tenon/acme"
 	"github.com/smxgit/tenon/internal/proxyproto"
 )
 
 // TLS modes.
 const (
+	TLSACME  = "acme"
 	TLSFiles = "files"
 	TLSOff   = "off"
 )
@@ -37,6 +44,13 @@ type Config struct {
 	Addr string `cfg:"addr"`
 	// TLS selects how connections are encrypted.
 	TLS TLSConfig `cfg:"tls"`
+	// Domains are the names the application answers to. With them, the
+	// TLS mode defaults to acme outside dev, and the HTTP redirect only
+	// answers for them.
+	Domains []string `cfg:"domains"`
+	// HTTPAddr is a plain HTTP listener, such as :80, that redirects to
+	// https and answers ACME HTTP-01 challenges. Empty means none.
+	HTTPAddr string `cfg:"http-addr"`
 	// TrustedProxies are the address ranges allowed to set forwarding
 	// headers, such as 10.0.0.0/8. Required with TLS off outside dev.
 	TrustedProxies []netip.Prefix `cfg:"trusted-proxies"`
@@ -62,7 +76,7 @@ type Config struct {
 
 // TLSConfig is the "server.tls" section.
 type TLSConfig struct {
-	// Mode is files or off. acme and local arrive in a later version.
+	// Mode is acme, files or off.
 	Mode string `cfg:"mode"`
 	// CertFile and KeyFile are PEM files, for the files mode.
 	CertFile string `cfg:"cert-file"`
@@ -70,6 +84,30 @@ type TLSConfig struct {
 	// ReloadInterval is how often, at most, the files are checked for a
 	// new certificate (during TLS handshakes). 0 turns reloading off.
 	ReloadInterval time.Duration `cfg:"reload-interval" default:"10s"`
+	// ACME configures the acme mode.
+	ACME ACMEConfig `cfg:"acme"`
+}
+
+// ACMEConfig is the "server.tls.acme" section.
+type ACMEConfig struct {
+	// Email is the account contact, for the CA's expiry and policy mail.
+	Email string `cfg:"email"`
+	// AgreeTOS accepts the CA's terms of service; it must be true.
+	AgreeTOS bool `cfg:"agree-tos"`
+	// Directory is the CA's directory URL, or letsencrypt (the default)
+	// or letsencrypt-staging.
+	Directory string `cfg:"directory" default:"letsencrypt"`
+	// Challenge is tls-alpn-01 (port 443 must reach the server) or
+	// http-01 (port 80 must reach server.http-addr).
+	Challenge string `cfg:"challenge" default:"tls-alpn-01"`
+	// Profile is the CA's certificate profile; empty means its default.
+	Profile string `cfg:"profile"`
+	// StoreDir keeps the account key and certificates. Instances that
+	// serve the same domains should share it.
+	StoreDir string `cfg:"store-dir" default:"data/acme"`
+	// CAFile adds PEM roots to trust when talking to the CA, for an
+	// internal CA or a test one such as Pebble.
+	CAFile string `cfg:"ca-file"`
 }
 
 // ManagementConfig is the "management" section: the port that serves
@@ -101,13 +139,26 @@ type Server struct {
 	proxied []netip.Prefix
 	// headerTimeout bounds the PROXY header.
 	headerTimeout time.Duration
+	// acme manages the certificate in the acme mode.
+	acme *acme.Manager
+	// plain is the HTTP redirect server, if server.http-addr is set.
+	plain *Server
 }
 
 // New validates cfg and returns the application server for h.
 func New(cfg Config, env Env, h http.Handler, log *slog.Logger) (*Server, error) {
 	s := &Server{name: "app", log: log}
 	var tlsConf *tls.Config
+	if cfg.TLS.Mode == "" && len(cfg.Domains) > 0 && !env.Dev {
+		cfg.TLS.Mode = TLSACME
+	}
 	switch cfg.TLS.Mode {
+	case TLSACME:
+		m, err := newACME(cfg, log)
+		if err != nil {
+			return nil, err
+		}
+		s.acme, s.tls, tlsConf = m, true, m.TLSConfig()
 	case TLSFiles:
 		if cfg.TLS.CertFile == "" || cfg.TLS.KeyFile == "" {
 			return nil, errors.New("server: server.tls.mode files needs server.tls.cert-file and server.tls.key-file")
@@ -128,10 +179,11 @@ func New(cfg Config, env Env, h http.Handler, log *slog.Logger) (*Server, error)
 		}
 	case "":
 		if !env.Dev {
-			return nil, errors.New("server: server.tls.mode is required: files, or off behind a TLS-terminating proxy")
+			return nil, errors.New("server: server.tls.mode is required: acme (or set server.domains), files, " +
+				"or off behind a TLS-terminating proxy")
 		}
 	default:
-		return nil, fmt.Errorf("server: unknown server.tls.mode %q: use files or off", cfg.TLS.Mode)
+		return nil, fmt.Errorf("server: unknown server.tls.mode %q: use acme, files or off", cfg.TLS.Mode)
 	}
 
 	if cfg.ProxyProtocol {
@@ -180,7 +232,100 @@ func New(cfg Config, env Env, h http.Handler, log *slog.Logger) (*Server, error)
 	if err := checkTimeouts(s.srv); err != nil {
 		return nil, err
 	}
+	if cfg.HTTPAddr != "" {
+		if !s.tls {
+			return nil, errors.New("server: server.http-addr redirects to https: it needs a TLS mode (acme or files)")
+		}
+		var h http.Handler = redirect(cfg.Domains)
+		if s.acme != nil {
+			h = s.acme.HTTPHandler(h)
+		}
+		s.plain = &Server{name: "http", addr: cfg.HTTPAddr, log: log, srv: &http.Server{
+			Handler:           h,
+			ReadHeaderTimeout: cfg.ReadHeaderTimeout,
+			ReadTimeout:       10 * time.Second,
+			WriteTimeout:      10 * time.Second,
+			IdleTimeout:       cfg.IdleTimeout,
+			MaxHeaderBytes:    16 << 10,
+			ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		}}
+	}
 	return s, nil
+}
+
+// newACME builds the certificate manager of the acme mode.
+func newACME(cfg Config, log *slog.Logger) (*acme.Manager, error) {
+	a := cfg.TLS.ACME
+	if len(cfg.Domains) == 0 {
+		return nil, errors.New("server: server.tls.mode acme needs server.domains")
+	}
+	if a.Challenge == acme.HTTP01 && cfg.HTTPAddr == "" {
+		return nil, errors.New("server: the http-01 challenge needs server.http-addr, reached on port 80")
+	}
+	dir := a.Directory
+	switch dir {
+	case "", "letsencrypt":
+		dir = acme.LetsEncrypt
+	case "letsencrypt-staging":
+		dir = acme.LetsEncryptStaging
+	}
+	var client *http.Client
+	if a.CAFile != "" {
+		pem, err := os.ReadFile(a.CAFile)
+		if err != nil {
+			return nil, fmt.Errorf("server: server.tls.acme.ca-file: %w", err)
+		}
+		roots, err := x509.SystemCertPool()
+		if err != nil {
+			roots = x509.NewCertPool()
+		}
+		if !roots.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("server: server.tls.acme.ca-file %s holds no PEM certificate", a.CAFile)
+		}
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		client = &http.Client{Transport: tr, Timeout: 30 * time.Second}
+	}
+	store, err := acme.NewDirStore(a.StoreDir)
+	if err != nil {
+		return nil, err
+	}
+	m, err := acme.NewManager(acme.ManagerOptions{
+		Domains: slices.Clone(cfg.Domains), Email: a.Email, AgreeTOS: a.AgreeTOS, DirectoryURL: dir,
+		Challenge: a.Challenge, Profile: a.Profile, Store: store, HTTPClient: client, Log: log,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
+	return m, nil
+}
+
+// redirect sends plain HTTP requests to https, for the given hosts only
+// when there are some.
+func redirect(domains []string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := strings.ToLower(r.Host)
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if len(domains) > 0 && !slices.Contains(domains, host) {
+			http.Error(w, "unknown host", http.StatusMisdirectedRequest)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			http.Error(w, "use https", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusMovedPermanently)
+	})
+}
+
+// CheckHealth reports a certificate the acme mode failed to renew in time.
+func (s *Server) CheckHealth(ctx context.Context) error {
+	if s.acme == nil {
+		return nil
+	}
+	return s.acme.CheckHealth(ctx)
 }
 
 // NewManagement returns the management server for h. It never uses TLS:
@@ -246,6 +391,12 @@ func (s *Server) Listen() error {
 		ln = &proxyproto.Listener{Listener: ln, Trusted: s.proxied, Timeout: s.headerTimeout}
 	}
 	s.ln = ln
+	if s.plain != nil {
+		if err := s.plain.Listen(); err != nil {
+			ln.Close()
+			return err
+		}
+	}
 	return nil
 }
 
@@ -264,6 +415,19 @@ func (s *Server) Serve() error {
 		}
 	}
 	s.log.Info("listening", "server", s.name, "addr", s.ln.Addr().String(), "tls", s.tls)
+	if s.plain != nil {
+		go func() {
+			if err := s.plain.Serve(); err != nil {
+				s.log.Error("http redirect server stopped", "error", err.Error())
+			}
+		}()
+	}
+	// The first certificate needs the listeners: challenges come to them.
+	if s.acme != nil {
+		if err := s.acme.Start(context.Background()); err != nil {
+			return err
+		}
+	}
 	var err error
 	if s.tls {
 		err = s.srv.ServeTLS(s.ln, "", "")
@@ -279,6 +443,16 @@ func (s *Server) Serve() error {
 // Shutdown stops accepting connections and waits for in-flight requests
 // until ctx is done.
 func (s *Server) Shutdown(ctx context.Context) error {
+	var errs []error
+	if s.acme != nil {
+		errs = append(errs, s.acme.Stop(ctx))
+	}
+	if s.plain != nil {
+		errs = append(errs, s.plain.Shutdown(ctx))
+	}
+	if err := errors.Join(errs...); err != nil {
+		s.log.Warn("shutdown", "error", err.Error())
+	}
 	err := s.srv.Shutdown(ctx)
 	if s.ln != nil {
 		_ = s.ln.Close() // in case Serve never ran; already closed otherwise
