@@ -73,7 +73,7 @@ func Run(ctx context.Context, o Options) error {
 		r.o.OnListen(ln.Addr())
 	}
 
-	w, err := watch.New(watch.Options{Root: r.dir, Interval: r.o.Interval})
+	w, err := watch.New(watch.Options{Root: r.dir, Interval: r.o.Interval, Ignore: r.ignore})
 	if err != nil {
 		return err
 	}
@@ -98,6 +98,10 @@ type runner struct {
 	work  string
 	root  *os.Root
 	proxy *devproxy.Proxy
+	// generated is the slash path, relative to dir, of the Tailwind
+	// output: the watcher skips it so that writing it does not start
+	// another cycle.
+	generated string
 
 	n       int
 	mu      sync.Mutex
@@ -127,6 +131,20 @@ func newRunner(o Options) (*runner, error) {
 	if err != nil {
 		return nil, err
 	}
+	var generated string
+	if len(o.Tailwind) > 0 {
+		out := tailwindOutput(o.Tailwind)
+		if out == "" {
+			return nil, errors.New("tenon dev: the Tailwind command needs -o or --output, the stylesheet it writes")
+		}
+		if !filepath.IsAbs(out) {
+			out = filepath.Join(dir, out)
+		}
+		rel, err := filepath.Rel(dir, out)
+		if err == nil && !strings.HasPrefix(rel, "..") {
+			generated = filepath.ToSlash(rel)
+		}
+	}
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
 		return nil, fmt.Errorf("tenon dev: %s is not a module root (no go.mod)", dir)
 	}
@@ -140,7 +158,7 @@ func newRunner(o Options) (*runner, error) {
 		root.Close()
 		return nil, err
 	}
-	return &runner{o: o, log: o.Log, dir: dir, work: work, root: root, proxy: devproxy.New(o.Log)}, nil
+	return &runner{o: o, log: o.Log, dir: dir, work: work, root: root, proxy: devproxy.New(o.Log), generated: generated}, nil
 }
 
 func (r *runner) cleanup() {
@@ -440,4 +458,24 @@ func (t *tailBuffer) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return string(t.buf)
+}
+
+// ignore skips files that the dev loop writes itself.
+func (r *runner) ignore(rel string, isDir bool) bool {
+	return !isDir && rel == r.generated
+}
+
+// tailwindOutput returns the -o / --output argument of a Tailwind command.
+func tailwindOutput(args []string) string {
+	for i, a := range args {
+		switch {
+		case (a == "-o" || a == "--output") && i+1 < len(args):
+			return args[i+1]
+		case strings.HasPrefix(a, "--output="):
+			return strings.TrimPrefix(a, "--output=")
+		case strings.HasPrefix(a, "-o") && len(a) > 2 && !strings.HasPrefix(a, "--"):
+			return a[2:]
+		}
+	}
+	return ""
 }

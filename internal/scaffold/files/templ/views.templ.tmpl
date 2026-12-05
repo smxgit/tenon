@@ -2,7 +2,7 @@ package main
 
 import "github.com/smxgit/tenon/web"
 
-templ page(content templ.Component) {
+templ page(content templ.Component, css string) {
 	<!DOCTYPE html>
 	<html lang="en">
 		<head>
@@ -10,10 +10,7 @@ templ page(content templ.Component) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>[[.Name]]</title>
 			<script src={ web.HTMXPath() } defer></script>
-			<style>
-				body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }
-				input, button { font: inherit; }
-			</style>
+			<link rel="stylesheet" href={ css }/>
 		</head>
 		<body hx-boost:inherited="true">
 			<main>

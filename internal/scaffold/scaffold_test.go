@@ -19,7 +19,7 @@ func TestWriteHTML(t *testing.T) {
 	want := []string{
 		".gitignore", "README.md", "api.go",
 		"config/application-dev.yaml", "config/application-prod.yaml", "config/application.yaml",
-		"go.mod", "main.go", "main_test.go", "pages.go",
+		"go.mod", "main.go", "main_test.go", "pages.go", "static/app.css",
 		"templates/home.html", "templates/layout.html",
 	}
 	if !reflect.DeepEqual(got, want) {

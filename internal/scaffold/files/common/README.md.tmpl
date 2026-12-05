@@ -14,4 +14,5 @@ Layout:
 - `main.go`: wiring, the only place where dependencies are created.
 - `api.go`: the JSON API under `/api`.
 - `pages.go`, [[if .Templ]]`views.templ`[[else]]`templates/`[[end]]: HTML pages, enhanced with htmx.
+- `static/`: files served under `/static` with fingerprinted URLs.
 - `config/`: configuration per profile, embedded in the binary.

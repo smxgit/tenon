@@ -207,3 +207,29 @@ func TestTailBuffer(t *testing.T) {
 		t.Fatalf("tail = %q", tb.String())
 	}
 }
+
+func TestTailwindOutput(t *testing.T) {
+	for want, args := range map[string][]string{
+		"static/app.css": {"tailwindcss", "-i", "in.css", "-o", "static/app.css"},
+		"a.css":          {"tailwindcss", "--output", "a.css"},
+		"b.css":          {"tailwindcss", "--output=b.css"},
+		"c.css":          {"tailwindcss", "-oc.css"},
+		"":               {"tailwindcss", "-i", "in.css"},
+	} {
+		if got := tailwindOutput(args); got != want {
+			t.Errorf("tailwindOutput(%v) = %q, want %q", args, got, want)
+		}
+	}
+	if _, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{"tailwindcss", "-i", "x.css"}}); err == nil ||
+		!strings.Contains(err.Error(), "-o or --output") {
+		t.Fatalf("missing output: %v", err)
+	}
+	r, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{"tailwindcss", "-o", "./static/app.css"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.cleanup()
+	if !r.ignore("static/app.css", false) || r.ignore("static/other.css", false) {
+		t.Fatalf("generated = %q", r.generated)
+	}
+}

@@ -22,16 +22,23 @@ import (
 //go:embed config/*.yaml
 var configFiles embed.FS
 
+//go:embed static
+var staticFiles embed.FS
+
 func main() {
 	tenon.Run(wire, tenon.WithConfig(config.Options{FS: configFS()}))
 }
 
-func configFS() fs.FS {
-	sub, err := fs.Sub(configFiles, "config")
+func configFS() fs.FS { return sub(configFiles, "config") }
+
+func staticFS() fs.FS { return sub(staticFiles, "static") }
+
+func sub(fsys fs.FS, dir string) fs.FS {
+	s, err := fs.Sub(fsys, dir)
 	if err != nil {
 		panic(err)
 	}
-	return sub
+	return s
 }
 
 // wire is the whole application: every dependency is a function call.
@@ -41,7 +48,10 @@ func wire(a *tenon.App) error {
 
 	a.API("/api", web.Public()).GET("/hello", hello)
 
-	pages := a.Pages("/", web.Public(), web.Layout(layout))
+	// Files under static/, with fingerprinted URLs cached for a year.
+	assets := a.Static("/static", staticFS(), web.Public())
+
+	pages := a.Pages("/", web.Public(), web.Layout(layout(assets)))
 	pages.GET("/", home)
 	pages.GET("/greet", greet)
 	return nil

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -69,6 +70,14 @@ func TestHome(t *testing.T) {
 	code, body := get(t, base+"/")
 	if code != 200 || !strings.Contains(body, "<html") || !strings.Contains(body, "/_assets/htmx-") {
 		t.Fatalf("GET / = %d %q", code, body)
+	}
+	// The stylesheet link has a fingerprint and is served.
+	css := regexp.MustCompile(`href="(/static/app\.[0-9a-f]{12}\.css)"`).FindStringSubmatch(body)
+	if css == nil {
+		t.Fatalf("no fingerprinted stylesheet in %q", body)
+	}
+	if code, _ := get(t, base+css[1]); code != 200 {
+		t.Fatalf("GET %s = %d", css[1], code)
 	}
 }
 
