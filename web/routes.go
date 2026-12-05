@@ -261,6 +261,7 @@ func (r *Router) htmlErrors(cfg routeConfig) func(http.ResponseWriter, *http.Req
 			http.Error(w, http.StatusText(e.Status), e.Status)
 			return
 		}
+		e.applyHeader(w)
 		w.Header().Set("Cache-Control", "no-store")
 		writeHTML(w, e.Status, buf.Bytes())
 	}

@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/smxgit/tenon/observe"
 )
@@ -28,6 +30,7 @@ type Error struct {
 	// Fields maps invalid input fields to their problem.
 	Fields map[string]string
 	cause  error
+	header http.Header
 }
 
 // Error returns the message, with the cause when there is one.
@@ -47,6 +50,35 @@ func (e *Error) WithCause(cause error) *Error {
 	c := *e
 	c.cause = cause
 	return &c
+}
+
+// WithHeader returns a copy of e that adds a response header, such as
+// Retry-After on a 429.
+func (e *Error) WithHeader(key, value string) *Error {
+	c := *e
+	c.header = c.header.Clone()
+	if c.header == nil {
+		c.header = http.Header{}
+	}
+	c.header.Set(key, value)
+	return &c
+}
+
+// applyHeader copies the headers of e to w.
+func (e *Error) applyHeader(w http.ResponseWriter) {
+	for k, v := range e.header {
+		w.Header()[k] = v
+	}
+}
+
+// TooManyRequests is a 429 error; retryAfter, when positive, goes in the
+// Retry-After header (rounded up to the second).
+func TooManyRequests(message string, retryAfter time.Duration) *Error {
+	e := NewError(http.StatusTooManyRequests, "too_many_requests", message)
+	if retryAfter > 0 {
+		e = e.WithHeader("Retry-After", strconv.Itoa(int((retryAfter+time.Second-1)/time.Second)))
+	}
+	return e
 }
 
 // NewError returns an error with the given status, code and message.
@@ -149,6 +181,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, log *slog.Logger, err 
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	e.applyHeader(w)
 	h := w.Header()
 	h.Set("Content-Type", "application/problem+json")
 	h.Set("X-Content-Type-Options", "nosniff")
