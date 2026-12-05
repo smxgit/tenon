@@ -1,0 +1,35 @@
+package main
+
+import "github.com/smxgit/tenon/web"
+
+templ page(content templ.Component, css string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>[[.Name]]</title>
+			<script src={ web.HTMXPath() } defer></script>
+			<link rel="stylesheet" href={ css }/>
+		</head>
+		<body hx-boost:inherited="true">
+			<main>
+				@content
+			</main>
+		</body>
+	</html>
+}
+
+templ homeView() {
+	<h1>[[.Name]]</h1>
+	<p>Edit <code>views.templ</code> and save: the page reloads.</p>
+	<form action="/greet" hx-get="/greet" hx-target="#greeting">
+		<label>Name <input name="name" maxlength="64"/></label>
+		<button>Greet</button>
+	</form>
+	<div id="greeting"></div>
+}
+
+templ greetingView(message string) {
+	<p>{ message }</p>
+}

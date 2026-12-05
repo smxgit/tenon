@@ -1,0 +1,247 @@
+package devrun
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const mainTmpl = `package main
+
+import (
+	"context"
+	"io"
+
+	"github.com/smxgit/tenon"
+	"github.com/smxgit/tenon/web"
+)
+
+func main() { tenon.Run(wire) }
+
+func wire(a *tenon.App) error {
+	a.Pages("/", web.Public(), web.Layout(layout)).GET("/", home)
+	a.API("/api", web.Public()).GET("/version", func(context.Context, web.NoInput) (string, error) { return "VERSION", nil })
+	return nil
+}
+
+func home(context.Context, web.NoInput) (web.View, error) {
+	return web.ViewFunc(func(_ context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, "<h1>VERSION</h1>")
+		return err
+	}), nil
+}
+
+func layout(v web.View) web.View {
+	return web.ViewFunc(func(ctx context.Context, w io.Writer) error {
+		io.WriteString(w, "<!doctype html><html><body>")
+		if err := v.Render(ctx, w); err != nil {
+			return err
+		}
+		_, err := io.WriteString(w, "</body></html>")
+		return err
+	})
+}
+`
+
+// newProject writes a Tenon application that uses this repository.
+func newProject(t *testing.T) string {
+	t.Helper()
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	mod := "module example.com/devapp\n\ngo 1.27\n\nrequire github.com/smxgit/tenon v0.0.0\n\nreplace github.com/smxgit/tenon => " + repo + "\n"
+	writeFile(t, dir, "go.mod", mod)
+	writeFile(t, dir, "main.go", strings.ReplaceAll(mainTmpl, "VERSION", "v1"))
+	return dir
+}
+
+func writeFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type client struct {
+	t    *testing.T
+	base string
+}
+
+func (c client) get(path string, hdr ...string) (int, string) {
+	c.t.Helper()
+	req, _ := http.NewRequest("GET", c.base+path, nil)
+	for i := 0; i+1 < len(hdr); i += 2 {
+		req.Header.Set(hdr[i], hdr[i+1])
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// eventually polls until the page contains want.
+func (c client) eventually(want string, hdr ...string) (int, string) {
+	c.t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		code, body := c.get("/", hdr...)
+		if strings.Contains(body, want) {
+			return code, body
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatalf("page never contained %q; last %d %q", want, code, body)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestRun(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a real application")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not on PATH")
+	}
+	dir := newProject(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	addr := make(chan net.Addr, 1)
+	var mu sync.Mutex
+	var switches []time.Duration
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Options{
+			Dir:      dir,
+			Addr:     "127.0.0.1:0",
+			Output:   io.Discard,
+			Log:      slog.New(slog.DiscardHandler),
+			OnListen: func(a net.Addr) { addr <- a },
+			OnSwitch: func(d time.Duration) {
+				mu.Lock()
+				switches = append(switches, d)
+				mu.Unlock()
+			},
+		})
+	}()
+	c := client{t: t, base: "http://" + (<-addr).String()}
+	nav := []string{"Sec-Fetch-Dest", "document"}
+
+	// First build: the page is served with the reload script.
+	_, body := c.eventually("<h1>v1</h1>", nav...)
+	if !strings.Contains(body, `<script src="/_tenon/reload.js"></script></body>`) {
+		t.Fatalf("reload script missing: %q", body)
+	}
+
+	// An edit goes live.
+	writeFile(t, dir, "main.go", strings.ReplaceAll(mainTmpl, "VERSION", "v2"))
+	c.eventually("<h1>v2</h1>", nav...)
+
+	// A compile error shows the problem page; the API keeps answering from
+	// the previous instance.
+	writeFile(t, dir, "main.go", strings.ReplaceAll(mainTmpl, "VERSION", "v3")+"\nfunc broken() { x := 1 }\n")
+	code, body := c.eventually("Build failed", nav...)
+	if code != 500 || !strings.Contains(body, "main.go:") || !strings.Contains(body, "declared and not used") {
+		t.Fatalf("problem page: %d %q", code, body)
+	}
+	if code, body := c.get("/api/version"); code != 200 || body != `"v2"`+"\n" {
+		t.Fatalf("api during build error: %d %q", code, body)
+	}
+
+	// The fix brings the application back.
+	writeFile(t, dir, "main.go", strings.ReplaceAll(mainTmpl, "VERSION", "v4"))
+	c.eventually("<h1>v4</h1>", nav...)
+
+	// A configuration the application rejects: the problem page shows its output.
+	writeFile(t, dir, "application.yaml", "unknown-key: 1\n")
+	code, body = c.eventually("Application failed to start", nav...)
+	if code != 500 || !strings.Contains(body, "unknown-key") {
+		t.Fatalf("start failure: %d %q", code, body)
+	}
+	os.Remove(filepath.Join(dir, "application.yaml"))
+	c.eventually("<h1>v4</h1>", nav...)
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run = %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	t.Logf("switch times: %v", switches)
+	if len(switches) < 4 {
+		t.Fatalf("switches = %v", switches)
+	}
+}
+
+func TestNotAModule(t *testing.T) {
+	err := Run(context.Background(), Options{Dir: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "no go.mod") {
+		t.Fatalf("Run = %v", err)
+	}
+}
+
+func TestTailBuffer(t *testing.T) {
+	tb := &tailBuffer{max: 5}
+	io.WriteString(tb, "abc")
+	io.WriteString(tb, "defg")
+	if tb.String() != "cdefg" {
+		t.Fatalf("tail = %q", tb.String())
+	}
+}
+
+func TestTailwindOutput(t *testing.T) {
+	for want, args := range map[string][]string{
+		"static/app.css": {"tailwindcss", "-i", "in.css", "-o", "static/app.css"},
+		"a.css":          {"tailwindcss", "--output", "a.css"},
+		"b.css":          {"tailwindcss", "--output=b.css"},
+		"c.css":          {"tailwindcss", "-oc.css"},
+		"":               {"tailwindcss", "-i", "in.css"},
+	} {
+		if got := tailwindOutput(args); got != want {
+			t.Errorf("tailwindOutput(%v) = %q, want %q", args, got, want)
+		}
+	}
+	// A stand-in executable, so the test needs no Tailwind.
+	bin := filepath.Join(t.TempDir(), "tailwindcss")
+	writeFile(t, filepath.Dir(bin), "tailwindcss", "#!/bin/sh\n")
+	os.Chmod(bin, 0o755)
+	if _, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{bin, "-i", "x.css"}}); err == nil ||
+		!strings.Contains(err.Error(), "-o or --output") {
+		t.Fatalf("missing output: %v", err)
+	}
+	r, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{bin, "-o", "./static/app.css"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.cleanup()
+	os.Chmod(bin, 0o644)
+	if _, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{bin, "-o", "a.css"}}); err == nil ||
+		!strings.Contains(err.Error(), "Tailwind command") {
+		t.Fatalf("non-executable Tailwind: %v", err)
+	}
+	if _, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{"tenon-no-such-tailwind", "-o", "a.css"}}); err == nil {
+		t.Fatal("missing Tailwind: no error")
+	}
+	if !r.ignore("static/app.css", false) || r.ignore("static/other.css", false) {
+		t.Fatalf("generated = %q", r.generated)
+	}
+}

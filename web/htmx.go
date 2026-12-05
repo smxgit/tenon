@@ -15,36 +15,48 @@ import (
 // HTMXVersion is the version of the embedded htmx library.
 const HTMXVersion = htmx.Version
 
-// asset is an embedded file served under a content-hashed path.
+// asset is an in-memory file served under a fixed path.
 type asset struct {
 	path   string
 	etag   string
 	raw    []byte
-	gzip   []byte
+	gzip   []byte // nil when compression does not pay
 	ctype  string
 	digest string
 }
 
 var htmxAsset = sync.OnceValue(func() *asset {
-	return newAsset("/_assets/htmx-"+htmx.Version, ".min.js", "text/javascript; charset=utf-8", htmx.Script)
+	d := digest(htmx.Script)
+	return newAsset("/_assets/htmx-"+htmx.Version+"."+d[:12]+".min.js", "text/javascript; charset=utf-8", htmx.Script, d)
 })
 
-// newAsset hashes and precompresses data once.
-func newAsset(base, ext, ctype string, data []byte) *asset {
+// digest is the hex SHA-256 of data.
+func digest(data []byte) string {
 	sum := sha256.Sum256(data)
-	digest := hex.EncodeToString(sum[:])
-	var buf bytes.Buffer
-	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
-	_, _ = zw.Write(data)
-	_ = zw.Close()
-	return &asset{
-		path:   base + "." + digest[:12] + ext,
-		etag:   `"` + digest[:32] + `"`,
-		raw:    data,
-		gzip:   buf.Bytes(),
-		ctype:  ctype,
-		digest: digest,
+	return hex.EncodeToString(sum[:])
+}
+
+// newAsset precompresses text-like content once.
+func newAsset(path, ctype string, data []byte, digest string) *asset {
+	a := &asset{path: path, etag: `"` + digest[:32] + `"`, raw: data, ctype: ctype, digest: digest}
+	if compressible(ctype) && len(data) > 512 {
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		_, _ = zw.Write(data)
+		_ = zw.Close()
+		if buf.Len() < len(data)*9/10 {
+			a.gzip = buf.Bytes()
+		}
 	}
+	return a
+}
+
+// compressible reports content types worth compressing.
+func compressible(ctype string) bool {
+	mt, _, _ := strings.Cut(ctype, ";")
+	return strings.HasPrefix(mt, "text/") || strings.HasSuffix(mt, "+xml") || strings.HasSuffix(mt, "+json") ||
+		mt == "application/javascript" || mt == "application/json" || mt == "application/xml" ||
+		mt == "application/wasm" || mt == "image/svg+xml"
 }
 
 // HTMXPath returns the URL path of the embedded htmx script. The path
@@ -57,18 +69,25 @@ func HTMXPath() string { return htmxAsset().path }
 // ServeHTTP serves the asset with a one-year immutable cache, and gzip when
 // the client accepts it.
 func (a *asset) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	a.serve(w, r, "public, max-age=31536000, immutable")
+}
+
+// serve writes the asset with the given Cache-Control.
+func (a *asset) serve(w http.ResponseWriter, r *http.Request, cacheControl string) {
 	h := w.Header()
 	h.Set("Content-Type", a.ctype)
-	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	h.Set("Cache-Control", cacheControl)
 	h.Set("ETag", a.etag)
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Add("Vary", "Accept-Encoding")
+	if a.gzip != nil {
+		h.Add("Vary", "Accept-Encoding")
+	}
 	if match := r.Header.Get("If-None-Match"); match != "" && strings.Contains(match, a.etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	body := a.raw
-	if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+	if a.gzip != nil && acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		h.Set("Content-Encoding", "gzip")
 		body = a.gzip
 	}

@@ -1,0 +1,11 @@
+module [[.Module]]
+
+go 1.27
+
+require github.com/smxgit/tenon [[.TenonVersion]]
+[[- if .Replace]]
+
+replace github.com/smxgit/tenon => [[.Replace]]
+[[- end]]
+
+tool github.com/smxgit/tenon/cmd/tenon
