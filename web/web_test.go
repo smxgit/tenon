@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -542,4 +543,30 @@ func TestProblemEncoding(t *testing.T) {
 			t.Errorf("got  %s\nwant %s", got, want)
 		}
 	}
+}
+
+// codedUser has a codec written the way tenon generate writes them.
+type codedUser struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func init() {
+	RegisterJSON(JSONCodec[codedUser]{Encode: func(enc *jsontext.Encoder, v *codedUser) error {
+		return errors.Join(enc.WriteToken(jsontext.BeginObject),
+			enc.WriteToken(jsontext.String("id")), enc.WriteToken(jsontext.Int(v.ID)),
+			enc.WriteToken(jsontext.String("name")), enc.WriteToken(jsontext.String(v.Name)),
+			enc.WriteToken(jsontext.EndObject))
+	}})
+}
+
+func BenchmarkTypedHandlerCodec(b *testing.B) {
+	r := NewRouter(RouterOptions{Logger: slog.New(slog.DiscardHandler)})
+	r.Group("/api", Public()).GET("/users/{id}", func(_ context.Context, in getUser) (codedUser, error) {
+		return codedUser{ID: in.ID, Name: "ann"}, nil
+	})
+	if r.Routes()[0].ReflectJSON {
+		b.Fatal("route reflects")
+	}
+	benchHandler(b, r)
 }

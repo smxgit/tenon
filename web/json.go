@@ -2,8 +2,11 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
+	"io"
 	"sync"
 )
 
@@ -123,4 +126,36 @@ func init() {
 			return enc.WriteToken(jsontext.EndArray)
 		},
 	})
+}
+
+// Marshal encodes v as JSON with the codec registered for T, without
+// reflection, or with encoding/json/v2 when there is none.
+func Marshal[T any](v *T) ([]byte, error) {
+	if c := lookupJSON[T](); c != nil && c.Encode != nil {
+		var buf bytes.Buffer
+		enc := jsontext.NewEncoder(&buf)
+		if err := c.Encode(enc, v); err != nil {
+			return nil, err
+		}
+		return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+	}
+	return json.Marshal(v)
+}
+
+// Unmarshal decodes JSON into v with the codec registered for T, without
+// reflection, or with encoding/json/v2 when there is none. Trailing data
+// is refused.
+func Unmarshal[T any](b []byte, v *T) error {
+	c := lookupJSON[T]()
+	if c == nil || c.Decode == nil {
+		return json.Unmarshal(b, v)
+	}
+	dec := jsontext.NewDecoder(bytes.NewReader(b))
+	if err := c.Decode(dec, v); err != nil {
+		return err
+	}
+	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
+		return cmp.Or(err, errors.New("web: trailing data after the JSON value"))
+	}
+	return nil
 }

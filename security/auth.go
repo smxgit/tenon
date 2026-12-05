@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/smxgit/tenon/web"
+	"github.com/smxgit/tenon/web/jsonc"
 )
 
 // Account is what the application's user store returns for a login name.
@@ -46,6 +48,82 @@ var ErrInvalidCredentials = web.Unauthorized("invalid login or password")
 type User struct {
 	ID    string   `json:"id"`
 	Roles []string `json:"roles,omitempty"`
+}
+
+// The session holds the user as JSON, read on every request: its codec
+// avoids reflection.
+func init() {
+	web.RegisterJSON(web.JSONCodec[User]{Encode: encodeUser, Decode: decodeUser})
+}
+
+func encodeUser(enc *jsontext.Encoder, u *User) error {
+	if err := errors.Join(enc.WriteToken(jsontext.BeginObject), enc.WriteToken(jsontext.String("id")),
+		enc.WriteToken(jsontext.String(u.ID))); err != nil {
+		return err
+	}
+	if len(u.Roles) > 0 {
+		if err := errors.Join(enc.WriteToken(jsontext.String("roles")), enc.WriteToken(jsontext.BeginArray)); err != nil {
+			return err
+		}
+		for _, r := range u.Roles {
+			if err := enc.WriteToken(jsontext.String(r)); err != nil {
+				return err
+			}
+		}
+		if err := enc.WriteToken(jsontext.EndArray); err != nil {
+			return err
+		}
+	}
+	return enc.WriteToken(jsontext.EndObject)
+}
+
+func decodeUser(dec *jsontext.Decoder, u *User) error {
+	*u = User{}
+	if ok, err := jsonc.BeginObject(dec, "security.User"); err != nil || !ok {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil || !more {
+			return err
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "id":
+			if u.ID, err = jsonc.ReadString(dec, "string"); err != nil {
+				return err
+			}
+		case "roles":
+			if ok, err := jsonc.BeginArray(dec, "[]string"); err != nil || !ok {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			u.Roles = []string{}
+			for {
+				more, err := jsonc.More(dec)
+				if err != nil {
+					return err
+				}
+				if !more {
+					break
+				}
+				r, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				u.Roles = append(u.Roles, r)
+			}
+		default:
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // HasRole reports whether u has one of roles.
