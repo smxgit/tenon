@@ -144,9 +144,7 @@ func (a *Auth) Login(ctx context.Context, login, password string) (User, error) 
 	}
 	a.perAccount.Reset(acctKey)
 	u := User{ID: acc.ID, Roles: acc.Roles}
-	s := SessionOf(ctx)
-	s.Renew()
-	if err := SetValue(s, userKey, u); err != nil {
+	if err := SetUser(ctx, u); err != nil {
 		return User{}, err
 	}
 	if up, can := a.accounts.(PasswordUpdater); rehash && can {
@@ -157,6 +155,15 @@ func (a *Auth) Login(ctx context.Context, login, password string) (User, error) 
 		}
 	}
 	return u, nil
+}
+
+// SetUser logs u in: it renews the session token (against fixation) and
+// stores u in the session. Login and passkey logins call it; call it
+// yourself after any other proof of identity.
+func SetUser(ctx context.Context, u User) error {
+	s := SessionOf(ctx)
+	s.Renew()
+	return SetValue(s, userKey, u)
 }
 
 // Logout ends the session.
