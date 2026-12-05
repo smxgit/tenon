@@ -220,15 +220,27 @@ func TestTailwindOutput(t *testing.T) {
 			t.Errorf("tailwindOutput(%v) = %q, want %q", args, got, want)
 		}
 	}
-	if _, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{"tailwindcss", "-i", "x.css"}}); err == nil ||
+	// A stand-in executable, so the test needs no Tailwind.
+	bin := filepath.Join(t.TempDir(), "tailwindcss")
+	writeFile(t, filepath.Dir(bin), "tailwindcss", "#!/bin/sh\n")
+	os.Chmod(bin, 0o755)
+	if _, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{bin, "-i", "x.css"}}); err == nil ||
 		!strings.Contains(err.Error(), "-o or --output") {
 		t.Fatalf("missing output: %v", err)
 	}
-	r, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{"tailwindcss", "-o", "./static/app.css"}})
+	r, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{bin, "-o", "./static/app.css"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.cleanup()
+	os.Chmod(bin, 0o644)
+	if _, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{bin, "-o", "a.css"}}); err == nil ||
+		!strings.Contains(err.Error(), "Tailwind command") {
+		t.Fatalf("non-executable Tailwind: %v", err)
+	}
+	if _, err := newRunner(Options{Dir: newProject(t), Tailwind: []string{"tenon-no-such-tailwind", "-o", "a.css"}}); err == nil {
+		t.Fatal("missing Tailwind: no error")
+	}
 	if !r.ignore("static/app.css", false) || r.ignore("static/other.css", false) {
 		t.Fatalf("generated = %q", r.generated)
 	}

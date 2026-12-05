@@ -133,6 +133,11 @@ func newRunner(o Options) (*runner, error) {
 	}
 	var generated string
 	if len(o.Tailwind) > 0 {
+		// Fail now rather than at the first build: a missing or
+		// non-executable binary is a setup problem, not a code problem.
+		if _, err := exec.LookPath(o.Tailwind[0]); err != nil {
+			return nil, fmt.Errorf("tenon dev: Tailwind command: %w", err)
+		}
 		out := tailwindOutput(o.Tailwind)
 		if out == "" {
 			return nil, errors.New("tenon dev: the Tailwind command needs -o or --output, the stylesheet it writes")
