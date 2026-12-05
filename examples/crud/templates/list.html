@@ -1,0 +1,22 @@
+{{define "list"}}
+<section id="notes">
+<form method="post" action="/notes">
+  <label>Title <input name="title" value="{{.Title}}" maxlength="120" required></label>
+  {{with index .Errors "title"}}<p class="error">Title {{.}}</p>{{end}}
+  <label>Body <textarea name="body">{{.Body}}</textarea></label>
+  {{with index .Errors "body"}}<p class="error">Body {{.}}</p>{{end}}
+  <button>Add</button>
+</form>
+<ul>
+{{range .Notes}}
+  <li>
+    <strong>{{.Title}}</strong> <small>{{.CreatedAt.Format "2006-01-02 15:04"}}</small>
+    <p>{{.Body}}</p>
+    <form method="post" action="/notes/{{.ID}}/delete"><button>Delete</button></form>
+  </li>
+{{else}}
+  <li>No notes yet.</li>
+{{end}}
+</ul>
+</section>
+{{end}}

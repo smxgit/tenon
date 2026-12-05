@@ -1,0 +1,56 @@
+# Minimal deployment of the crud example. Build and load the image first:
+#   docker build -f examples/crud/Dockerfile -t tenon-crud:dev .
+# then: kubectl apply -f examples/crud/deploy/kubernetes.yaml
+# tenon release (v0.6) will generate Kustomize and Helm manifests.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tenon-crud
+  labels: { app: tenon-crud }
+spec:
+  replicas: 1 # notes live in memory: one replica until the data package
+  selector:
+    matchLabels: { app: tenon-crud }
+  template:
+    metadata:
+      labels: { app: tenon-crud }
+    spec:
+      # Longer than server.shutdown: drain-delay (5s) + timeout (25s).
+      terminationGracePeriodSeconds: 35
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: app
+          image: tenon-crud:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: TENON_PROFILE, value: prod }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 9090 }
+          livenessProbe:
+            httpGet: { path: /livez, port: management }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /readyz, port: management }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tenon-crud
+spec:
+  selector: { app: tenon-crud }
+  ports:
+    - { name: http, port: 80, targetPort: http } # the management port is not exposed
