@@ -29,6 +29,7 @@ import (
 	"syscall"
 
 	"github.com/smxgit/tenon/internal/devrun"
+	"github.com/smxgit/tenon/internal/gen"
 	"github.com/smxgit/tenon/internal/scaffold"
 )
 
@@ -47,6 +48,7 @@ const usage = `Usage: tenon <command> [arguments]
 
 Commands:
   dev       run the application with rebuild and browser reload
+  generate  write the Bind and Validate methods of input structs
   new app   create a new application
   version   print the version
 
@@ -64,6 +66,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return dev(ctx, args[1:], stderr)
 	case "new":
 		return newCmd(ctx, args[1:], stdout, stderr)
+	case "generate":
+		return generateCmd(args[1:], stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, "tenon", version())
 		return nil
@@ -73,6 +77,35 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprint(stderr, usage)
 	return fmt.Errorf("unknown command %q", args[0])
+}
+
+func generateCmd(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("tenon generate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprint(stderr, "Usage: tenon generate [dir ...]\n\n"+
+			"Writes zz_tenon_gen.go in each package under the directories (default .):\n"+
+			"Bind and Validate methods for input structs declared with tags\n"+
+			"(path, query, form, header, cookie, json, default, validate).\n"+
+			"tenon dev runs it on save. Commit the generated files.\n")
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dirs := fs.Args()
+	if len(dirs) == 0 {
+		dirs = []string{"."}
+	}
+	for _, d := range dirs {
+		changed, err := gen.Tree(strings.TrimSuffix(d, "/..."))
+		for _, f := range changed {
+			fmt.Fprintln(stdout, "wrote", f)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func dev(ctx context.Context, args []string, stderr io.Writer) error {

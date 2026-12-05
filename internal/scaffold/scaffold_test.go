@@ -20,7 +20,7 @@ func TestWriteHTML(t *testing.T) {
 		".gitignore", "README.md", "api.go",
 		"config/application-dev.yaml", "config/application-prod.yaml", "config/application.yaml",
 		"go.mod", "main.go", "main_test.go", "pages.go", "static/app.css",
-		"templates/home.html", "templates/layout.html",
+		"templates/home.html", "templates/layout.html", "zz_tenon_gen.go",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("files = %v", got)
@@ -35,7 +35,7 @@ func TestWriteHTML(t *testing.T) {
 		t.Errorf("unexpected replace:\n%s", mod)
 	}
 	layout, _ := os.ReadFile(filepath.Join(dir, "templates/layout.html"))
-	if !strings.Contains(string(layout), "<title>shop</title>") || !strings.Contains(string(layout), "{{htmxPath}}") {
+	if !strings.Contains(string(layout), "<title>shop</title>") || !strings.Contains(string(layout), "{{.Head}}") {
 		t.Errorf("layout:\n%s", layout)
 	}
 	ignore, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))

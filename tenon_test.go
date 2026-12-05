@@ -117,7 +117,7 @@ func TestRunContextLifecycle(t *testing.T) {
 			a.Add("db", db)
 			a.Provide(db)
 			a.Add("cache", cache)
-			a.API("/api", web.Public()).GET("/greeting", a.Need[*store]().Greeting)
+			a.Group("/api", web.Public()).GET("/greeting", a.Need[*store]().Greeting)
 			return nil
 		}, WithConfig(testConfig(baseYAML)), WithLogOutput(logs), hook)
 	}()
@@ -174,7 +174,7 @@ func TestShutdownDrainsInFlightRequests(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- RunContext(ctx, func(a *App) error {
-			a.API("/", web.Public()).GET("/slow", func(context.Context, web.NoInput) (string, error) {
+			a.Group("/", web.Public()).GET("/slow", func(context.Context, web.NoInput) (string, error) {
 				close(started)
 				<-release
 				return "done", nil
@@ -214,7 +214,7 @@ func TestStartupFailures(t *testing.T) {
 		{"missing dependency", baseYAML, nil, func(a *App) error { a.Need[*store](); return nil },
 			"wiring: app: no value of type *tenon.store was provided"},
 		{"route without access", baseYAML, nil, func(a *App) error {
-			a.API("/api").GET("/x", (&store{}).Greeting)
+			a.Group("/api").GET("/x", (&store{}).Greeting)
 			return nil
 		}, "declares no access rule"},
 		{"unknown key", baseYAML + "servr:\n  port: 1\n", nil, func(*App) error { return nil },

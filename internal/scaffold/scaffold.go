@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"github.com/smxgit/tenon/internal/gen"
 )
 
 //go:embed all:files
@@ -81,6 +83,12 @@ func Write(o Options) ([]string, error) {
 		if err != nil {
 			return written, err
 		}
+	}
+	// The generated Bind and Validate are committed with the project.
+	if changed, err := gen.Dir(o.Dir); err != nil {
+		return written, err
+	} else if changed {
+		written = append(written, gen.FileName)
 	}
 	slices.Sort(written)
 	return written, nil

@@ -23,11 +23,10 @@ type Assets struct {
 // group, it needs an access option: [Public] for ordinary assets. Files are
 // read once, at registration: embed them with go:embed so the binary is
 // self-contained. Hidden files and directories (".name") are skipped.
+// Applications usually leave this to tenon.Embed, which serves static/ under
+// /static; templates get the URLs with [Asset] and [Head].
 //
-//	//go:embed static
-//	var static embed.FS
-//	sub, _ := fs.Sub(static, "static")
-//	assets := router.Static("/static", sub, web.Public())
+//	assets := router.Static("/static", os.DirFS("public"), web.Public())
 //	assets.Path("app.css") // "/static/app.3f2a9c1b7d0e.css"
 func (r *Router) Static(prefix string, fsys fs.FS, opts ...Option) *Assets {
 	prefix = strings.TrimSuffix(prefix, "/")
@@ -62,8 +61,13 @@ func (r *Router) Static(prefix string, fsys fs.FS, opts ...Option) *Assets {
 	if err != nil {
 		panic(fmt.Sprintf("web: static %s: %v", prefix, err))
 	}
-	cfg := routeConfig{onError: r.writeStaticError}.with(opts)
-	r.register(http.MethodGet, prefix+"/{path...}", cfg, http.HandlerFunc(a.serveHTTP))
+	r.mu.Lock()
+	base := r.defaults
+	r.mu.Unlock()
+	cfg := base.with(opts)
+	cfg.onError = r.writeJSONError
+	r.register(http.MethodGet, prefix+"/{path...}", cfg, http.HandlerFunc(a.serveHTTP), kindJSON)
+	r.addAssets(a)
 	return a
 }
 
@@ -101,8 +105,11 @@ func (a *Assets) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-func (r *Router) writeStaticError(w http.ResponseWriter, req *http.Request, err error) {
-	writeProblem(w, req, r.log, err)
+// addAssets records a for Asset and Head.
+func (r *Router) addAssets(a *Assets) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.assets = append(r.assets, a)
 }
 
 // fingerprint inserts hash before the extension: css/app.css becomes

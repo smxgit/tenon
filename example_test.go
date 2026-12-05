@@ -27,7 +27,7 @@ func ExampleRun() {
 		g := &Greeter{greeting: "hello"}
 		a.Add("greeter", g)
 
-		api := a.API("/api", web.Public())
+		api := a.Group("/api", web.Public())
 		api.GET("/greet", g.Greet) // In and Out inferred from Greet
 		return nil
 	})

@@ -23,6 +23,7 @@ import (
 
 	"github.com/smxgit/tenon/internal/devbuild"
 	"github.com/smxgit/tenon/internal/devproxy"
+	"github.com/smxgit/tenon/internal/gen"
 	"github.com/smxgit/tenon/internal/watch"
 )
 
@@ -242,6 +243,11 @@ func (r *runner) build(ctx context.Context, batch []watch.Change) error {
 			}
 		}
 	}
+	if first || hasKind(batch, watch.Go, watch.Templ) {
+		if err := generate(r.dir); err != nil {
+			return err
+		}
+	}
 	if len(r.o.Tailwind) > 0 && (first || hasKind(batch, watch.CSS, watch.Template, watch.Templ, watch.Go)) {
 		if err := devbuild.Run(ctx, r.dir, nil, "tailwind", nil, r.o.Tailwind...); err != nil {
 			return err
@@ -253,6 +259,15 @@ func (r *runner) build(ctx context.Context, batch []watch.Change) error {
 		bin += ".exe"
 	}
 	return devbuild.GoBuild(ctx, r.dir, r.o.Pkg, bin, nil)
+}
+
+// generate runs tenon generate on the module, as a build step.
+func generate(dir string) error {
+	if _, err := gen.Tree(dir); err != nil {
+		out := err.Error()
+		return &devbuild.Error{Step: "tenon generate", Output: out, Diags: devbuild.ParseGo(out, dir), Err: err}
+	}
+	return nil
 }
 
 func (r *runner) hasTempl() bool {

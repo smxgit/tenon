@@ -1,17 +1,15 @@
-{{define "head"}}<!doctype html>
+{{define "layout"}}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Notes</title>
-<script src="{{htmxPath}}" defer></script>
+{{.Head}}
 </head>
 <body hx-boost:inherited="true">
 <main>
 <h1>Notes</h1>
-{{end}}
-
-{{define "foot"}}
+{{.Content}}
 </main>
 </body>
 </html>

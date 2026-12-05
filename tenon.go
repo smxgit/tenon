@@ -67,16 +67,72 @@ func (a *App) Lookup[T any]() (T, bool) { return a.lc.Lookup[T]() }
 // Use adds middlewares that wrap every request.
 func (a *App) Use(mw ...func(http.Handler) http.Handler) { a.router.Use(mw...) }
 
-// API returns a group of JSON routes under prefix, the equivalent of a
-// Spring @RestController.
-func (a *App) API(prefix string, opts ...web.Option) *web.APIGroup {
-	return a.router.API(prefix, opts...)
+// Access sets the access rule of every route that does not declare its
+// own: web.Public(), or web.Require(rule). Without it, each route or group
+// must declare one (default deny). Call it before declaring routes.
+func (a *App) Access(o web.Option) { a.router.Access(o) }
+
+// Layout sets the layout of HTML routes: a templ function
+// func(templ.Component) templ.Component as it is, or
+// web.TemplateLayout(t, "layout") for html/template.
+func (a *App) Layout[C web.View](layout func(C) C) { a.router.SetLayout(web.LayoutOf(layout)) }
+
+// Group returns a group of routes under prefix sharing options, such as an
+// access rule: a.Group("/admin", web.Require(isAdmin)).
+func (a *App) Group(prefix string, opts ...web.Option) *web.Group {
+	return a.router.Group(prefix, opts...)
 }
 
-// Pages returns a group of HTML routes under prefix, the equivalent of a
-// Spring @Controller.
-func (a *App) Pages(prefix string, opts ...web.Option) *web.PageGroup {
-	return a.router.Pages(prefix, opts...)
+// Mount registers the routes of a controller, a type whose methods carry
+// //tenon:get, //tenon:post... directives (see web.Controller). opts apply
+// to all its routes: a.Mount(&Admin{}, web.Require(isAdmin)).
+func (a *App) Mount(c web.Controller, opts ...web.Option) { a.router.Mount(c, opts...) }
+
+// Page serves the fixed view v at pattern, inside the layout.
+func (a *App) Page(pattern string, v web.View, opts ...web.Option) {
+	a.router.Page(pattern, v, opts...)
+}
+
+// GET registers a typed handler. A handler that returns a web.View answers
+// HTML (with the layout, or the fragment alone for htmx); any other output
+// is sent as JSON.
+func (a *App) GET[In any, PIn interface {
+	*In
+	web.Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...web.Option) {
+	web.Register[In, PIn](a.router.Root(), http.MethodGet, pattern, h, opts...)
+}
+
+// POST registers a typed handler; see [App.GET].
+func (a *App) POST[In any, PIn interface {
+	*In
+	web.Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...web.Option) {
+	web.Register[In, PIn](a.router.Root(), http.MethodPost, pattern, h, opts...)
+}
+
+// PUT registers a typed handler; see [App.GET].
+func (a *App) PUT[In any, PIn interface {
+	*In
+	web.Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...web.Option) {
+	web.Register[In, PIn](a.router.Root(), http.MethodPut, pattern, h, opts...)
+}
+
+// PATCH registers a typed handler; see [App.GET].
+func (a *App) PATCH[In any, PIn interface {
+	*In
+	web.Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...web.Option) {
+	web.Register[In, PIn](a.router.Root(), http.MethodPatch, pattern, h, opts...)
+}
+
+// DELETE registers a typed handler; see [App.GET].
+func (a *App) DELETE[In any, PIn interface {
+	*In
+	web.Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...web.Option) {
+	web.Register[In, PIn](a.router.Root(), http.MethodDelete, pattern, h, opts...)
 }
 
 // Static serves the files of fsys under prefix with fingerprinted URLs;
@@ -85,11 +141,19 @@ func (a *App) Static(prefix string, fsys fs.FS, opts ...web.Option) *web.Assets 
 	return a.router.Static(prefix, fsys, opts...)
 }
 
+// siteConfig is the web section of the configuration.
+type siteConfig struct {
+	// Favicon is the favicon's path in the static files, such as
+	// icons/logo.svg; by default favicon.svg, .ico or .png, else Tenon's.
+	Favicon string
+}
+
 // Option configures [Run] and [RunContext].
 type Option func(*options)
 
 type options struct {
 	config   config.Options
+	files    fs.FS
 	logOut   io.Writer
 	onListen func(app, management net.Addr)
 }
@@ -97,7 +161,44 @@ type options struct {
 // WithConfig sets how configuration is loaded: files, environment,
 // arguments. By default everything comes from the process.
 func WithConfig(o config.Options) Option {
-	return func(opts *options) { opts.config = o }
+	return func(opts *options) {
+		files := opts.config.FS
+		opts.config = o
+		if o.FS == nil {
+			opts.config.FS = files
+		}
+	}
+}
+
+// Embed gives the application its embedded files: config/ holds the
+// configuration (application*.yaml), static/ is served under /static with
+// fingerprinted URLs (public: these files are for browsers). Either may be
+// absent.
+//
+//	//go:embed config static
+//	var files embed.FS
+//
+//	func main() { tenon.Run(wire, tenon.Embed(files)) }
+func Embed(files fs.FS) Option {
+	return func(opts *options) {
+		opts.files = files
+		if sub, ok := subDir(files, "config"); ok && opts.config.FS == nil {
+			opts.config.FS = sub
+		}
+	}
+}
+
+// subDir returns the directory dir of fsys, if it exists.
+func subDir(fsys fs.FS, dir string) (fs.FS, bool) {
+	if fsys == nil {
+		return nil, false
+	}
+	info, err := fs.Stat(fsys, dir)
+	if err != nil || !info.IsDir() {
+		return nil, false
+	}
+	sub, err := fs.Sub(fsys, dir)
+	return sub, err == nil
 }
 
 // WithLogOutput sends logs to w instead of standard output.
@@ -159,6 +260,7 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	logCfg := config.Bind[observe.LogConfig](cfg, "log")
 	srvCfg := config.Bind[server.Config](cfg, "server")
 	webCfg := config.Bind[webConfig](cfg, "server")
+	siteCfg := config.Bind[siteConfig](cfg, "web")
 	shutCfg := config.Bind[shutdownConfig](cfg, "server.shutdown")
 	mgmtCfg := config.Bind[server.ManagementConfig](cfg, "management")
 	if err := cfg.Err(); err != nil {
@@ -169,13 +271,17 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 		return err
 	}
 
-	router := web.NewRouter(web.RouterOptions{Logger: log, MaxBodyBytes: webCfg.MaxBodyBytes})
+	router := web.NewRouter(web.RouterOptions{Logger: log, MaxBodyBytes: webCfg.MaxBodyBytes, Favicon: siteCfg.Favicon})
 	router.Use(observe.RequestID)
 	health := observe.NewHealth(log, 0)
 	a := &App{lc: app.New(), cfg: cfg, log: log, router: router, health: health}
 
 	if err := runWire(wire, a); err != nil {
 		return err
+	}
+	// Embedded static/ files are for browsers: public, whatever a.Access says.
+	if static, ok := subDir(o.files, "static"); ok {
+		router.Static("/static", static, web.Public())
 	}
 	if err := errors.Join(cfg.Err(), cfg.CheckUnused()); err != nil {
 		return fmt.Errorf("configuration:\n%w", err)
