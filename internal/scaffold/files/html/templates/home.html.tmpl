@@ -1,0 +1,11 @@
+{{define "home"}}
+<h1>[[.Name]]</h1>
+<p>Edit <code>templates/home.html</code> and save: the page reloads.</p>
+<form action="/greet" hx-get="/greet" hx-target="#greeting">
+  <label>Name <input name="name" maxlength="64"></label>
+  <button>Greet</button>
+</form>
+<div id="greeting"></div>
+{{end}}
+
+{{define "greeting"}}<p>{{.}}</p>{{end}}

@@ -1,0 +1,17 @@
+# [[.Name]]
+
+A [Tenon](https://github.com/smxgit/tenon) application.
+
+| Command | What it does |
+| --- | --- |
+| `go tool tenon dev` | Run on http://localhost:8080 with rebuild and browser reload |
+| `go test ./...` | Run the tests |
+| `go build` | Build the binary |
+| `TENON_PROFILE=prod ./[[.Name]]` | Run with the production profile |
+
+Layout:
+
+- `main.go`: wiring, the only place where dependencies are created.
+- `api.go`: the JSON API under `/api`.
+- `pages.go`, [[if .Templ]]`views.templ`[[else]]`templates/`[[end]]: HTML pages, enhanced with htmx.
+- `config/`: configuration per profile, embedded in the binary.

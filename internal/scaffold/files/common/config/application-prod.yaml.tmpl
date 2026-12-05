@@ -1,0 +1,14 @@
+# Production. TLS is required: either certificate files, or "off" behind a
+# TLS-terminating proxy whose address ranges are trusted.
+server:
+  addr: ":8080"
+  tls:
+    mode: "off"
+  trusted-proxies: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+  shutdown:
+    # Let load balancers notice /readyz before the server closes.
+    drain-delay: 5s
+
+management:
+  # Health probes. Do not publish this port.
+  addr: ":9090"

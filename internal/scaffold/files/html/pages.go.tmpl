@@ -1,0 +1,47 @@
+package main
+
+import (
+	"context"
+	"embed"
+	"html/template"
+	"io"
+
+	"github.com/smxgit/tenon/web"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+var templates = template.Must(template.New("").
+	Funcs(template.FuncMap{"htmxPath": web.HTMXPath}).
+	ParseFS(templateFS, "templates/*.html"))
+
+// view renders a named template with data.
+func view(name string, data any) web.View {
+	return web.ViewFunc(func(_ context.Context, w io.Writer) error {
+		return templates.ExecuteTemplate(w, name, data)
+	})
+}
+
+// layout wraps a page in the full document. htmx requests that target part
+// of the page get the fragment alone.
+func layout(content web.View) web.View {
+	return web.ViewFunc(func(ctx context.Context, w io.Writer) error {
+		if err := templates.ExecuteTemplate(w, "head", nil); err != nil {
+			return err
+		}
+		if err := content.Render(ctx, w); err != nil {
+			return err
+		}
+		return templates.ExecuteTemplate(w, "foot", nil)
+	})
+}
+
+func home(context.Context, web.NoInput) (web.View, error) {
+	return view("home", nil), nil
+}
+
+// greet renders the greeting; with htmx it replaces #greeting only.
+func greet(_ context.Context, in NameInput) (web.View, error) {
+	return view("greeting", greeting(in.Name)), nil
+}

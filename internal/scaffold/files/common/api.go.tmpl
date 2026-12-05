@@ -1,0 +1,37 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/smxgit/tenon/web"
+)
+
+// NameInput is a name read from the query string.
+type NameInput struct{ Name string }
+
+// Bind reads ?name=, defaulting to "world".
+func (in *NameInput) Bind(r *http.Request) error {
+	in.Name = strings.TrimSpace(web.QueryString(r, "name", ""))
+	if in.Name == "" {
+		in.Name = "world"
+	}
+	if utf8.RuneCountInString(in.Name) > 64 {
+		return web.Invalid(map[string]string{"name": "at most 64 characters"})
+	}
+	return nil
+}
+
+// Greeting is the API response.
+type Greeting struct {
+	Message string `json:"message"`
+}
+
+// hello answers GET /api/hello?name=Ada with {"message":"Hello, Ada!"}.
+func hello(_ context.Context, in NameInput) (Greeting, error) {
+	return Greeting{Message: greeting(in.Name)}, nil
+}
+
+func greeting(name string) string { return "Hello, " + name + "!" }
