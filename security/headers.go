@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/smxgit/tenon/web"
 )
 
 // DefaultCSP is the Content-Security-Policy sent by default. {nonce} is
@@ -58,7 +60,8 @@ func Nonce(ctx context.Context) string {
 // Headers returns a middleware that sets the security headers on every
 // response: Content-Security-Policy with a per-request nonce,
 // X-Content-Type-Options, Referrer-Policy, Cross-Origin-Opener-Policy,
-// X-Frame-Options, and Strict-Transport-Security on TLS requests.
+// X-Frame-Options, and Strict-Transport-Security on https requests (TLS, or
+// a trusted proxy reporting https; see web.ProxyHeaders).
 func Headers(c HeadersConfig) (func(http.Handler) http.Handler, error) {
 	policy := c.CSP
 	switch strings.TrimSpace(policy) {
@@ -82,7 +85,7 @@ func Headers(c HeadersConfig) (func(http.Handler) http.Handler, error) {
 			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			h.Set("Cross-Origin-Opener-Policy", "same-origin")
 			h.Set("X-Frame-Options", "DENY")
-			if hsts != "" && r.TLS != nil {
+			if hsts != "" && (r.TLS != nil || web.IsHTTPS(r.Context())) {
 				h.Set("Strict-Transport-Security", hsts)
 			}
 			if policy == "" {

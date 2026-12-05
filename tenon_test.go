@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -269,7 +270,8 @@ func startApp(t *testing.T, yaml string, wire func(a *App) error) string {
 	addr, hook := listenHook()
 	done := make(chan error, 1)
 	go func() {
-		done <- RunContext(ctx, wire, WithConfig(testConfig(baseYAML+yaml)), WithLogOutput(io.Discard), hook)
+		opts := testConfig(baseYAML+yaml, "TENON_SERVER_TRUSTED_PROXIES_0=127.0.0.0/8")
+		done <- RunContext(ctx, wire, WithConfig(opts), WithLogOutput(io.Discard), hook)
 	}()
 	var base string
 	select {
@@ -328,5 +330,30 @@ func TestSecurityOnByDefault(t *testing.T) {
 	}
 	if code := post(base); code != http.StatusNoContent {
 		t.Fatalf("cross-site POST with csrf off = %d", code)
+	}
+}
+
+func TestClientBehindTrustedProxy(t *testing.T) {
+	base := startApp(t, "", func(a *App) error {
+		a.Access(web.Public())
+		a.GET("/ip", func(ctx context.Context, _ web.NoInput) (string, error) {
+			return web.ClientIP(ctx).String() + " " + strconv.FormatBool(web.IsHTTPS(ctx)), nil
+		})
+		return nil
+	})
+	req, _ := http.NewRequest("GET", base+"/ip", nil)
+	req.Header.Set("X-Forwarded-For", "6.6.6.6, 198.51.100.7")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != `"198.51.100.7 true"`+"\n" {
+		t.Fatalf("body = %q", body)
+	}
+	if resp.Header.Get("Strict-Transport-Security") == "" {
+		t.Fatal("no HSTS for an https client behind the proxy")
 	}
 }

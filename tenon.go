@@ -284,7 +284,12 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	}
 
 	router := web.NewRouter(web.RouterOptions{Logger: log, MaxBodyBytes: webCfg.MaxBodyBytes, Favicon: siteCfg.Favicon})
-	router.Use(observe.RequestID)
+	// Resolve the client first: everything after sees its address and scheme.
+	proxies, err := web.ProxyHeaders(srvCfg.TrustedProxies, srvCfg.ProxyHeaders)
+	if err != nil {
+		return err
+	}
+	router.Use(proxies, observe.RequestID)
 	headers, err := security.Headers(security.HeadersConfig{CSP: secCfg.CSP, HSTS: secCfg.HSTS})
 	if err != nil {
 		return err
