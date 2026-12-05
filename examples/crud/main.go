@@ -11,41 +11,39 @@ package main
 
 import (
 	"embed"
-	"io/fs"
 	"net/http"
 
 	"github.com/smxgit/tenon"
-	"github.com/smxgit/tenon/config"
 	"github.com/smxgit/tenon/web"
 )
 
-//go:embed config/*.yaml
-var configFiles embed.FS
+//go:embed config
+var files embed.FS
 
 func main() {
-	tenon.Run(wire, tenon.WithConfig(config.Options{FS: configFS()}))
-}
-
-func configFS() fs.FS {
-	sub, err := fs.Sub(configFiles, "config")
-	if err != nil {
-		panic(err)
-	}
-	return sub
+	tenon.Run(wire, tenon.Embed(files))
 }
 
 // wire is the whole application: every dependency is a function call.
 func wire(a *tenon.App) error {
 	// Reject cross-origin form posts (CSRF) using Sec-Fetch-Site and Origin.
 	a.Use(http.NewCrossOriginProtection().Handler)
+	a.Access(web.Public())
+	a.Layout(web.TemplateLayout(templates, "layout"))
 
 	store := NewStore()
 	a.Add("store", store)
 
 	api := &NoteAPI{store: store}
-	api.Routes(a.Group("/api/notes", web.Public()))
+	a.GET("/api/notes", api.List)
+	a.GET("/api/notes/{id}", api.Get)
+	a.POST("/api/notes", api.Create)
+	a.PUT("/api/notes/{id}", api.Update)
+	a.DELETE("/api/notes/{id}", api.Delete)
 
 	pages := &NotePages{store: store}
-	pages.Routes(a.Group("/", web.Public(), web.Layout(layout)))
+	a.GET("/", pages.List)
+	a.POST("/notes", pages.Create)
+	a.POST("/notes/{id}/delete", pages.Delete)
 	return nil
 }

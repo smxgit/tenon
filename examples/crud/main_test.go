@@ -24,8 +24,8 @@ func start(t *testing.T, profile string, extraEnv ...string) (base string) {
 	done := make(chan error, 1)
 	go func() {
 		done <- tenon.RunContext(ctx, wire,
+			tenon.Embed(files),
 			tenon.WithConfig(config.Options{
-				FS:         configFS(),
 				Env:        append([]string{"TENON_PROFILE=" + profile}, extraEnv...),
 				Args:       []string{"--server.addr=127.0.0.1:0", "--management.addr=127.0.0.1:0"},
 				SecretDirs: []string{},
@@ -90,7 +90,7 @@ func TestAPICrud(t *testing.T) {
 	if resp, body := call(t, "POST", base, "application/json", `{"title":"  "}`); resp.StatusCode != 422 || !strings.Contains(body, `"field":"title"`) {
 		t.Fatalf("invalid = %d %s", resp.StatusCode, body)
 	}
-	if resp, _ := call(t, "GET", base+"/not-a-uuid", "", ""); resp.StatusCode != 400 {
+	if resp, _ := call(t, "GET", base+"/not-a-uuid", "", ""); resp.StatusCode != 404 {
 		t.Fatalf("bad id = %d", resp.StatusCode)
 	}
 	if resp, _ := call(t, "DELETE", base+"/"+id, "", ""); resp.StatusCode != 204 {

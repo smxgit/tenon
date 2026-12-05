@@ -1,27 +1,12 @@
 package main
 
-import (
-	"context"
-	"net/http"
-	"strings"
-	"unicode/utf8"
+import "context"
 
-	"github.com/smxgit/tenon/web"
-)
-
-// NameInput is a name read from the query string.
-type NameInput struct{ Name string }
-
-// Bind reads ?name=, defaulting to "world".
-func (in *NameInput) Bind(r *http.Request) error {
-	in.Name = strings.TrimSpace(web.QueryString(r, "name", ""))
-	if in.Name == "" {
-		in.Name = "world"
-	}
-	if utf8.RuneCountInString(in.Name) > 64 {
-		return web.Invalid(map[string]string{"name": "at most 64 characters"})
-	}
-	return nil
+// NameInput is read from the request as its tags say: ?name=, trimmed,
+// "world" when absent, at most 64 characters. tenon generate writes its
+// Bind and Validate methods in zz_tenon_gen.go (tenon dev does it on save).
+type NameInput struct {
+	Name string `query:"name" default:"world" validate:"trim,max=64"`
 }
 
 // Greeting is the API response.

@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"net/http"
 	"uuid"
 
 	"github.com/smxgit/tenon/web"
@@ -12,40 +11,16 @@ import (
 type NoteAPI struct{ store *Store }
 
 // NoteID is the input of routes that address one note.
-type NoteID struct{ ID uuid.UUID }
-
-// Bind reads the id path parameter.
-func (in *NoteID) Bind(r *http.Request) (err error) {
-	in.ID, err = web.PathUUID(r, "id")
-	return err
+type NoteID struct {
+	ID uuid.UUID `path:"id"`
 }
 
-// NoteInput is the JSON body of create and update requests.
+// NoteInput is the JSON body of create and update requests, with the id
+// when the route has one.
 type NoteInput struct {
-	ID    uuid.UUID `json:"-"`
+	ID    uuid.UUID `path:"id"`
 	Title string    `json:"title"`
 	Body  string    `json:"body"`
-}
-
-// Bind reads the body, and the id when the route has one.
-func (in *NoteInput) Bind(r *http.Request) error {
-	if r.PathValue("id") != "" {
-		id, err := web.PathUUID(r, "id")
-		if err != nil {
-			return err
-		}
-		in.ID = id
-	}
-	return web.DecodeJSON(r, in)
-}
-
-// Routes registers the API routes.
-func (c *NoteAPI) Routes(api *web.Group) {
-	api.GET("/", c.List)
-	api.GET("/{id}", c.Get)
-	api.POST("/", c.Create)
-	api.PUT("/{id}", c.Update)
-	api.DELETE("/{id}", c.Delete)
 }
 
 // List returns every note.

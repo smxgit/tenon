@@ -1,0 +1,145 @@
+package gen
+
+import (
+	"bytes"
+	"flag"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+func copyDir(t *testing.T, from, to string) {
+	t.Helper()
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(from, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(to, e.Name()), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestGolden generates the notes package, compares the output with the
+// golden file, then compiles and tests the package against this module.
+func TestGolden(t *testing.T) {
+	dir := t.TempDir()
+	copyDir(t, "testdata/notes", dir)
+	changed, err := Dir(dir)
+	if err != nil || !changed {
+		t.Fatalf("Dir = %v, %v", changed, err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := "testdata/notes.golden"
+	if *update {
+		if err := os.WriteFile(golden, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("generated code differs from %s (go test -update):\n%s", golden, got)
+	}
+	// A second run changes nothing.
+	if changed, err := Dir(dir); err != nil || changed {
+		t.Fatalf("second Dir = %v, %v", changed, err)
+	}
+
+	if testing.Short() {
+		t.Skip("compiles a package")
+	}
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go not on PATH")
+	}
+	root, _ := filepath.Abs("../..")
+	mod := "module example.com/notes\n\ngo 1.27\n\nrequire github.com/smxgit/tenon v0.0.0\n\nreplace github.com/smxgit/tenon => " + root + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"vet", "."}, {"test", "-count=1", "."}} {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+	}
+}
+
+func TestRemovesStaleFile(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "a.go", "package a\n")
+	write(t, dir, FileName, header+"\npackage a\n")
+	if changed, err := Dir(dir); err != nil || !changed {
+		t.Fatalf("Dir = %v, %v", changed, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, FileName)); !os.IsNotExist(err) {
+		t.Fatal("stale file kept")
+	}
+	// A hand-written file of the same name is never touched.
+	write(t, dir, "b.go", "package a\ntype In struct{ X string `query:\"x\"` }\n")
+	write(t, dir, FileName, "package a\n")
+	if _, err := Dir(dir); err == nil || !strings.Contains(err.Error(), "not written by tenon generate") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func write(t *testing.T, dir, name, src string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestErrors(t *testing.T) {
+	for name, c := range map[string]struct{ src, want string }{
+		"two sources":   {"type In struct{ X string `query:\"x\" form:\"x\"` }", "one source tag per field"},
+		"unknown rule":  {"type In struct{ X string `query:\"x\" validate:\"wat\"`}", "unknown rule"},
+		"min on bool":   {"type In struct{ X bool `query:\"x\" validate:\"min=1\"`}", "applies to strings, lists and numbers"},
+		"bad min":       {"type In struct{ X int `query:\"x\" validate:\"min=a\"`}", "needs an integer"},
+		"email on int":  {"type In struct{ X int `query:\"x\" validate:\"email\"`}", "applies to strings"},
+		"unexported":    {"type In struct{ x string `query:\"x\"`}", "must be exported"},
+		"list in path":  {"type In struct{ X []string `path:\"x\"`}", "lists come from query or form"},
+		"map in query":  {"type In struct{ X map[string]int `query:\"x\"`}", "unsupported type map[string]int"},
+		"default json":  {"type In struct{ X string `json:\"x\" default:\"a\"`}", "default applies to"},
+		"embedded":      {"type B struct{}\ntype In struct{ B `query:\"b\"` }", "embedded fields"},
+		"trim on json":  {"type In struct{ X string `json:\"x\" validate:\"trim\"`}", "trim applies"},
+		"both validate": {"type In struct{ X string `query:\"x\" validate:\"required\"`}\nfunc (*In) Validate() error { return nil }", "its own Validate"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "a.go", "package a\n"+c.src+"\n")
+			_, err := Generate(dir)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+			if !strings.Contains(err.Error(), "a.go:") {
+				t.Errorf("error lacks a position: %v", err)
+			}
+		})
+	}
+}
+
+func TestNothingToGenerate(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "a.go", "package a\ntype Out struct{ M string `json:\"m\"` }\n")
+	write(t, dir, "a_test.go", "package a\ntype T struct{ X string `query:\"x\"` }\n")
+	if src, err := Generate(dir); err != nil || src != nil {
+		t.Fatalf("Generate = %q, %v", src, err)
+	}
+}

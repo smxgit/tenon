@@ -20,7 +20,7 @@ func TestWriteHTML(t *testing.T) {
 		".gitignore", "README.md", "api.go",
 		"config/application-dev.yaml", "config/application-prod.yaml", "config/application.yaml",
 		"go.mod", "main.go", "main_test.go", "pages.go", "static/app.css",
-		"templates/home.html", "templates/layout.html",
+		"templates/home.html", "templates/layout.html", "zz_tenon_gen.go",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("files = %v", got)
