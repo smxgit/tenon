@@ -1,27 +1,34 @@
 # OWASP ZAP scan of the example, logged in, for the v0.3 exit criterion
-# (no high alert). Run it from this directory against the dev server:
+# (no high alert). TARGET is the address ZAP reaches the server at.
 #
 #   TENON_PROFILE=dev go run ./examples/crud          # in another terminal
 #   SESSION=$(curl -s -o /dev/null -c - --data-urlencode email=zap@example.com \
 #     --data-urlencode 'password=zap scan password' http://localhost:8080/signup | awk '$6=="session"{print $7}')
-#   docker run --rm -e SESSION=$SESSION -v "$(pwd)":/zap/wrk/:rw -t zaproxy/zap-stable \
-#     zap.sh -cmd -autorun /zap/wrk/zap.yaml
 #
-# Reports: zap-report.html and zap-report.json, here (git-ignored).
+# With Docker, from this directory:
+#
+#   docker run --rm -e SESSION=$SESSION -e TARGET=http://host.docker.internal:8080 -e REPORTS=/zap/wrk \
+#     -v "$(pwd)":/zap/wrk/:rw -t zaproxy/zap-stable zap.sh -cmd -autorun /zap/wrk/zap.yaml
+#
+# With ZAP installed locally, write the reports here instead of /zap/wrk:
+#
+#   SESSION=$SESSION TARGET=http://localhost:8080 REPORTS=$(pwd) zap.sh -cmd -autorun $(pwd)/zap.yaml
+#
+# Reports: zap-report.html and zap-report.json (git-ignored).
 env:
   contexts:
     - name: notes
       urls:
-        - http://host.docker.internal:8080/
-        - http://host.docker.internal:8080/account
-        - http://host.docker.internal:8080/login
-        - http://host.docker.internal:8080/signup
-        - http://host.docker.internal:8080/api/notes
+        - ${TARGET}/
+        - ${TARGET}/account
+        - ${TARGET}/login
+        - ${TARGET}/signup
+        - ${TARGET}/api/notes
       includePaths:
-        - http://host.docker.internal:8080.*
+        - ${TARGET}.*
       excludePaths:
         # Logging out would end the scan's session.
-        - http://host.docker.internal:8080/logout.*
+        - ${TARGET}/logout.*
   parameters:
     failOnError: true
     progressToStdout: true
@@ -61,12 +68,12 @@ jobs:
   - type: report
     parameters:
       template: traditional-html
-      reportDir: /zap/wrk
+      reportDir: ${REPORTS}
       reportFile: zap-report
       reportTitle: Tenon notes example
 
   - type: report
     parameters:
       template: traditional-json
-      reportDir: /zap/wrk
+      reportDir: ${REPORTS}
       reportFile: zap-report
