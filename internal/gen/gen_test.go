@@ -32,7 +32,7 @@ func copyDir(t *testing.T, from, to string) {
 // TestGolden generates the notes package, compares the output with the
 // golden file, then compiles and tests the package against this module.
 func TestGolden(t *testing.T) {
-	dir := t.TempDir()
+	dir := moduleDir(t)
 	copyDir(t, "testdata/notes", dir)
 	changed, err := Dir(dir)
 	if err != nil || !changed {
@@ -66,11 +66,6 @@ func TestGolden(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go not on PATH")
 	}
-	root, _ := filepath.Abs("../..")
-	mod := "module example.com/notes\n\ngo 1.27\n\nrequire github.com/smxgit/tenon v0.0.0\n\nreplace github.com/smxgit/tenon => " + root + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	for _, args := range [][]string{{"vet", "."}, {"test", "-count=1", "."}} {
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir
@@ -97,6 +92,18 @@ func TestRemovesStaleFile(t *testing.T) {
 	if _, err := Dir(dir); err == nil || !strings.Contains(err.Error(), "not written by tenon generate") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+// moduleDir returns a temporary module that requires this one, so that
+// the generator can type-check packages written in it.
+func moduleDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	root, _ := filepath.Abs("../..")
+	write(t, dir, "go.mod", "module example.com/notes\n\ngo 1.27\n\nrequire github.com/smxgit/tenon v0.0.0\n\nreplace github.com/smxgit/tenon => "+root+"\n")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOWORK", "off")
+	return dir
 }
 
 func write(t *testing.T, dir, name, src string) {
@@ -132,7 +139,7 @@ func TestErrors(t *testing.T) {
 		"both validate":    {"type In struct{ X string `query:\"x\" validate:\"required\"`}\nfunc (*In) Validate() error { return nil }", "its own Validate"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := moduleDir(t)
 			write(t, dir, "a.go", "package a\nimport \"context\"\nvar _ context.Context\n"+c.src+"\n")
 			_, err := Generate(dir)
 			if err == nil || !strings.Contains(err.Error(), c.want) {

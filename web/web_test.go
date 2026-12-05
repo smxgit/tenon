@@ -213,10 +213,10 @@ func TestAccessRules(t *testing.T) {
 		t.Fatalf("public override: %d", rec.Code)
 	}
 	want := []Route{
-		{"GET", "/admin/stats", "role=admin"},
-		{"GET", "/admin/health", "public"},
-		{"GET", "/{$}", "public"},
-		{"GET", HTMXPath(), "public"},
+		{"GET", "/admin/stats", "role=admin", false},
+		{"GET", "/admin/health", "public", false},
+		{"GET", "/{$}", "public", false},
+		{"GET", HTMXPath(), "public", false},
 	}
 	if got := r.Routes(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("Routes = %v, want %v", got, want)
@@ -518,6 +518,28 @@ func TestJSONEscapesHTML(t *testing.T) {
 		body := rec.Body.String()
 		if strings.ContainsAny(body, "<>&") || !strings.Contains(body, "\\u003c/script\\u003e") {
 			t.Errorf("%s: %s", req.URL.Path, body)
+		}
+	}
+}
+
+// TestProblemEncoding checks the hand-written problem encoder against
+// encoding/json/v2.
+func TestProblemEncoding(t *testing.T) {
+	for _, p := range []problem{
+		{Type: "about:blank", Title: "Bad Request", Status: 400},
+		{Type: "about:blank", Title: "Unprocessable", Status: 422, Detail: "d<", Code: "c", RequestID: "r",
+			Errors: []fieldError{{"a", "m"}, {"b", "n&"}}},
+	} {
+		want, err := json.Marshal(p, jsonResponse)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []byte
+		if err := marshalJSON(encodeProblem, &p, func(b []byte) error { got = bytes.Clone(b); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want)+"\n" {
+			t.Errorf("got  %s\nwant %s", got, want)
 		}
 	}
 }

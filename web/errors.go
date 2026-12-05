@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"html"
@@ -135,12 +134,6 @@ func clientError(err error) (*Error, bool) {
 	return internalError, true
 }
 
-// jsonResponse are the options of JSON response bodies. <, > and & are
-// escaped (\u003c...), as encoding/json v1 did and v2 no longer does: a
-// response copied into an HTML page (a script element, an attribute)
-// then cannot close it and inject markup.
-var jsonResponse = jsontext.EscapeForHTML(true)
-
 // problem is an RFC 9457 problem details document.
 type problem struct {
 	Type      string       `json:"type"`
@@ -183,18 +176,66 @@ func writeProblem(w http.ResponseWriter, r *http.Request, log *slog.Logger, err 
 		Detail: e.Message, Code: e.Code, RequestID: observe.RequestIDFrom(r.Context()),
 		Errors: sortedFields(e.Fields),
 	}
-	body, mErr := json.Marshal(p, jsonResponse)
+	mErr := marshalJSON(encodeProblem, &p, func(body []byte) error {
+		e.applyHeader(w)
+		h := w.Header()
+		h.Set("Content-Type", "application/problem+json")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Cache-Control", "no-store")
+		w.WriteHeader(e.Status)
+		_, _ = w.Write(body)
+		return nil
+	})
 	if mErr != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
 	}
-	e.applyHeader(w)
-	h := w.Header()
-	h.Set("Content-Type", "application/problem+json")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "no-store")
-	w.WriteHeader(e.Status)
-	_, _ = w.Write(append(body, '\n'))
+}
+
+// encodeProblem writes a problem document without reflection, in the
+// member order of its struct.
+func encodeProblem(enc *jsontext.Encoder, p *problem) error {
+	str := func(name, v string, omitEmpty bool) error {
+		if omitEmpty && v == "" {
+			return nil
+		}
+		if err := enc.WriteToken(jsontext.String(name)); err != nil {
+			return err
+		}
+		return enc.WriteToken(jsontext.String(v))
+	}
+	err := errors.Join(
+		enc.WriteToken(jsontext.BeginObject),
+		str("type", p.Type, false),
+		str("title", p.Title, false),
+		enc.WriteToken(jsontext.String("status")),
+		enc.WriteToken(jsontext.Int(int64(p.Status))),
+		str("detail", p.Detail, true),
+		str("code", p.Code, true),
+		str("request_id", p.RequestID, true),
+	)
+	if err != nil {
+		return err
+	}
+	if len(p.Errors) > 0 {
+		if err := errors.Join(enc.WriteToken(jsontext.String("errors")), enc.WriteToken(jsontext.BeginArray)); err != nil {
+			return err
+		}
+		for _, f := range p.Errors {
+			err := errors.Join(
+				enc.WriteToken(jsontext.BeginObject),
+				str("field", f.Field, false),
+				str("message", f.Message, false),
+				enc.WriteToken(jsontext.EndObject),
+			)
+			if err != nil {
+				return err
+			}
+		}
+		if err := enc.WriteToken(jsontext.EndArray); err != nil {
+			return err
+		}
+	}
+	return enc.WriteToken(jsontext.EndObject)
 }
 
 // ErrorViewFunc builds the view shown for an error in a Page group.

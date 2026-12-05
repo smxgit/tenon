@@ -3,11 +3,18 @@
 package main
 
 import (
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"net/http"
+	"slices"
+	"strings"
+	"time"
+	"uuid"
 
 	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/web"
 	"github.com/smxgit/tenon/web/bind"
+	"github.com/smxgit/tenon/web/jsonc"
 )
 
 // Bind reads CodeInput from the request, as its struct tags say.
@@ -63,15 +70,9 @@ func (in *NoteID) Bind(r *http.Request) error {
 // Bind reads NoteInput from the request, as its struct tags say.
 func (in *NoteInput) Bind(r *http.Request) error {
 	if bind.HasBody(r) {
-		var body struct {
-			Title string `json:"title"`
-			Body  string `json:"body"`
-		}
-		if err := bind.JSON(r, &body); err != nil {
+		if err := bind.JSONBody(r, func(dec *jsontext.Decoder) error { return tenonDecodeBodyNoteInput(dec, in) }); err != nil {
 			return err
 		}
-		in.Title = body.Title
-		in.Body = body.Body
 	}
 	var errs bind.Errors
 	bind.UUID(&errs, "id", &in.ID, bind.Path(r, "id"))
@@ -84,13 +85,9 @@ func (in *NoteInput) Bind(r *http.Request) error {
 // Bind reads PasskeyLoginInput from the request, as its struct tags say.
 func (in *PasskeyLoginInput) Bind(r *http.Request) error {
 	if bind.HasBody(r) {
-		var body struct {
-			Credential security.LoginResponse `json:"credential"`
-		}
-		if err := bind.JSON(r, &body); err != nil {
+		if err := bind.JSONBody(r, func(dec *jsontext.Decoder) error { return tenonDecodeBodyPasskeyLoginInput(dec, in) }); err != nil {
 			return err
 		}
-		in.Credential = body.Credential
 	}
 	return nil
 }
@@ -98,13 +95,9 @@ func (in *PasskeyLoginInput) Bind(r *http.Request) error {
 // Bind reads RegisterInput from the request, as its struct tags say.
 func (in *RegisterInput) Bind(r *http.Request) error {
 	if bind.HasBody(r) {
-		var body struct {
-			Credential security.RegistrationResponse `json:"credential"`
-		}
-		if err := bind.JSON(r, &body); err != nil {
+		if err := bind.JSONBody(r, func(dec *jsontext.Decoder) error { return tenonDecodeBodyRegisterInput(dec, in) }); err != nil {
 			return err
 		}
-		in.Credential = body.Credential
 	}
 	return nil
 }
@@ -169,4 +162,638 @@ func (c *PasskeyAPI) Routes(g *web.Group) {
 	g.POST("/account/passkeys", c.Register)
 	g.POST("/login/passkey/options", c.LoginOptions, web.Public())
 	g.POST("/login/passkey", c.Login, web.Public())
+}
+
+// tenonDecodeBodyNoteInput reads the JSON body of NoteInput.
+func tenonDecodeBodyNoteInput(dec *jsontext.Decoder, in *NoteInput) error {
+	if _, err := jsonc.BeginObject(dec, "NoteInput"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "title":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				in.Title = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				in.Title = string(x)
+			}
+		case "body":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				in.Body = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				in.Body = string(x)
+			}
+		default:
+			if err := jsonc.Unknown(dec, name, "NoteInput"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// tenonDecodeBodyPasskeyLoginInput reads the JSON body of PasskeyLoginInput.
+func tenonDecodeBodyPasskeyLoginInput(dec *jsontext.Decoder, in *PasskeyLoginInput) error {
+	if _, err := jsonc.BeginObject(dec, "PasskeyLoginInput"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "credential":
+			if err := jsonc.ReadJSON(dec, &in.Credential); err != nil {
+				return err
+			}
+		default:
+			if err := jsonc.Unknown(dec, name, "PasskeyLoginInput"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// tenonDecodeBodyRegisterInput reads the JSON body of RegisterInput.
+func tenonDecodeBodyRegisterInput(dec *jsontext.Decoder, in *RegisterInput) error {
+	if _, err := jsonc.BeginObject(dec, "RegisterInput"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "credential":
+			if err := jsonc.ReadJSON(dec, &in.Credential); err != nil {
+				return err
+			}
+		default:
+			if err := jsonc.Unknown(dec, name, "RegisterInput"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// tenonEncodeSliceNote writes []Note as encoding/json/v2 does.
+func tenonEncodeSliceNote(enc *jsontext.Encoder, v *[]Note) error {
+	if err := enc.WriteToken(jsontext.BeginArray); err != nil {
+		return err
+	}
+	for i := range *v {
+		if err := tenonEncodeNote(enc, &(*v)[i]); err != nil {
+			return err
+		}
+	}
+	return enc.WriteToken(jsontext.EndArray)
+}
+
+// tenonDecodeSliceNote reads []Note as encoding/json/v2 does.
+func tenonDecodeSliceNote(dec *jsontext.Decoder, v *[]Note) error {
+	if null, err := jsonc.Null(dec); err != nil {
+		return err
+	} else if null {
+		*v = nil
+		return nil
+	}
+	if _, err := jsonc.BeginArray(dec, "[]Note"); err != nil {
+		return err
+	}
+	s := (*v)[:0]
+	if s == nil {
+		s = []Note{}
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			break
+		}
+		var e Note
+		if err := tenonDecodeNote(dec, &e); err != nil {
+			return err
+		}
+		s = append(s, e)
+	}
+	*v = s
+	return nil
+}
+
+// tenonEncodeSecurityCreationOptions writes security.CreationOptions as encoding/json/v2 does.
+func tenonEncodeSecurityCreationOptions(enc *jsontext.Encoder, v *security.CreationOptions) error {
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("challenge")); err != nil {
+		return err
+	}
+	if err := jsonc.WriteText(enc, &v.Challenge); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("rp")); err != nil {
+		return err
+	}
+	if err := json.MarshalEncode(enc, &v.RP); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("user")); err != nil {
+		return err
+	}
+	if err := json.MarshalEncode(enc, &v.User); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("pubKeyCredParams")); err != nil {
+		return err
+	}
+	if err := json.MarshalEncode(enc, &v.PubKeyCredParams); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("timeout")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.Int(int64(v.Timeout))); err != nil {
+		return err
+	}
+	if !(len(v.ExcludeCredentials) == 0) {
+		if err := enc.WriteToken(jsontext.String("excludeCredentials")); err != nil {
+			return err
+		}
+		if err := json.MarshalEncode(enc, &v.ExcludeCredentials); err != nil {
+			return err
+		}
+	}
+	if err := enc.WriteToken(jsontext.String("authenticatorSelection")); err != nil {
+		return err
+	}
+	if err := json.MarshalEncode(enc, &v.AuthenticatorSelection); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("attestation")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String(string(v.Attestation))); err != nil {
+		return err
+	}
+	if !(len(v.Extensions) == 0) {
+		if err := enc.WriteToken(jsontext.String("extensions")); err != nil {
+			return err
+		}
+		if err := tenonEncodeMapStringBool(enc, &v.Extensions); err != nil {
+			return err
+		}
+	}
+	return enc.WriteToken(jsontext.EndObject)
+}
+
+// tenonDecodeSecurityCreationOptions reads security.CreationOptions as encoding/json/v2 does.
+func tenonDecodeSecurityCreationOptions(dec *jsontext.Decoder, v *security.CreationOptions) error {
+	if null, err := jsonc.Null(dec); err != nil {
+		return err
+	} else if null {
+		*v = security.CreationOptions{}
+		return nil
+	}
+	if _, err := jsonc.BeginObject(dec, "security.CreationOptions"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "challenge":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Challenge = nil
+			} else {
+				if err := jsonc.ReadText(dec, &v.Challenge, "security.Base64URL"); err != nil {
+					return err
+				}
+			}
+		case "rp":
+			if err := json.UnmarshalDecode(dec, &v.RP); err != nil {
+				return err
+			}
+		case "user":
+			if err := json.UnmarshalDecode(dec, &v.User); err != nil {
+				return err
+			}
+		case "pubKeyCredParams":
+			if err := json.UnmarshalDecode(dec, &v.PubKeyCredParams); err != nil {
+				return err
+			}
+		case "timeout":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Timeout = 0
+			} else {
+				x, err := jsonc.ReadInt(dec, 64, "int64")
+				if err != nil {
+					return err
+				}
+				v.Timeout = int64(x)
+			}
+		case "excludeCredentials":
+			if err := json.UnmarshalDecode(dec, &v.ExcludeCredentials); err != nil {
+				return err
+			}
+		case "authenticatorSelection":
+			if err := json.UnmarshalDecode(dec, &v.AuthenticatorSelection); err != nil {
+				return err
+			}
+		case "attestation":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Attestation = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				v.Attestation = string(x)
+			}
+		case "extensions":
+			if err := tenonDecodeMapStringBool(dec, &v.Extensions); err != nil {
+				return err
+			}
+		default:
+			if err := jsonc.Unknown(dec, name, "security.CreationOptions"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// tenonEncodeSecurityRequestOptions writes security.RequestOptions as encoding/json/v2 does.
+func tenonEncodeSecurityRequestOptions(enc *jsontext.Encoder, v *security.RequestOptions) error {
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("challenge")); err != nil {
+		return err
+	}
+	if err := jsonc.WriteText(enc, &v.Challenge); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("rpId")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String(string(v.RPID))); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("timeout")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.Int(int64(v.Timeout))); err != nil {
+		return err
+	}
+	if !(len(v.AllowCredentials) == 0) {
+		if err := enc.WriteToken(jsontext.String("allowCredentials")); err != nil {
+			return err
+		}
+		if err := json.MarshalEncode(enc, &v.AllowCredentials); err != nil {
+			return err
+		}
+	}
+	if err := enc.WriteToken(jsontext.String("userVerification")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String(string(v.UserVerification))); err != nil {
+		return err
+	}
+	return enc.WriteToken(jsontext.EndObject)
+}
+
+// tenonDecodeSecurityRequestOptions reads security.RequestOptions as encoding/json/v2 does.
+func tenonDecodeSecurityRequestOptions(dec *jsontext.Decoder, v *security.RequestOptions) error {
+	if null, err := jsonc.Null(dec); err != nil {
+		return err
+	} else if null {
+		*v = security.RequestOptions{}
+		return nil
+	}
+	if _, err := jsonc.BeginObject(dec, "security.RequestOptions"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "challenge":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Challenge = nil
+			} else {
+				if err := jsonc.ReadText(dec, &v.Challenge, "security.Base64URL"); err != nil {
+					return err
+				}
+			}
+		case "rpId":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.RPID = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				v.RPID = string(x)
+			}
+		case "timeout":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Timeout = 0
+			} else {
+				x, err := jsonc.ReadInt(dec, 64, "int64")
+				if err != nil {
+					return err
+				}
+				v.Timeout = int64(x)
+			}
+		case "allowCredentials":
+			if err := json.UnmarshalDecode(dec, &v.AllowCredentials); err != nil {
+				return err
+			}
+		case "userVerification":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.UserVerification = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				v.UserVerification = string(x)
+			}
+		default:
+			if err := jsonc.Unknown(dec, name, "security.RequestOptions"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// tenonEncodeNote writes Note as encoding/json/v2 does.
+func tenonEncodeNote(enc *jsontext.Encoder, v *Note) error {
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("id")); err != nil {
+		return err
+	}
+	if err := jsonc.WriteText(enc, &v.ID); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("title")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String(string(v.Title))); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("body")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String(string(v.Body))); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("created_at")); err != nil {
+		return err
+	}
+	if err := jsonc.WriteTime(enc, v.CreatedAt); err != nil {
+		return err
+	}
+	return enc.WriteToken(jsontext.EndObject)
+}
+
+// tenonDecodeNote reads Note as encoding/json/v2 does.
+func tenonDecodeNote(dec *jsontext.Decoder, v *Note) error {
+	if null, err := jsonc.Null(dec); err != nil {
+		return err
+	} else if null {
+		*v = Note{}
+		return nil
+	}
+	if _, err := jsonc.BeginObject(dec, "Note"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "id":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.ID = uuid.UUID{}
+			} else {
+				if err := jsonc.ReadText(dec, &v.ID, "uuid.UUID"); err != nil {
+					return err
+				}
+			}
+		case "title":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Title = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				v.Title = string(x)
+			}
+		case "body":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Body = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				v.Body = string(x)
+			}
+		case "created_at":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.CreatedAt = time.Time{}
+			} else {
+				x, err := jsonc.ReadTime(dec)
+				if err != nil {
+					return err
+				}
+				v.CreatedAt = x
+			}
+		default:
+			if err := jsonc.Unknown(dec, name, "Note"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// tenonEncodeMapStringBool writes map[string]bool as encoding/json/v2 does.
+func tenonEncodeMapStringBool(enc *jsontext.Encoder, v *map[string]bool) error {
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	member := func(name string, e bool) error {
+		if err := enc.WriteToken(jsontext.String(name)); err != nil {
+			return err
+		}
+		if err := enc.WriteToken(jsontext.Bool(bool(e))); err != nil {
+			return err
+		}
+		return nil
+	}
+	if jsonc.Sorted(enc) {
+		type kv struct {
+			name string
+			e    bool
+		}
+		all := make([]kv, 0, len(*v))
+		for k, e := range *v {
+			all = append(all, kv{string(k), e})
+		}
+		slices.SortFunc(all, func(a, b kv) int { return strings.Compare(a.name, b.name) })
+		for _, m := range all {
+			if err := member(m.name, m.e); err != nil {
+				return err
+			}
+		}
+	} else {
+		for k, e := range *v {
+			if err := member(string(k), e); err != nil {
+				return err
+			}
+		}
+	}
+	return enc.WriteToken(jsontext.EndObject)
+}
+
+// tenonDecodeMapStringBool reads map[string]bool as encoding/json/v2 does.
+func tenonDecodeMapStringBool(dec *jsontext.Decoder, v *map[string]bool) error {
+	if null, err := jsonc.Null(dec); err != nil {
+		return err
+	} else if null {
+		*v = nil
+		return nil
+	}
+	if _, err := jsonc.BeginObject(dec, "map[string]bool"); err != nil {
+		return err
+	}
+	if *v == nil {
+		*v = map[string]bool{}
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			break
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		k := string(name)
+		var e bool
+		if null, err := jsonc.Null(dec); err != nil {
+			return err
+		} else if null {
+			e = false
+		} else {
+			x, err := jsonc.ReadBool(dec)
+			if err != nil {
+				return err
+			}
+			e = bool(x)
+		}
+		(*v)[k] = e
+	}
+	return nil
+}
+
+func init() {
+	web.RegisterJSON(web.JSONCodec[[]Note]{Encode: tenonEncodeSliceNote, Decode: tenonDecodeSliceNote})
+	web.RegisterJSON(web.JSONCodec[security.CreationOptions]{Encode: tenonEncodeSecurityCreationOptions, Decode: tenonDecodeSecurityCreationOptions, Reflective: true})
+	web.RegisterJSON(web.JSONCodec[security.RequestOptions]{Encode: tenonEncodeSecurityRequestOptions, Decode: tenonDecodeSecurityRequestOptions, Reflective: true})
+	web.RegisterJSON(web.JSONCodec[Note]{Encode: tenonEncodeNote, Decode: tenonDecodeNote})
 }

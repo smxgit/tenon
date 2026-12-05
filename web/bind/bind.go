@@ -15,6 +15,7 @@ package bind
 
 import (
 	"encoding"
+	"encoding/json/jsontext"
 	"maps"
 	"math"
 	"net/http"
@@ -148,6 +149,12 @@ func HasBody(r *http.Request) bool {
 
 // JSON decodes the JSON body into v; see web.DecodeJSON.
 func JSON[T any](r *http.Request, v *T) error { return web.DecodeJSON(r, v) }
+
+// JSONBody reads a JSON request body with decode, a decoder written by
+// tenon generate, under the rules of [web.DecodeJSON].
+func JSONBody(r *http.Request, decode func(dec *jsontext.Decoder) error) error {
+	return web.DecodeJSONWith(r, decode)
+}
 
 // String sets *dst from v when present.
 func String[T ~string](_ *Errors, _ string, dst *T, v Value) {

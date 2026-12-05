@@ -3,11 +3,13 @@
 package notes
 
 import (
+	"encoding/json/jsontext"
 	"net/http"
 	"time"
 
 	"github.com/smxgit/tenon/web"
 	"github.com/smxgit/tenon/web/bind"
+	"github.com/smxgit/tenon/web/jsonc"
 )
 
 // Bind reads Checked from the request, as its struct tags say.
@@ -23,17 +25,9 @@ func (in *Checked) Bind(r *http.Request) error {
 // Bind reads CreateInput from the request, as its struct tags say.
 func (in *CreateInput) Bind(r *http.Request) error {
 	if bind.HasBody(r) {
-		var body struct {
-			Email string    `json:"email"`
-			Name  string    `json:"name,omitempty"`
-			When  time.Time `json:"when"`
-		}
-		if err := bind.JSON(r, &body); err != nil {
+		if err := bind.JSONBody(r, func(dec *jsontext.Decoder) error { return tenonDecodeBodyCreateInput(dec, in) }); err != nil {
 			return err
 		}
-		in.Email = body.Email
-		in.Name = body.Name
-		in.When = body.When
 	}
 	var errs bind.Errors
 	bind.String(&errs, "org", &in.Org, bind.Path(r, "org"))
@@ -103,4 +97,128 @@ func (c *NoteAPI) Routes(g *web.Group) {
 // Routes registers the routes of Pages, from its //tenon: directives.
 func (c *Pages) Routes(g *web.Group) {
 	g.GET("/about", c.About)
+}
+
+// tenonDecodeBodyCreateInput reads the JSON body of CreateInput.
+func tenonDecodeBodyCreateInput(dec *jsontext.Decoder, in *CreateInput) error {
+	if _, err := jsonc.BeginObject(dec, "CreateInput"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "email":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				in.Email = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				in.Email = string(x)
+			}
+		case "name":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				in.Name = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				in.Name = string(x)
+			}
+		case "when":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				in.When = time.Time{}
+			} else {
+				x, err := jsonc.ReadTime(dec)
+				if err != nil {
+					return err
+				}
+				in.When = x
+			}
+		default:
+			if err := jsonc.Unknown(dec, name, "CreateInput"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// tenonEncodeOutput writes Output as encoding/json/v2 does.
+func tenonEncodeOutput(enc *jsontext.Encoder, v *Output) error {
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("message")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String(string(v.Message))); err != nil {
+		return err
+	}
+	return enc.WriteToken(jsontext.EndObject)
+}
+
+// tenonDecodeOutput reads Output as encoding/json/v2 does.
+func tenonDecodeOutput(dec *jsontext.Decoder, v *Output) error {
+	if null, err := jsonc.Null(dec); err != nil {
+		return err
+	} else if null {
+		*v = Output{}
+		return nil
+	}
+	if _, err := jsonc.BeginObject(dec, "Output"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			return nil
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "message":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Message = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				v.Message = string(x)
+			}
+		default:
+			if err := jsonc.Unknown(dec, name, "Output"); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func init() {
+	web.RegisterJSON(web.JSONCodec[Output]{Encode: tenonEncodeOutput, Decode: tenonDecodeOutput})
 }
