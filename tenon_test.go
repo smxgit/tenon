@@ -260,3 +260,73 @@ func TestPortReleasedAfterStartFailure(t *testing.T) {
 		}
 	}
 }
+
+// startApp runs an application with yaml added to baseYAML and returns its
+// base URL.
+func startApp(t *testing.T, yaml string, wire func(a *App) error) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	addr, hook := listenHook()
+	done := make(chan error, 1)
+	go func() {
+		done <- RunContext(ctx, wire, WithConfig(testConfig(baseYAML+yaml)), WithLogOutput(io.Discard), hook)
+	}()
+	var base string
+	select {
+	case a := <-addr.app:
+		base = "http://" + a
+	case err := <-done:
+		t.Fatalf("startup: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("shutdown: %v", err)
+		}
+	})
+	return base
+}
+
+func TestSecurityOnByDefault(t *testing.T) {
+	wire := func(a *App) error {
+		a.Access(web.Public())
+		a.POST("/api/notes", func(context.Context, web.NoInput) (web.NoContent, error) { return web.NoContent{}, nil })
+		return nil
+	}
+	post := func(base string) int {
+		req, _ := http.NewRequest("POST", base+"/api/notes", nil)
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	base := startApp(t, "", wire)
+	resp, err := http.Get(base + "/api/notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "'nonce-") || resp.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("headers = %v", resp.Header)
+	}
+	if code := post(base); code != http.StatusForbidden {
+		t.Fatalf("cross-site POST = %d", code)
+	}
+
+	base = startApp(t, "security:\n  csp: \"off\"\n  csrf:\n    off: true\n", wire)
+	resp, err = http.Get(base + "/api/notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Content-Security-Policy") != "" {
+		t.Fatal("CSP still sent when off")
+	}
+	if code := post(base); code != http.StatusNoContent {
+		t.Fatalf("cross-site POST with csrf off = %d", code)
+	}
+}

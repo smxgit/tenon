@@ -18,6 +18,7 @@ import (
 	"github.com/smxgit/tenon/app"
 	"github.com/smxgit/tenon/config"
 	"github.com/smxgit/tenon/observe"
+	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/server"
 	"github.com/smxgit/tenon/web"
 )
@@ -141,6 +142,16 @@ func (a *App) Static(prefix string, fsys fs.FS, opts ...web.Option) *web.Assets 
 	return a.router.Static(prefix, fsys, opts...)
 }
 
+// securityConfig is the security section of the configuration. Every
+// protection is on by default; see the security package.
+type securityConfig struct {
+	// CSP is the Content-Security-Policy ({nonce} is replaced per request);
+	// "off" disables it.
+	CSP  string              `cfg:"csp"`
+	HSTS security.HSTSConfig `cfg:"hsts"`
+	CSRF security.CSRFConfig `cfg:"csrf"`
+}
+
 // siteConfig is the web section of the configuration.
 type siteConfig struct {
 	// Favicon is the favicon's path in the static files, such as
@@ -261,6 +272,7 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	srvCfg := config.Bind[server.Config](cfg, "server")
 	webCfg := config.Bind[webConfig](cfg, "server")
 	siteCfg := config.Bind[siteConfig](cfg, "web")
+	secCfg := config.Bind[securityConfig](cfg, "security")
 	shutCfg := config.Bind[shutdownConfig](cfg, "server.shutdown")
 	mgmtCfg := config.Bind[server.ManagementConfig](cfg, "management")
 	if err := cfg.Err(); err != nil {
@@ -273,6 +285,15 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 
 	router := web.NewRouter(web.RouterOptions{Logger: log, MaxBodyBytes: webCfg.MaxBodyBytes, Favicon: siteCfg.Favicon})
 	router.Use(observe.RequestID)
+	headers, err := security.Headers(security.HeadersConfig{CSP: secCfg.CSP, HSTS: secCfg.HSTS})
+	if err != nil {
+		return err
+	}
+	csrf, err := security.CSRF(secCfg.CSRF)
+	if err != nil {
+		return err
+	}
+	router.Use(headers, csrf)
 	health := observe.NewHealth(log, 0)
 	a := &App{lc: app.New(), cfg: cfg, log: log, router: router, health: health}
 
