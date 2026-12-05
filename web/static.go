@@ -23,11 +23,10 @@ type Assets struct {
 // group, it needs an access option: [Public] for ordinary assets. Files are
 // read once, at registration: embed them with go:embed so the binary is
 // self-contained. Hidden files and directories (".name") are skipped.
+// Applications usually leave this to tenon.Embed, which serves static/ under
+// /static; templates get the URLs with [Asset] and [Head].
 //
-//	//go:embed static
-//	var static embed.FS
-//	sub, _ := fs.Sub(static, "static")
-//	assets := router.Static("/static", sub, web.Public())
+//	assets := router.Static("/static", os.DirFS("public"), web.Public())
 //	assets.Path("app.css") // "/static/app.3f2a9c1b7d0e.css"
 func (r *Router) Static(prefix string, fsys fs.FS, opts ...Option) *Assets {
 	prefix = strings.TrimSuffix(prefix, "/")
