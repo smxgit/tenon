@@ -69,7 +69,8 @@ func (c *NoteAPI) Get(_ context.Context, in NoteID) (Note, error) {
 
 `tenon generate` writes the `Bind` and `Validate` methods of input
 structs from their tags (`path`, `query`, `form`, `header`, `cookie`,
-`json`, `default`, `validate`) into `zz_tenon_gen.go`.
+`json`, `default`, `validate`), and JSON codecs for the types handlers
+return, into `zz_tenon_gen.go`: no reflection runs per request.
 
 ## Getting started
 
@@ -92,7 +93,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | --- | --- | --- |
 | Lifecycle | `tenon`, `app` | Ordered start and stop, graceful shutdown with drain delay, signals |
 | Configuration | `config` | YAML, `.env`, environment, secret files, flags; profiles; typed `Bind`; `Secret[T]` never printed; unknown keys refused |
-| HTTP | `web` | Typed handlers `func(ctx, In) (Out, error)`, controllers, HTML views and htmx fragments, RFC 9457 errors, embedded htmx |
+| HTTP | `web` | Typed handlers `func(ctx, In) (Out, error)`, controllers, generated JSON codecs (no reflection per request), HTML views and htmx fragments, RFC 9457 errors, embedded htmx |
 | Security | `security` | CSP with nonces and the usual headers, CSRF (`http.CrossOriginProtection`), sessions, password login (PBKDF2, argon2 starter), TOTP, passkeys (WebAuthn), rate limits, access rules |
 | Server | `server`, `acme` | Timeouts, trusted proxies and PROXY protocol, TLS from files, from an ACME CA (Let's Encrypt, TLS-ALPN-01 or HTTP-01, ARI renewal) or from a local CA |
 | Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez` and `/readyz` on a separate management port |
