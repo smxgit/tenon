@@ -1,0 +1,89 @@
+# OWASP ZAP scan of the example, logged in, for the v0.3 exit criterion
+# (no high alert). TARGET is the address ZAP reaches the server at.
+#
+#   TENON_PROFILE=dev go run ./examples/crud          # in another terminal
+#   SESSION=$(curl -s -o /dev/null -c - --data-urlencode email=zap@example.com \
+#     --data-urlencode 'password=zap scan password' http://localhost:8080/signup | awk '$6=="session"{print $7}')
+#
+# With Docker, from this directory:
+#
+#   docker run --rm -e ZAP_AUTH_HEADER=Cookie -e ZAP_AUTH_HEADER_VALUE=session=$SESSION \
+#     -e TARGET=http://host.docker.internal:8080 -e REPORTS=/zap/wrk \
+#     -v "$(pwd)":/zap/wrk/:rw -t zaproxy/zap-stable zap.sh -cmd -autorun /zap/wrk/zap.yaml
+#
+# With ZAP installed locally, write the reports here instead of /zap/wrk:
+#
+#   ZAP_AUTH_HEADER=Cookie ZAP_AUTH_HEADER_VALUE=session=$SESSION TARGET=http://localhost:8080 REPORTS=$(pwd) \
+#     zap.sh -cmd -autorun $(pwd)/zap.yaml
+#
+# ZAP adds the ZAP_AUTH_HEADER header to every request: the scan stays
+# logged in (a replacer job does not expand environment variables).
+#
+# Reports: zap-report.html and zap-report.json (git-ignored).
+env:
+  contexts:
+    - name: notes
+      urls:
+        - ${TARGET}/
+        - ${TARGET}/account
+        - ${TARGET}/login
+        - ${TARGET}/signup
+        - ${TARGET}/api/notes
+      includePaths:
+        - ${TARGET}.*
+      excludePaths:
+        # Logging out would end the scan's session.
+        - ${TARGET}/logout.*
+  parameters:
+    failOnError: true
+    progressToStdout: true
+
+jobs:
+  # Tenon has no CSRF token: http.CrossOriginProtection refuses cross-site
+  # unsafe requests from Sec-Fetch-Site and Origin (main_test.go checks it).
+  - type: alertFilter
+    alertFilters:
+      - ruleId: 10202
+        ruleName: Absence of Anti-CSRF Tokens
+        newRisk: False Positive
+
+  - type: spider
+    parameters:
+      context: notes
+      maxDuration: 5
+      logoutAvoidance: true
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  - type: activeScan
+    parameters:
+      context: notes
+      maxScanDurationInMins: 30
+    tests:
+      - name: no reflected XSS
+        type: alert
+        scanRuleId: 40012
+        onFail: error
+      - name: no persistent XSS
+        type: alert
+        scanRuleId: 40014
+        onFail: error
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: ${REPORTS}
+      reportFile: zap-report
+      reportTitle: Tenon notes example
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: ${REPORTS}
+      reportFile: zap-report

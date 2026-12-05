@@ -500,3 +500,24 @@ func benchHandler(b *testing.B, h http.Handler) {
 		}
 	}
 }
+
+// TestJSONEscapesHTML checks that JSON responses, Created and problem
+// documents included, cannot close an HTML element if copied into a page.
+func TestJSONEscapesHTML(t *testing.T) {
+	r := NewRouter(RouterOptions{})
+	r.Access(Public())
+	payload := `</script><script>alert(1)</script>&`
+	r.GET("/plain", func(context.Context, NoInput) (string, error) { return payload, nil })
+	r.POST("/created", func(context.Context, NoInput) (Created[string], error) { return Created[string]{Value: payload}, nil })
+	r.GET("/problem", func(context.Context, NoInput) (string, error) { return "", BadRequest(payload) })
+	for _, req := range []*http.Request{
+		httptest.NewRequest("GET", "/plain", nil), httptest.NewRequest("POST", "/created", nil), httptest.NewRequest("GET", "/problem", nil),
+	} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		body := rec.Body.String()
+		if strings.ContainsAny(body, "<>&") || !strings.Contains(body, "\\u003c/script\\u003e") {
+			t.Errorf("%s: %s", req.URL.Path, body)
+		}
+	}
+}

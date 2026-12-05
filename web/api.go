@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
 )
@@ -36,5 +37,7 @@ type Created[T any] struct {
 // StatusCode returns 201.
 func (Created[T]) StatusCode() int { return http.StatusCreated }
 
-// MarshalJSON encodes the wrapped value.
-func (c Created[T]) MarshalJSON() ([]byte, error) { return json.Marshal(c.Value) }
+// MarshalJSONTo encodes the wrapped value with the encoder's options.
+func (c Created[T]) MarshalJSONTo(enc *jsontext.Encoder) error {
+	return json.MarshalEncode(enc, c.Value)
+}

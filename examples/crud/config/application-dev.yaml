@@ -3,3 +3,8 @@
 log:
   format: text
   level: debug
+
+# Passkeys are bound to the site's origin.
+passkeys:
+  rp-id: localhost
+  origins: ["http://localhost:8080"]

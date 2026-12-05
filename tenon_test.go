@@ -346,6 +346,7 @@ func TestClientBehindTrustedProxy(t *testing.T) {
 	req, _ := http.NewRequest("GET", base+"/ip", nil)
 	req.Header.Set("X-Forwarded-For", "6.6.6.6, 198.51.100.7")
 	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Host = "app.example" // the public name the proxy forwards; HSTS is never sent for localhost or an IP
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

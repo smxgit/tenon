@@ -337,6 +337,7 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	if err != nil {
 		return err
 	}
+	health.Add("tls", srv) // fails when an ACME certificate was not renewed in time
 	mux := http.NewServeMux()
 	mux.Handle("/livez", health.LivezHandler())
 	mux.Handle("/readyz", health.ReadyzHandler())

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"html/template"
 
+	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/web"
 )
 
@@ -18,10 +19,14 @@ var templates = template.Must(template.ParseFS(templateFS, "templates/*.html"))
 // change answers with a redirect (303, or HX-Redirect under htmx).
 //
 //tenon:controller
-type NotePages struct{ store *Store }
+type NotePages struct {
+	store *Store
+	users *Users
+}
 
 // listData feeds the list template.
 type listData struct {
+	Email  string // of the logged-in user
 	Notes  []Note
 	Title  string
 	Body   string
@@ -37,17 +42,24 @@ type FormInput struct {
 // List shows the notes and the creation form.
 //
 //tenon:get /
-func (p *NotePages) List(context.Context, web.NoInput) (web.View, error) {
-	return web.Template(templates, "list", listData{Notes: p.store.List()}), nil
+func (p *NotePages) List(ctx context.Context, _ web.NoInput) (web.View, error) {
+	return web.Template(templates, "list", listData{Email: p.email(ctx), Notes: p.store.List()}), nil
+}
+
+// email returns the address of the logged-in user.
+func (p *NotePages) email(ctx context.Context) string {
+	u, _ := security.CurrentUser(ctx)
+	usr, _ := p.users.Get(u.ID)
+	return usr.Email
 }
 
 // Create adds a note, or shows the form again with its errors.
 //
 //tenon:post /notes
-func (p *NotePages) Create(_ context.Context, in FormInput) (web.View, error) {
+func (p *NotePages) Create(ctx context.Context, in FormInput) (web.View, error) {
 	_, err := p.store.Create(in.Title, in.Body)
 	if e, ok := errors.AsType[*web.Error](err); ok && e.Fields != nil {
-		return web.Template(templates, "list", listData{Notes: p.store.List(), Title: in.Title, Body: in.Body, Errors: e.Fields}), nil
+		return web.Template(templates, "list", listData{Email: p.email(ctx), Notes: p.store.List(), Title: in.Title, Body: in.Body, Errors: e.Fields}), nil
 	}
 	if err != nil {
 		return nil, err

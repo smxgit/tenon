@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/smxgit/tenon/internal/localca"
 )
 
 var discard = slog.New(slog.DiscardHandler)
@@ -56,7 +58,8 @@ func TestNewValidation(t *testing.T) {
 		{"files missing", func(c *Config) { c.TLS = TLSConfig{Mode: TLSFiles, CertFile: "/nope.pem", KeyFile: "/nope.key"} }, Env{}, "", "TLS file"},
 		{"proxy protocol alone", func(c *Config) { c.TLS.Mode = TLSOff; c.ProxyProtocol = true }, Env{Dev: true}, "", "needs server.trusted-proxies"},
 		{"bad proxy headers", func(c *Config) { c.TLS.Mode = TLSOff; c.ProxyHeaders = "auto" }, Env{Dev: true}, "", "unknown server.proxy-headers"},
-		{"acme not yet", func(c *Config) { c.TLS.Mode = "acme" }, Env{}, "", `unknown server.tls.mode "acme"`},
+		{"acme without domains", func(c *Config) { c.TLS.Mode = "acme" }, Env{}, "", "needs server.domains"},
+		{"unknown mode", func(c *Config) { c.TLS.Mode = "bogus" }, Env{}, "", `unknown server.tls.mode "bogus"`},
 		{"zero timeout", func(c *Config) { c.TLS.Mode = TLSOff; c.ReadHeaderTimeout = 0 }, Env{Dev: true}, "", "timeouts must be positive"},
 	}
 	for _, tt := range tests {
@@ -375,5 +378,131 @@ func TestProxyProtocolServer(t *testing.T) {
 	resp, _ := io.ReadAll(conn)
 	if !strings.HasSuffix(string(resp), "198.51.100.7:4242") {
 		t.Fatalf("response %q", resp)
+	}
+}
+
+func acmeConfig(t *testing.T) Config {
+	c := defaults()
+	c.Domains = []string{"app.example"}
+	c.TLS.ACME = ACMEConfig{AgreeTOS: true, Directory: "letsencrypt-staging", Challenge: "tls-alpn-01", StoreDir: t.TempDir()}
+	return c
+}
+
+func TestACMEMode(t *testing.T) {
+	// Domains outside dev select acme.
+	s, err := New(acmeConfig(t), Env{}, http.HandlerFunc(ok), discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.acme == nil || !s.tls || s.addr != ":8443" || s.plain != nil {
+		t.Fatalf("server = %+v", s)
+	}
+	if !strings.Contains(strings.Join(s.srv.TLSConfig.NextProtos, ","), "acme-tls/1") {
+		t.Fatal("TLS-ALPN-01 not offered")
+	}
+	if s.CheckHealth(context.Background()) != nil {
+		t.Fatal("no first certificate must not fail readiness")
+	}
+	// Under dev, domains alone keep plain HTTP on loopback.
+	if s, err := New(acmeConfig(t), Env{Dev: true}, http.HandlerFunc(ok), discard); err != nil || s.acme != nil {
+		t.Fatalf("dev = %+v %v", s, err)
+	}
+
+	for name, change := range map[string]func(*Config){
+		"no domains":       func(c *Config) { c.Domains = nil; c.TLS.Mode = TLSACME },
+		"terms not agreed": func(c *Config) { c.TLS.ACME.AgreeTOS = false },
+		"http-01 no port":  func(c *Config) { c.TLS.ACME.Challenge = "http-01" },
+		"bad challenge":    func(c *Config) { c.TLS.ACME.Challenge = "dns-01" },
+		"plain directory":  func(c *Config) { c.TLS.ACME.Directory = "http://ca.example/dir" },
+		"missing CA file":  func(c *Config) { c.TLS.ACME.CAFile = filepath.Join(t.TempDir(), "none.pem") },
+		"redirect, no TLS": func(c *Config) {
+			c.TLS.Mode = TLSOff
+			c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+			c.HTTPAddr = ":0"
+		},
+	} {
+		c := acmeConfig(t)
+		change(&c)
+		if _, err := New(c, Env{}, http.HandlerFunc(ok), discard); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestHTTPRedirect(t *testing.T) {
+	c := acmeConfig(t)
+	c.Addr, c.HTTPAddr = "127.0.0.1:0", "127.0.0.1:0"
+	c.TLS.ACME.Challenge = "http-01"
+	s, err := New(c, Env{}, http.HandlerFunc(ok), discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	go s.plain.Serve()
+	t.Cleanup(func() { s.Shutdown(context.Background()) })
+	base := "http://" + s.plain.Addr().String()
+	for _, tc := range []struct {
+		method, host, path string
+		code               int
+		location           string
+	}{
+		{"GET", "app.example", "/a?b=1", 301, "https://app.example/a?b=1"},
+		{"GET", "APP.example:80", "/", 301, "https://app.example/"},
+		{"GET", "evil.example", "/", 421, ""},
+		{"POST", "app.example", "/", 400, ""},
+		{"GET", "app.example", "/.well-known/acme-challenge/unknown", 404, ""},
+	} {
+		req, _ := http.NewRequest(tc.method, base+tc.path, nil)
+		req.Host = tc.host
+		resp, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != tc.code || resp.Header.Get("Location") != tc.location {
+			t.Errorf("%s %s%s = %d %q", tc.method, tc.host, tc.path, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+}
+
+func TestLocalMode(t *testing.T) {
+	c := defaults()
+	c.Addr = "127.0.0.1:0"
+	c.TLS.Mode, c.TLS.LocalCADir = TLSLocal, t.TempDir()
+	if _, err := New(c, Env{}, http.HandlerFunc(ok), discard); err == nil || !strings.Contains(err.Error(), "tenon cert install") {
+		t.Fatalf("no CA = %v", err)
+	}
+	ca, err := localca.Create(c.TLS.LocalCADir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(c, Env{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "local") }), discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve()
+	t.Cleanup(func() { s.Shutdown(context.Background()) })
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.Cert)
+	_, port, _ := net.SplitHostPort(s.Addr().String())
+	for _, host := range []string{"localhost", "app.localhost", "127.0.0.1"} {
+		tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", s.Addr().String())
+		}}
+		resp, err := (&http.Client{Transport: tr}).Get("https://" + net.JoinHostPort(host, port) + "/")
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		tr.CloseIdleConnections()
+		if string(b) != "local" {
+			t.Fatalf("%s: %q", host, b)
+		}
 	}
 }

@@ -413,7 +413,15 @@ func (g *generator) run() ([]byte, error) {
 
 func lastElem(p string) string { return p[strings.LastIndexByte(p, '/')+1:] }
 
+// hasInputTags reports a struct whose tags describe a request input. A
+// struct with cfg tags is configuration (config.Bind), even though it
+// shares the default tag.
 func hasInputTags(st *ast.StructType) bool {
+	for _, f := range st.Fields.List {
+		if _, ok := fieldTag(f).Lookup("cfg"); ok {
+			return false
+		}
+	}
 	for _, f := range st.Fields.List {
 		tag := fieldTag(f)
 		for _, k := range append(slices.Clone(sourceKeys), "validate", "default") {

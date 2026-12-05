@@ -91,3 +91,10 @@ type Pages struct{}
 
 //tenon:get /about
 func (Pages) About(context.Context, Empty) (Output, error) { return Output{Message: "about"}, nil }
+
+// Settings is configuration read by config.Bind: its default tags must not
+// make it an input.
+type Settings struct {
+	PageSize int    `cfg:"page-size" default:"20"`
+	Title    string `cfg:"title"`
+}

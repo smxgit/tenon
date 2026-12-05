@@ -138,3 +138,17 @@ func TestCSRF(t *testing.T) {
 		t.Error("bad origin accepted")
 	}
 }
+
+func TestNoHSTSForLocalHosts(t *testing.T) {
+	for host, want := range map[string]bool{
+		"localhost:8443": false, "app.localhost": false, "LOCALHOST.": false, "127.0.0.1:8443": false, "[::1]:8443": false,
+		"192.168.1.2": false, "app.example": true, "app.example:8443": true, "localhost.example": true,
+	} {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.TLS, r.Host = &tls.ConnectionState{}, host
+		rec, _ := serve(t, HeadersConfig{HSTS: HSTSConfig{MaxAge: time.Hour}}, r)
+		if got := rec.Header().Get("Strict-Transport-Security") != ""; got != want {
+			t.Errorf("%s: HSTS %v, want %v", host, got, want)
+		}
+	}
+}
