@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/smxgit/tenon/config"
+	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/web"
 )
 
@@ -355,5 +357,41 @@ func TestClientBehindTrustedProxy(t *testing.T) {
 	}
 	if resp.Header.Get("Strict-Transport-Security") == "" {
 		t.Fatal("no HSTS for an https client behind the proxy")
+	}
+}
+
+func TestSessionsInApp(t *testing.T) {
+	base := startApp(t, "", func(a *App) error {
+		a.Access(web.Public())
+		a.POST("/login", func(ctx context.Context, _ web.NoInput) (string, error) {
+			s := security.SessionOf(ctx)
+			s.Renew()
+			s.Set("user", "ada")
+			return "ok", nil
+		})
+		a.GET("/me", func(ctx context.Context, _ web.NoInput) (string, error) {
+			u, _ := security.SessionOf(ctx).Get("user")
+			return u, nil
+		})
+		return nil
+	})
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp, err := client.Post(base+"/login", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if c := resp.Cookies(); len(c) != 1 || c[0].Name != "session" || !c[0].HttpOnly {
+		t.Fatalf("cookies = %v", c)
+	}
+	resp, err = client.Get(base + "/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != `"ada"`+"\n" {
+		t.Fatalf("me = %q", body)
 	}
 }

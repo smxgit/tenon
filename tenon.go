@@ -31,7 +31,14 @@ type App struct {
 	log    *slog.Logger
 	router *web.Router
 	health *observe.Health
+	// sessions is the session store; nil means memory.
+	sessions security.SessionStore
 }
+
+// SessionStore sets where sessions are kept. The default keeps them in
+// memory, which suits a single instance: use a shared store (database,
+// Redis starter) when several instances serve the application.
+func (a *App) SessionStore(s security.SessionStore) { a.sessions = s }
 
 // Config returns the merged configuration, for [config.Bind].
 func (a *App) Config() *config.Config { return a.cfg }
@@ -150,6 +157,8 @@ type securityConfig struct {
 	CSP  string              `cfg:"csp"`
 	HSTS security.HSTSConfig `cfg:"hsts"`
 	CSRF security.CSRFConfig `cfg:"csrf"`
+	// Session sets the session timeouts.
+	Session security.SessionConfig `cfg:"session"`
 }
 
 // siteConfig is the web section of the configuration.
@@ -298,11 +307,21 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	if err != nil {
 		return err
 	}
-	router.Use(headers, csrf)
+	// Sessions are built after wiring, once the store is known, but sit
+	// before the application's own middleware so that it sees them.
+	var sessions func(http.Handler) http.Handler
+	router.Use(headers, csrf, func(next http.Handler) http.Handler { return sessions(next) })
 	health := observe.NewHealth(log, 0)
 	a := &App{lc: app.New(), cfg: cfg, log: log, router: router, health: health}
 
 	if err := runWire(wire, a); err != nil {
+		return err
+	}
+	sessions, err = security.Sessions(security.SessionOptions{
+		SessionConfig: secCfg.Session, Store: a.sessions, Log: log,
+		Insecure: cfg.Active("dev"), // plain HTTP on localhost while developing
+	})
+	if err != nil {
 		return err
 	}
 	// Embedded static/ files are for browsers: public, whatever a.Access says.
