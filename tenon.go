@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -76,6 +77,12 @@ func (a *App) API(prefix string, opts ...web.Option) *web.APIGroup {
 // Spring @Controller.
 func (a *App) Pages(prefix string, opts ...web.Option) *web.PageGroup {
 	return a.router.Pages(prefix, opts...)
+}
+
+// Static serves the files of fsys under prefix with fingerprinted URLs;
+// see [web.Router.Static]. Pass web.Public() for ordinary assets.
+func (a *App) Static(prefix string, fsys fs.FS, opts ...web.Option) *web.Assets {
+	return a.router.Static(prefix, fsys, opts...)
 }
 
 // Option configures [Run] and [RunContext].
