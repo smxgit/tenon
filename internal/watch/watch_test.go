@@ -82,7 +82,7 @@ func TestBatches(t *testing.T) {
 func TestGroupsCloseChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		root := t.TempDir()
-		w, err := New(Options{Root: root, Interval: 100 * time.Millisecond})
+		w, err := New(Options{Root: root, Interval: 100 * time.Millisecond, Quiet: 100 * time.Millisecond})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,7 +146,8 @@ func TestCreatedThenRemovedIsNothing(t *testing.T) {
 		got := next(t, w, func() {
 			go func() {
 				write(t, root, "tmp.go", "x")
-				time.Sleep(150 * time.Millisecond)
+				// Seen by the scan at 100ms, gone by the quiet scan at 130ms.
+				time.Sleep(115 * time.Millisecond)
 				os.Remove(filepath.Join(root, "tmp.go"))
 				time.Sleep(time.Second)
 				write(t, root, "real.go", "x")

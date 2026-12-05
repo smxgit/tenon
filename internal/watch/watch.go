@@ -2,8 +2,9 @@
 //
 // The standard library has no file notification API, so the watcher walks
 // the tree at a fixed interval and compares modification times and sizes.
-// Changes that arrive close together are grouped into one batch: a batch is
-// returned once a scan finds nothing new.
+// Changes that arrive close together are grouped into one batch: once a
+// change is seen, the batch is returned when a scan shortly after finds
+// nothing new.
 package watch
 
 import (
@@ -76,6 +77,11 @@ type Options struct {
 	Root string
 	// Interval between two scans. Default 100ms.
 	Interval time.Duration
+	// Quiet is how long a batch waits for more changes once one is seen:
+	// the batch is returned after a scan Quiet later finds nothing new.
+	// Default 30ms, enough for formatters and checkouts that write several
+	// files at once.
+	Quiet time.Duration
 	// MaxDelay bounds how long a batch can grow while files keep changing.
 	// Default 1s.
 	MaxDelay time.Duration
@@ -99,6 +105,9 @@ type stamp struct {
 func New(opts Options) (*Watcher, error) {
 	if opts.Interval <= 0 {
 		opts.Interval = 100 * time.Millisecond
+	}
+	if opts.Quiet <= 0 {
+		opts.Quiet = 30 * time.Millisecond
 	}
 	if opts.MaxDelay <= 0 {
 		opts.MaxDelay = time.Second
@@ -146,7 +155,11 @@ func (w *Watcher) Next(ctx context.Context) ([]Change, error) {
 			// Changes cancelled out (created then removed): wait again.
 			first = time.Time{}
 		}
-		timer.Reset(w.opts.Interval)
+		if found {
+			timer.Reset(w.opts.Quiet)
+		} else {
+			timer.Reset(w.opts.Interval)
+		}
 	}
 }
 

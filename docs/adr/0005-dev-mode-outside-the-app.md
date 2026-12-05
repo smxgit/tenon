@@ -34,7 +34,10 @@ anything from inside the application: the proxy sees every response.
 - A failed build leaves the previous instance serving; the browser shows
   the error page and returns to the application on the next good build.
 - `tenon new` generates `html/template` views by default, with no
-  dependency; `--with templ` adds the templ starter.
+  dependency. `--with templ` generates templ views instead and declares
+  templ with the `tool` directive. No `starters/templ` module is needed:
+  `templ.Component` has the same `Render(ctx, w) error` method as
+  `web.View`, so components are views as they are.
 
 ## Consequences
 
