@@ -1,0 +1,72 @@
+# OWASP ZAP scan of the example, logged in, for the v0.3 exit criterion
+# (no high alert). Run it from this directory against the dev server:
+#
+#   TENON_PROFILE=dev go run ./examples/crud          # in another terminal
+#   SESSION=$(curl -s -o /dev/null -c - --data-urlencode email=zap@example.com \
+#     --data-urlencode 'password=zap scan password' http://localhost:8080/signup | awk '$6=="session"{print $7}')
+#   docker run --rm -e SESSION=$SESSION -v "$(pwd)":/zap/wrk/:rw -t zaproxy/zap-stable \
+#     zap.sh -cmd -autorun /zap/wrk/zap.yaml
+#
+# Reports: zap-report.html and zap-report.json, here (git-ignored).
+env:
+  contexts:
+    - name: notes
+      urls:
+        - http://host.docker.internal:8080/
+        - http://host.docker.internal:8080/account
+        - http://host.docker.internal:8080/login
+        - http://host.docker.internal:8080/signup
+        - http://host.docker.internal:8080/api/notes
+      includePaths:
+        - http://host.docker.internal:8080.*
+      excludePaths:
+        # Logging out would end the scan's session.
+        - http://host.docker.internal:8080/logout.*
+  parameters:
+    failOnError: true
+    progressToStdout: true
+
+jobs:
+  - type: replacer
+    parameters:
+      deleteAllRules: true
+    rules:
+      - description: session of the zap@example.com account
+        url: ".*"
+        matchType: req_header
+        matchString: Cookie
+        matchRegex: false
+        replacementString: session=${SESSION}
+        tokenProcessing: false
+
+  - type: spider
+    parameters:
+      context: notes
+      maxDuration: 5
+      logoutAvoidance: true
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  - type: activeScan
+    parameters:
+      context: notes
+      maxScanDurationInMins: 30
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 5
+
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: /zap/wrk
+      reportFile: zap-report
+      reportTitle: Tenon notes example
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk
+      reportFile: zap-report
