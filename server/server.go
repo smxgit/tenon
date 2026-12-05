@@ -19,6 +19,8 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+
+	"github.com/smxgit/tenon/internal/proxyproto"
 )
 
 // TLS modes.
@@ -38,6 +40,14 @@ type Config struct {
 	// TrustedProxies are the address ranges allowed to set forwarding
 	// headers, such as 10.0.0.0/8. Required with TLS off outside dev.
 	TrustedProxies []netip.Prefix `cfg:"trusted-proxies"`
+	// ProxyHeaders is the format of the forwarding headers that trusted
+	// proxies write: x-forwarded (X-Forwarded-For, -Proto, -Host),
+	// forwarded (RFC 7239) or none. Only one is read: a client must not
+	// be able to pick the header its proxy leaves alone.
+	ProxyHeaders string `cfg:"proxy-headers" default:"x-forwarded"`
+	// ProxyProtocol expects a PROXY protocol header (v1 or v2) on every
+	// connection, which must come from a trusted proxy.
+	ProxyProtocol bool `cfg:"proxy-protocol"`
 	// ReadHeaderTimeout bounds the reading of request headers (slowloris).
 	ReadHeaderTimeout time.Duration `cfg:"read-header-timeout" default:"5s"`
 	// ReadTimeout bounds the reading of a whole request.
@@ -57,6 +67,9 @@ type TLSConfig struct {
 	// CertFile and KeyFile are PEM files, for the files mode.
 	CertFile string `cfg:"cert-file"`
 	KeyFile  string `cfg:"key-file"`
+	// ReloadInterval is how often, at most, the files are checked for a
+	// new certificate (during TLS handshakes). 0 turns reloading off.
+	ReloadInterval time.Duration `cfg:"reload-interval" default:"10s"`
 }
 
 // ManagementConfig is the "management" section: the port that serves
@@ -84,6 +97,10 @@ type Server struct {
 	tls  bool
 	log  *slog.Logger
 	ln   net.Listener
+	// proxied lists the PROXY protocol peers; nil when it is off.
+	proxied []netip.Prefix
+	// headerTimeout bounds the PROXY header.
+	headerTimeout time.Duration
 }
 
 // New validates cfg and returns the application server for h.
@@ -95,11 +112,14 @@ func New(cfg Config, env Env, h http.Handler, log *slog.Logger) (*Server, error)
 		if cfg.TLS.CertFile == "" || cfg.TLS.KeyFile == "" {
 			return nil, errors.New("server: server.tls.mode files needs server.tls.cert-file and server.tls.key-file")
 		}
-		cert, err := tls.LoadX509KeyPair(cfg.TLS.CertFile, cfg.TLS.KeyFile)
-		if err != nil {
-			return nil, fmt.Errorf("server: load TLS certificate: %w", err)
+		if cfg.TLS.ReloadInterval < 0 {
+			return nil, errors.New("server: server.tls.reload-interval is negative")
 		}
-		tlsConf = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+		certs, err := loadCertFiles(cfg.TLS.CertFile, cfg.TLS.KeyFile, cfg.TLS.ReloadInterval, log)
+		if err != nil {
+			return nil, err
+		}
+		tlsConf = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get}
 		s.tls = true
 	case TLSOff:
 		if !env.Dev && len(cfg.TrustedProxies) == 0 {
@@ -112,6 +132,18 @@ func New(cfg Config, env Env, h http.Handler, log *slog.Logger) (*Server, error)
 		}
 	default:
 		return nil, fmt.Errorf("server: unknown server.tls.mode %q: use files or off", cfg.TLS.Mode)
+	}
+
+	if cfg.ProxyProtocol {
+		if len(cfg.TrustedProxies) == 0 {
+			return nil, errors.New("server: server.proxy-protocol needs server.trusted-proxies, the address ranges of the proxies")
+		}
+		s.proxied, s.headerTimeout = cfg.TrustedProxies, cfg.ReadHeaderTimeout
+	}
+	switch cfg.ProxyHeaders {
+	case "", "x-forwarded", "forwarded", "none":
+	default:
+		return nil, fmt.Errorf("server: unknown server.proxy-headers %q: use x-forwarded, forwarded or none", cfg.ProxyHeaders)
 	}
 
 	s.addr = cfg.Addr
@@ -205,6 +237,13 @@ func (s *Server) Listen() error {
 	ln, err := net.Listen(network, address)
 	if err != nil {
 		return fmt.Errorf("server: %s listen on %s: %w", s.name, s.addr, err)
+	}
+	if s.proxied != nil {
+		if network != "tcp" {
+			ln.Close()
+			return fmt.Errorf("server: server.proxy-protocol needs a TCP address, not %s", s.addr)
+		}
+		ln = &proxyproto.Listener{Listener: ln, Trusted: s.proxied, Timeout: s.headerTimeout}
 	}
 	s.ln = ln
 	return nil

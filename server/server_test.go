@@ -53,7 +53,9 @@ func TestNewValidation(t *testing.T) {
 		{"off with PORT", func(c *Config) { c.TLS.Mode = TLSOff; c.TrustedProxies = proxies }, Env{Port: "3000"}, ":3000", ""},
 		{"off in dev", func(c *Config) { c.TLS.Mode = TLSOff }, Env{Dev: true}, ":8080", ""},
 		{"files without paths", func(c *Config) { c.TLS.Mode = TLSFiles }, Env{}, "", "needs server.tls.cert-file"},
-		{"files missing", func(c *Config) { c.TLS = TLSConfig{TLSFiles, "/nope.pem", "/nope.key"} }, Env{}, "", "load TLS certificate"},
+		{"files missing", func(c *Config) { c.TLS = TLSConfig{Mode: TLSFiles, CertFile: "/nope.pem", KeyFile: "/nope.key"} }, Env{}, "", "TLS file"},
+		{"proxy protocol alone", func(c *Config) { c.TLS.Mode = TLSOff; c.ProxyProtocol = true }, Env{Dev: true}, "", "needs server.trusted-proxies"},
+		{"bad proxy headers", func(c *Config) { c.TLS.Mode = TLSOff; c.ProxyHeaders = "auto" }, Env{Dev: true}, "", "unknown server.proxy-headers"},
 		{"acme not yet", func(c *Config) { c.TLS.Mode = "acme" }, Env{}, "", `unknown server.tls.mode "acme"`},
 		{"zero timeout", func(c *Config) { c.TLS.Mode = TLSOff; c.ReadHeaderTimeout = 0 }, Env{Dev: true}, "", "timeouts must be positive"},
 	}
@@ -95,13 +97,18 @@ func TestServerTimeoutsApplied(t *testing.T) {
 // writeCert creates a self-signed ECDSA certificate for 127.0.0.1.
 func writeCert(t *testing.T) (certFile, keyFile string, pool *x509.CertPool) {
 	t.Helper()
+	return writeCertNamed(t, "tenon test")
+}
+
+func writeCertNamed(t *testing.T, name string) (certFile, keyFile string, pool *x509.CertPool) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "tenon test"},
+		Subject:      pkix.Name{CommonName: name},
 		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
 		NotBefore:    time.Now().Add(-time.Hour),
 		NotAfter:     time.Now().Add(time.Hour),
@@ -281,5 +288,92 @@ func TestManagement(t *testing.T) {
 	s, err := NewManagement(ManagementConfig{Addr: "127.0.0.1:0"}, http.HandlerFunc(ok), discard)
 	if err != nil || s.TLS() {
 		t.Fatalf("NewManagement: %v, tls %v", err, s.TLS())
+	}
+}
+
+// writeCertAt writes a fresh self-signed certificate with name as common
+// name over certFile and keyFile.
+func writeCertAt(t *testing.T, certFile, keyFile, name string) *x509.CertPool {
+	t.Helper()
+	c, k, pool := writeCertNamed(t, name)
+	for from, to := range map[string]string{c: certFile, k: keyFile} {
+		b, err := os.ReadFile(from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(to, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return pool
+}
+
+func TestCertificateReload(t *testing.T) {
+	certFile, keyFile, _ := writeCert(t)
+	cfg := defaults()
+	cfg.Addr = "127.0.0.1:0"
+	cfg.TLS = TLSConfig{Mode: TLSFiles, CertFile: certFile, KeyFile: keyFile, ReloadInterval: time.Millisecond}
+	s, err := New(cfg, Env{}, http.HandlerFunc(ok), discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve()
+	defer s.Shutdown(context.Background())
+
+	served := func() string {
+		conn, err := tls.Dial("tcp", s.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		return conn.ConnectionState().PeerCertificates[0].Subject.CommonName
+	}
+	if got := served(); got != "tenon test" {
+		t.Fatalf("first certificate %q", got)
+	}
+	// A broken file keeps the current certificate.
+	if err := os.WriteFile(keyFile, []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if got := served(); got != "tenon test" {
+		t.Fatalf("after a broken key: %q", got)
+	}
+	writeCertAt(t, certFile, keyFile, "renewed")
+	time.Sleep(5 * time.Millisecond)
+	if got := served(); got != "renewed" {
+		t.Fatalf("after renewal: %q", got)
+	}
+}
+
+func TestProxyProtocolServer(t *testing.T) {
+	cfg := defaults()
+	cfg.Addr = "127.0.0.1:0"
+	cfg.TLS.Mode = TLSOff
+	cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+	cfg.ProxyProtocol = true
+	s, err := New(cfg, Env{Dev: true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, r.RemoteAddr)
+	}), discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve()
+	defer s.Shutdown(context.Background())
+	conn, err := net.Dial("tcp", s.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	io.WriteString(conn, "PROXY TCP4 198.51.100.7 10.0.0.1 4242 80\r\nGET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+	resp, _ := io.ReadAll(conn)
+	if !strings.HasSuffix(string(resp), "198.51.100.7:4242") {
+		t.Fatalf("response %q", resp)
 	}
 }

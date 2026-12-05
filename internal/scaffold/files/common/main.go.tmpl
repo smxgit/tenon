@@ -11,7 +11,6 @@ package main
 
 import (
 	"embed"
-	"net/http"
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/web"
@@ -26,8 +25,6 @@ func main() {
 
 // wire is the whole application: every dependency is a function call.
 func wire(a *tenon.App) error {
-	// Reject cross-origin form posts (CSRF) using Sec-Fetch-Site and Origin.
-	a.Use(http.NewCrossOriginProtection().Handler)
 	// Every route is public unless it says otherwise.
 	a.Access(web.Public())
 	a.Layout(layout)

@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"github.com/smxgit/tenon/config"
+	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/web"
 )
 
@@ -258,5 +261,137 @@ func TestPortReleasedAfterStartFailure(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "refused") {
 			t.Fatalf("err = %v, want the start failure (not a busy port)", err)
 		}
+	}
+}
+
+// startApp runs an application with yaml added to baseYAML and returns its
+// base URL.
+func startApp(t *testing.T, yaml string, wire func(a *App) error) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	addr, hook := listenHook()
+	done := make(chan error, 1)
+	go func() {
+		opts := testConfig(baseYAML+yaml, "TENON_SERVER_TRUSTED_PROXIES_0=127.0.0.0/8")
+		done <- RunContext(ctx, wire, WithConfig(opts), WithLogOutput(io.Discard), hook)
+	}()
+	var base string
+	select {
+	case a := <-addr.app:
+		base = "http://" + a
+	case err := <-done:
+		t.Fatalf("startup: %v", err)
+	}
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("shutdown: %v", err)
+		}
+	})
+	return base
+}
+
+func TestSecurityOnByDefault(t *testing.T) {
+	wire := func(a *App) error {
+		a.Access(web.Public())
+		a.POST("/api/notes", func(context.Context, web.NoInput) (web.NoContent, error) { return web.NoContent{}, nil })
+		return nil
+	}
+	post := func(base string) int {
+		req, _ := http.NewRequest("POST", base+"/api/notes", nil)
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	base := startApp(t, "", wire)
+	resp, err := http.Get(base + "/api/notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "'nonce-") || resp.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("headers = %v", resp.Header)
+	}
+	if code := post(base); code != http.StatusForbidden {
+		t.Fatalf("cross-site POST = %d", code)
+	}
+
+	base = startApp(t, "security:\n  csp: \"off\"\n  csrf:\n    off: true\n", wire)
+	resp, err = http.Get(base + "/api/notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.Header.Get("Content-Security-Policy") != "" {
+		t.Fatal("CSP still sent when off")
+	}
+	if code := post(base); code != http.StatusNoContent {
+		t.Fatalf("cross-site POST with csrf off = %d", code)
+	}
+}
+
+func TestClientBehindTrustedProxy(t *testing.T) {
+	base := startApp(t, "", func(a *App) error {
+		a.Access(web.Public())
+		a.GET("/ip", func(ctx context.Context, _ web.NoInput) (string, error) {
+			return web.ClientIP(ctx).String() + " " + strconv.FormatBool(web.IsHTTPS(ctx)), nil
+		})
+		return nil
+	})
+	req, _ := http.NewRequest("GET", base+"/ip", nil)
+	req.Header.Set("X-Forwarded-For", "6.6.6.6, 198.51.100.7")
+	req.Header.Set("X-Forwarded-Proto", "https")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != `"198.51.100.7 true"`+"\n" {
+		t.Fatalf("body = %q", body)
+	}
+	if resp.Header.Get("Strict-Transport-Security") == "" {
+		t.Fatal("no HSTS for an https client behind the proxy")
+	}
+}
+
+func TestSessionsInApp(t *testing.T) {
+	base := startApp(t, "", func(a *App) error {
+		a.Access(web.Public())
+		a.POST("/login", func(ctx context.Context, _ web.NoInput) (string, error) {
+			s := security.SessionOf(ctx)
+			s.Renew()
+			s.Set("user", "ada")
+			return "ok", nil
+		})
+		a.GET("/me", func(ctx context.Context, _ web.NoInput) (string, error) {
+			u, _ := security.SessionOf(ctx).Get("user")
+			return u, nil
+		})
+		return nil
+	})
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	resp, err := client.Post(base+"/login", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if c := resp.Cookies(); len(c) != 1 || c[0].Name != "session" || !c[0].HttpOnly {
+		t.Fatalf("cookies = %v", c)
+	}
+	resp, err = client.Get(base + "/me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != `"ada"`+"\n" {
+		t.Fatalf("me = %q", body)
 	}
 }
