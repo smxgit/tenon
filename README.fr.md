@@ -1,0 +1,168 @@
+# Tenon
+
+[English](README.md) · **Français**
+
+Tenon est un framework web Go pour des applications HTML (htmx,
+`html/template` ou templ) et des API JSON. Son cœur n'importe que la
+bibliothèque standard de Go, et il fonctionne de la même façon en binaire
+seul, en conteneur ou sur Kubernetes, derrière un proxy ou exposé
+directement sur Internet.
+
+> **État :** avant la 1.0, l'API évolue encore. v0.2.0 est taguée ; la
+> v0.3 (sécurité et HTTPS) est en cours de fusion. Voir la
+> [feuille de route](#feuille-de-route).
+
+## Principes
+
+- **Aucune dépendance dans le cœur.** Le `go.mod` racine n'a aucun
+  `require`. Tout ce qui a besoin d'une bibliothèque (drivers SQL, templ,
+  x/crypto) est un starter dans `starters/`, avec son propre module.
+- **Câblage explicite.** `main` se lit de haut en bas : pas d'injection de
+  dépendances, pas d'annotations lues à l'exécution. Le code généré est du
+  Go ordinaire, versionné et lisible.
+- **Pas de réflexion sur le chemin des requêtes.** Les types passent par
+  les génériques et par `tenon generate` ; la réflexion ne sert qu'au
+  démarrage.
+- **Sécurisé par défaut.** Désactiver une protection est une valeur de
+  configuration visible.
+- **Toujours un `http.Handler`.** Tout middleware `net/http` fonctionne
+  tel quel.
+- **Neutre vis-à-vis de l'environnement.** Aucun proxy, cloud,
+  orchestrateur ni système d'exploitation n'est supposé.
+
+## Prérequis
+
+Go 1.27 ou plus récent.
+
+## Aperçu
+
+Une application entière tient dans une fonction `wire`. Les contrôleurs
+déclarent leurs routes à côté de leurs méthodes ; le type de sortie
+décide entre HTML et JSON.
+
+```go
+func main() {
+	tenon.Run(wire, tenon.Embed(files))
+}
+
+func wire(a *tenon.App) error {
+	a.Access(security.LoggedIn()) // refus par défaut
+	store := NewStore()
+	a.Add("store", store)          // démarré, arrêté et surveillé par la santé
+	a.Mount(&NoteAPI{store: store})
+	return nil
+}
+
+// NoteAPI est le contrôleur JSON.
+//
+//tenon:controller /api/notes
+type NoteAPI struct{ store *Store }
+
+// NoteID est rempli depuis le chemin par la méthode Bind générée.
+type NoteID struct {
+	ID uuid.UUID `path:"id"`
+}
+
+// Get renvoie une note.
+//
+//tenon:get /{id}
+func (c *NoteAPI) Get(_ context.Context, in NoteID) (Note, error) {
+	return c.store.Get(in.ID)
+}
+```
+
+`tenon generate` écrit les méthodes `Bind` et `Validate` des structures
+d'entrée à partir de leurs tags (`path`, `query`, `form`, `header`,
+`cookie`, `json`, `default`, `validate`) dans `zz_tenon_gen.go`.
+
+## Premiers pas
+
+```sh
+go install github.com/smxgit/tenon/cmd/tenon@latest
+tenon new app myapp           # --with templ pour des vues templ
+cd myapp && tenon dev         # recompile, relance et recharge le navigateur à chaque sauvegarde
+```
+
+Ou lancez l'exemple depuis un clone de ce dépôt :
+
+```sh
+TENON_PROFILE=dev go run ./examples/crud
+# http://localhost:8080 (application), http://localhost:9090/readyz (management)
+```
+
+## Ce qui est fourni
+
+| Domaine | Packages | Rôle |
+| --- | --- | --- |
+| Cycle de vie | `tenon`, `app` | Démarrage et arrêt ordonnés, arrêt propre avec délai de drainage, signaux |
+| Configuration | `config` | YAML, `.env`, environnement, fichiers de secrets, options ; profils ; `Bind` typé ; `Secret[T]` jamais affiché ; clés inconnues refusées |
+| HTTP | `web` | Handlers typés `func(ctx, In) (Out, error)`, contrôleurs, vues HTML et fragments htmx, erreurs RFC 9457, htmx embarqué |
+| Sécurité | `security` | CSP avec nonces et en-têtes usuels, CSRF (`http.CrossOriginProtection`), sessions, connexion par mot de passe (PBKDF2, starter argon2), TOTP, passkeys (WebAuthn), limitation des tentatives, règles d'accès |
+| Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
+| Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez` et `/readyz` sur un port de management séparé |
+| Outils | `cmd/tenon` | `new`, `dev`, `generate`, `cert`, `version` |
+
+## Déploiement
+
+La configuration choisit le mode TLS dans `server.tls.mode` :
+
+- `acme` : certificats Let's Encrypt (le défaut hors dev quand
+  `server.domains` est défini).
+- `files` : un certificat et une clé sur disque, rechargés quand ils
+  changent.
+- `local` : une CA de développement restreinte par Name Constraints ; à
+  approuver une fois avec `tenon cert install`.
+- `off` : derrière un proxy qui termine le TLS, à déclarer dans
+  `server.trusted-proxies`.
+
+Sans mode, le serveur refuse de démarrer, sauf sous le profil `dev`, où
+il sert du HTTP simple sur localhost.
+
+`examples/crud` contient un `Dockerfile` (binaire statique sur `scratch`,
+utilisateur non root) et un manifeste Kubernetes dans `deploy/`.
+
+## Organisation du dépôt
+
+```
+tenon.go, app/      application et cycle de vie
+config/             configuration
+web/                routage, handlers, vues, erreurs
+security/           en-têtes, sessions, connexion, TOTP, passkeys
+server/, acme/      serveur HTTP, TLS, client ACME
+observe/            logs et santé
+cmd/tenon/          outil en ligne de commande
+internal/           parseurs, générateur, CA locale, mode dev
+starters/           modules optionnels avec dépendances (argon2)
+examples/crud/      application de notes : API, pages, comptes, passkeys, plan ZAP
+docs/               architecture et décisions (docs/adr)
+```
+
+## Développement
+
+```sh
+go build ./... && go vet ./...
+go test -race ./...
+go test -run='^$' -bench=. -benchmem ./...
+go list -m all        # ne doit afficher que github.com/smxgit/tenon
+```
+
+Les décisions structurantes sont consignées dans [`docs/adr`](docs/adr)
+(en anglais). La conception complète est dans
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Feuille de route
+
+1. v0.1 Noyau — fait
+2. v0.2 Mode dev — fait
+3. v0.3 Sécurité et HTTPS — fait, en cours de fusion
+4. v0.4 Génération : OpenAPI, `tenon routes`
+5. v0.5 Données : migrations, transactions, starters SQL
+6. v0.6 Build et distribution : builds minimaux, images OCI, paquets
+7. v0.7 Audit et chaîne d'approvisionnement : `tenon audit`, SBOM, signatures
+8. v0.8 Dev UI, tests continus, fonctionnalités transverses
+
+## Licence
+
+Apache License 2.0, voir [LICENSE](LICENSE). Le texte qui fait foi est
+l'original en anglais : la fondation Apache ne publie pas de traduction
+officielle.

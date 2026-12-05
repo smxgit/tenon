@@ -1,5 +1,7 @@
 # Tenon
 
+**English** · [Français](README.fr.md)
+
 Tenon is a Go web framework for HTML applications (htmx, `html/template`
 or templ) and JSON APIs. Its core imports the Go standard library only,
 and it runs the same way as a single binary, in a container or on
