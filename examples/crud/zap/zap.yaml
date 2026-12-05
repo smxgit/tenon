@@ -7,12 +7,17 @@
 #
 # With Docker, from this directory:
 #
-#   docker run --rm -e SESSION=$SESSION -e TARGET=http://host.docker.internal:8080 -e REPORTS=/zap/wrk \
+#   docker run --rm -e ZAP_AUTH_HEADER=Cookie -e ZAP_AUTH_HEADER_VALUE=session=$SESSION \
+#     -e TARGET=http://host.docker.internal:8080 -e REPORTS=/zap/wrk \
 #     -v "$(pwd)":/zap/wrk/:rw -t zaproxy/zap-stable zap.sh -cmd -autorun /zap/wrk/zap.yaml
 #
 # With ZAP installed locally, write the reports here instead of /zap/wrk:
 #
-#   SESSION=$SESSION TARGET=http://localhost:8080 REPORTS=$(pwd) zap.sh -cmd -autorun $(pwd)/zap.yaml
+#   ZAP_AUTH_HEADER=Cookie ZAP_AUTH_HEADER_VALUE=session=$SESSION TARGET=http://localhost:8080 REPORTS=$(pwd) \
+#     zap.sh -cmd -autorun $(pwd)/zap.yaml
+#
+# ZAP adds the ZAP_AUTH_HEADER header to every request: the scan stays
+# logged in (a replacer job does not expand environment variables).
 #
 # Reports: zap-report.html and zap-report.json (git-ignored).
 env:
@@ -34,18 +39,6 @@ env:
     progressToStdout: true
 
 jobs:
-  - type: replacer
-    parameters:
-      deleteAllRules: true
-    rules:
-      - description: session of the zap@example.com account
-        url: ".*"
-        matchType: req_header
-        matchString: Cookie
-        matchRegex: false
-        replacementString: session=${SESSION}
-        tokenProcessing: false
-
   - type: spider
     parameters:
       context: notes
