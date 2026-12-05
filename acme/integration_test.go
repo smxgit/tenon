@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -58,7 +59,7 @@ func TestRealCA(t *testing.T) {
 	// The client that talks to the CA.
 	caClient := &http.Client{Timeout: 30 * time.Second}
 	if f := os.Getenv("TENON_ACME_CA_FILE"); f != "" {
-		pemData, err := os.ReadFile(f)
+		pemData, err := os.ReadFile(fromShell(f))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,6 +143,15 @@ func TestRealCA(t *testing.T) {
 	verify(t, ln.Addr().String(), domain)
 }
 
+// fromShell resolves a relative path from the directory the command was
+// typed in (PWD), not from the package directory go test runs in.
+func fromShell(p string) string {
+	if wd := os.Getenv("PWD"); wd != "" && !filepath.IsAbs(p) {
+		return filepath.Join(wd, p)
+	}
+	return p
+}
+
 // verify connects to the server as a browser would, trusting the CA's root
 // (TENON_ACME_ROOTS: a URL or file with PEM roots).
 func verify(t *testing.T, addr, domain string) {
@@ -161,7 +171,7 @@ func verify(t *testing.T, addr, domain string) {
 		resp.Body.Close()
 	} else {
 		var err error
-		if pemData, err = os.ReadFile(src); err != nil {
+		if pemData, err = os.ReadFile(fromShell(src)); err != nil {
 			t.Fatal(err)
 		}
 	}
