@@ -5,15 +5,45 @@ package main
 import (
 	"net/http"
 
+	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/web"
 	"github.com/smxgit/tenon/web/bind"
 )
+
+// Bind reads CodeInput from the request, as its struct tags say.
+func (in *CodeInput) Bind(r *http.Request) error {
+	var errs bind.Errors
+	bind.String(&errs, "code", &in.Code, bind.Form(r, "code").Trim())
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	return in.Validate()
+}
+
+// Validate checks CodeInput against its validate tags.
+func (in *CodeInput) Validate() error {
+	var errs bind.Errors
+	bind.Required(&errs, "code", in.Code)
+	bind.MaxLen(&errs, "code", in.Code, 10)
+	return errs.Err()
+}
 
 // Bind reads FormInput from the request, as its struct tags say.
 func (in *FormInput) Bind(r *http.Request) error {
 	var errs bind.Errors
 	bind.String(&errs, "title", &in.Title, bind.Form(r, "title"))
 	bind.String(&errs, "body", &in.Body, bind.Form(r, "body"))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// Bind reads LoginInput from the request, as its struct tags say.
+func (in *LoginInput) Bind(r *http.Request) error {
+	var errs bind.Errors
+	bind.String(&errs, "email", &in.Email, bind.Form(r, "email").Trim())
+	bind.String(&errs, "password", &in.Password, bind.Form(r, "password"))
 	if err := errs.Err(); err != nil {
 		return err
 	}
@@ -51,6 +81,71 @@ func (in *NoteInput) Bind(r *http.Request) error {
 	return nil
 }
 
+// Bind reads PasskeyLoginInput from the request, as its struct tags say.
+func (in *PasskeyLoginInput) Bind(r *http.Request) error {
+	if bind.HasBody(r) {
+		var body struct {
+			Credential security.LoginResponse `json:"credential"`
+		}
+		if err := bind.JSON(r, &body); err != nil {
+			return err
+		}
+		in.Credential = body.Credential
+	}
+	return nil
+}
+
+// Bind reads RegisterInput from the request, as its struct tags say.
+func (in *RegisterInput) Bind(r *http.Request) error {
+	if bind.HasBody(r) {
+		var body struct {
+			Credential security.RegistrationResponse `json:"credential"`
+		}
+		if err := bind.JSON(r, &body); err != nil {
+			return err
+		}
+		in.Credential = body.Credential
+	}
+	return nil
+}
+
+// Bind reads SignupInput from the request, as its struct tags say.
+func (in *SignupInput) Bind(r *http.Request) error {
+	var errs bind.Errors
+	bind.String(&errs, "email", &in.Email, bind.Form(r, "email").Trim())
+	bind.String(&errs, "password", &in.Password, bind.Form(r, "password"))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	return in.Validate()
+}
+
+// Validate checks SignupInput against its validate tags.
+func (in *SignupInput) Validate() error {
+	var errs bind.Errors
+	bind.Required(&errs, "email", in.Email)
+	bind.Email(&errs, "email", in.Email)
+	bind.MaxLen(&errs, "email", in.Email, 254)
+	bind.Required(&errs, "password", in.Password)
+	bind.MinLen(&errs, "password", in.Password, 12)
+	bind.MaxLen(&errs, "password", in.Password, 256)
+	return errs.Err()
+}
+
+// Routes registers the routes of AuthPages, from its //tenon: directives.
+func (c *AuthPages) Routes(g *web.Group) {
+	g.GET("/login", c.LoginPage, web.Public())
+	g.POST("/login", c.Login, web.Public())
+	g.GET("/login/totp", c.TOTPPage, web.Public())
+	g.POST("/login/totp", c.TOTP, web.Public())
+	g.GET("/signup", c.SignupPage, web.Public())
+	g.POST("/signup", c.Signup, web.Public())
+	g.POST("/logout", c.Logout, web.Public())
+	g.GET("/account", c.Account)
+	g.POST("/account/totp", c.StartTOTP)
+	g.POST("/account/totp/confirm", c.ConfirmTOTP)
+}
+
 // Routes registers the routes of NoteAPI, from its //tenon: directives.
 func (c *NoteAPI) Routes(g *web.Group) {
 	g = g.Group("/api/notes")
@@ -66,4 +161,12 @@ func (c *NotePages) Routes(g *web.Group) {
 	g.GET("/", c.List)
 	g.POST("/notes", c.Create)
 	g.POST("/notes/{id}/delete", c.Delete)
+}
+
+// Routes registers the routes of PasskeyAPI, from its //tenon: directives.
+func (c *PasskeyAPI) Routes(g *web.Group) {
+	g.POST("/account/passkeys/options", c.RegisterOptions)
+	g.POST("/account/passkeys", c.Register)
+	g.POST("/login/passkey/options", c.LoginOptions, web.Public())
+	g.POST("/login/passkey", c.Login, web.Public())
 }

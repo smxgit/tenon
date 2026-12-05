@@ -111,12 +111,22 @@ func NewAuth(o AuthOptions) *Auth {
 	return a
 }
 
-// Login checks a login name and password. On success it renews the session
-// token (against fixation) and stores the user in the session. Failures
-// answer ErrInvalidCredentials, the same way and in about the same time
-// whether the account exists or not; repeated failures answer a 429 with
-// Retry-After.
+// Login checks a login name and password, as Check does, then logs the
+// user in with [SetUser].
 func (a *Auth) Login(ctx context.Context, login, password string) (User, error) {
+	u, err := a.Check(ctx, login, password)
+	if err != nil {
+		return User{}, err
+	}
+	return u, SetUser(ctx, u)
+}
+
+// Check checks a login name and password without logging in, for a login
+// that asks for a second factor next. Failures answer
+// ErrInvalidCredentials, the same way and in about the same time whether
+// the account exists or not; repeated failures answer a 429 with
+// Retry-After.
+func (a *Auth) Check(ctx context.Context, login, password string) (User, error) {
 	acctKey := "login:" + strings.ToLower(strings.TrimSpace(login))
 	addrKey := AddrKey(web.ClientIP(ctx))
 	if wait := max(a.perAccount.Wait(acctKey), a.perAddress.Wait(addrKey)); wait > 0 {
@@ -144,9 +154,6 @@ func (a *Auth) Login(ctx context.Context, login, password string) (User, error) 
 	}
 	a.perAccount.Reset(acctKey)
 	u := User{ID: acc.ID, Roles: acc.Roles}
-	if err := SetUser(ctx, u); err != nil {
-		return User{}, err
-	}
 	if up, can := a.accounts.(PasswordUpdater); rehash && can {
 		if h, err := a.hasher.Hash(password); err == nil {
 			if err := up.UpdatePasswordHash(ctx, acc.ID, h); err != nil {

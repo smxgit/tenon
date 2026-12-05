@@ -1,4 +1,5 @@
 {{define "list"}}
+{{template "nav" .Email}}
 <section id="notes">
 <form method="post" action="/notes">
   <label>Title <input name="title" value="{{.Title}}" maxlength="120" required></label>

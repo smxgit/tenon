@@ -225,6 +225,22 @@ type LoginResponse struct {
 	} `json:"response"`
 }
 
+// UnmarshalJSON decodes the browser's JSON and ignores members Tenon does
+// not use (authenticatorAttachment, clientExtensionResults, publicKey...):
+// browsers add members as WebAuthn evolves, so this type accepts them even
+// where request bodies otherwise refuse unknown members.
+func (r *RegistrationResponse) UnmarshalJSON(b []byte) error {
+	type plain RegistrationResponse
+	return json.Unmarshal(b, (*plain)(r))
+}
+
+// UnmarshalJSON decodes the browser's JSON and ignores members Tenon does
+// not use, as for [RegistrationResponse].
+func (r *LoginResponse) UnmarshalJSON(b []byte) error {
+	type plain LoginResponse
+	return json.Unmarshal(b, (*plain)(r))
+}
+
 // COSE algorithms accepted, in order of preference.
 const (
 	algES256 = -7

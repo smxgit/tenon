@@ -1,0 +1,67 @@
+{{define "login"}}
+<section>
+<h2>Log in</h2>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+<form method="post" action="/login">
+  <label>Email <input name="email" type="email" value="{{.Email}}" autocomplete="username webauthn" required></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <button>Log in</button>
+</form>
+<p><button type="button" data-passkey="login">Log in with a passkey</button> <span id="passkey-status" role="status"></span></p>
+<p>No account? <a href="/signup">Sign up</a>.</p>
+</section>
+{{end}}
+
+{{define "signup"}}
+<section>
+<h2>Sign up</h2>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+<form method="post" action="/signup">
+  <label>Email <input name="email" type="email" value="{{.Email}}" maxlength="254" autocomplete="username" required></label>
+  <label>Password (12 characters or more) <input name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" required></label>
+  <button>Create the account</button>
+</form>
+<p>Already registered? <a href="/login">Log in</a>.</p>
+</section>
+{{end}}
+
+{{define "totp"}}
+<section>
+<h2>Authenticator code</h2>
+{{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+<form method="post" action="/login/totp">
+  <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,8}" required autofocus></label>
+  <button>Continue</button>
+</form>
+</section>
+{{end}}
+
+{{define "account"}}
+{{template "nav" .Email}}
+<section>
+<h2>Account</h2>
+<h3>Authenticator app</h3>
+{{if .TOTP}}<p>Enabled: logins with a password ask for a code.</p>
+{{else if .SetupSecret}}
+  <p>Add this account to your authenticator app, with the link or the key, then type the code it shows.</p>
+  <p><a href="{{.SetupURI}}">Open in the authenticator app</a> · key <code>{{.SetupSecret}}</code></p>
+  {{with .Error}}<p class="error" role="alert">{{.}}</p>{{end}}
+  <form method="post" action="/account/totp/confirm">
+    <label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus></label>
+    <button>Enable</button>
+  </form>
+{{else}}
+  <form method="post" action="/account/totp"><button>Set up an authenticator app</button></form>
+{{end}}
+<h3>Passkeys</h3>
+<p>{{.Passkeys}} passkey{{if ne .Passkeys 1}}s{{end}}.</p>
+<p><button type="button" data-passkey="register">Add a passkey</button> <span id="passkey-status" role="status"></span></p>
+</section>
+{{end}}
+
+{{define "nav"}}
+<nav>
+  <a href="/">Notes</a> · <a href="/account">{{.}}</a>
+  <form method="post" action="/logout" class="inline"><button>Log out</button></form>
+</nav>
+{{end}}

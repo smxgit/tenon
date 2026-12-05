@@ -424,3 +424,30 @@ func FuzzPasskeyAuthData(f *testing.F) {
 		_, _ = coseVerifier(b)
 	})
 }
+
+// TestBrowserJSONExtraMembers decodes a response shaped like Chrome's
+// toJSON(), with members Tenon ignores, under the strict options request
+// bodies use.
+func TestBrowserJSONExtraMembers(t *testing.T) {
+	body := `{"credential":{"id":"AQ","rawId":"AQ","type":"public-key","authenticatorAttachment":"platform",
+	"clientExtensionResults":{"credProps":{"rk":true}},
+	"response":{"clientDataJSON":"e30","attestationObject":"oA","transports":["internal"],
+	"publicKey":"MFkw","publicKeyAlgorithm":-7,"authenticatorData":"AA"}}}`
+	var in struct {
+		Credential RegistrationResponse `json:"credential"`
+	}
+	if err := json.Unmarshal([]byte(body), &in, json.RejectUnknownMembers(true)); err != nil {
+		t.Fatal(err)
+	}
+	if string(in.Credential.RawID) != "\x01" || in.Credential.Response.Transports[0] != "internal" {
+		t.Fatalf("%+v", in.Credential)
+	}
+	var l struct {
+		Credential LoginResponse `json:"credential"`
+	}
+	login := `{"credential":{"id":"AQ","rawId":"AQ","type":"public-key","authenticatorAttachment":"platform","clientExtensionResults":{},
+	"response":{"clientDataJSON":"e30","authenticatorData":"AA","signature":"AQ","userHandle":"AQ"}}}`
+	if err := json.Unmarshal([]byte(login), &l, json.RejectUnknownMembers(true)); err != nil {
+		t.Fatal(err)
+	}
+}

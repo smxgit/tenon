@@ -2,17 +2,21 @@ package main
 
 import (
 	"context"
+	"encoding/base32"
 	"encoding/json/v2"
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/config"
+	"github.com/smxgit/tenon/security"
 )
 
 // start runs the example with its embedded configuration and the given
@@ -49,27 +53,62 @@ func start(t *testing.T, profile string, extraEnv ...string) (base string) {
 	return base
 }
 
-func call(t *testing.T, method, u, contentType, body string) (*http.Response, string) {
-	t.Helper()
-	req, err := http.NewRequest(method, u, strings.NewReader(body))
+// client is a browser: it keeps the session cookie and does not follow
+// redirects.
+type client struct {
+	t    *testing.T
+	base string
+	http *http.Client
+}
+
+func newClient(t *testing.T, base string) *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{t: t, base: base, http: &http.Client{
+		Jar: jar, Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+func (c *client) call(method, path, contentType, body string) (*http.Response, string) {
+	c.t.Helper()
+	req, err := http.NewRequest(method, c.base+path, strings.NewReader(body))
 	if err != nil {
-		t.Fatal(err)
+		c.t.Fatal(err)
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
+	resp, err := c.http.Do(req)
 	if err != nil {
-		t.Fatal(err)
+		c.t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp, string(b)
 }
 
+func (c *client) form(path string, v url.Values) (*http.Response, string) {
+	c.t.Helper()
+	return c.call("POST", path, "application/x-www-form-urlencoded", v.Encode())
+}
+
+// signup creates an account and returns its logged-in client.
+func signup(t *testing.T, base, email string) *client {
+	t.Helper()
+	c := newClient(t, base)
+	resp, body := c.form("/signup", url.Values{"email": {email}, "password": {"correct horse battery"}})
+	if resp.StatusCode != 303 || resp.Header.Get("Location") != "/" {
+		t.Fatalf("signup = %d %s", resp.StatusCode, body)
+	}
+	return c
+}
+
 func TestAPICrud(t *testing.T) {
-	base := start(t, "dev") + "/api/notes"
+	c := signup(t, start(t, "dev"), "ada@example.com")
+	call := func(t *testing.T, method, path, ct, body string) (*http.Response, string) {
+		return c.call(method, path, ct, body)
+	}
+	base := "/api/notes"
 
 	resp, body := call(t, "POST", base, "application/json", `{"title":"first","body":"hello"}`)
 	if resp.StatusCode != 201 {
@@ -102,7 +141,11 @@ func TestAPICrud(t *testing.T) {
 }
 
 func TestPages(t *testing.T) {
-	base := start(t, "dev")
+	c := signup(t, start(t, "dev"), "ada@example.com")
+	call := func(t *testing.T, method, path, ct, body string) (*http.Response, string) {
+		return c.call(method, path, ct, body)
+	}
+	base := ""
 	form := url.Values{"title": {"<script>x</script>"}, "body": {"b"}}.Encode()
 
 	resp, _ := call(t, "POST", base+"/notes", "application/x-www-form-urlencoded", form)
@@ -122,10 +165,10 @@ func TestPages(t *testing.T) {
 		t.Fatalf("invalid form = %d %s", resp.StatusCode, body)
 	}
 
-	req, _ := http.NewRequest("POST", base+"/notes", strings.NewReader("title=evil"))
+	req, _ := http.NewRequest("POST", c.base+"/notes", strings.NewReader("title=evil"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	r, err := http.DefaultClient.Do(req)
+	r, err := c.http.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +187,81 @@ func TestProdProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
+	if resp.StatusCode != 401 {
+		t.Fatalf("anonymous GET /api/notes = %d, want 401", resp.StatusCode)
+	}
+	resp, err = client.Get(base + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
 	if resp.StatusCode != 200 {
-		t.Fatalf("GET /api/notes = %d", resp.StatusCode)
+		t.Fatalf("GET /login = %d", resp.StatusCode)
+	}
+}
+
+func TestLoginAndTOTP(t *testing.T) {
+	base := start(t, "dev")
+	anon := newClient(t, base)
+	if resp, _ := anon.call("GET", "/", "", ""); resp.StatusCode != 401 {
+		t.Fatalf("anonymous / = %d", resp.StatusCode)
+	}
+
+	ada := signup(t, base, "Ada@Example.com")
+	if resp, body := ada.call("GET", "/", "", ""); resp.StatusCode != 200 || !strings.Contains(body, "ada@example.com") {
+		t.Fatalf("/ after signup = %d", resp.StatusCode)
+	}
+	if resp, body := newClient(t, base).form("/signup", url.Values{"email": {"ada@example.com"}, "password": {"another long password"}}); !strings.Contains(body, "already registered") {
+		t.Fatalf("duplicate signup = %d %s", resp.StatusCode, body)
+	}
+
+	// Enable TOTP: the page shows the key; the test is the authenticator app.
+	_, body := ada.form("/account/totp", nil)
+	m := regexp.MustCompile(`key <code>([A-Z2-7]+)</code>`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no TOTP key in %s", body)
+	}
+	secret, _ := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(m[1])
+	totp := security.TOTP{Secret: secret}
+	if _, body := ada.form("/account/totp/confirm", url.Values{"code": {"000000"}}); !strings.Contains(body, "Wrong code") {
+		t.Fatal("wrong enrolment code accepted")
+	}
+	now := time.Now()
+	if resp, _ := ada.form("/account/totp/confirm", url.Values{"code": {totp.Code(now)}}); resp.StatusCode != 303 {
+		t.Fatalf("confirm = %d", resp.StatusCode)
+	}
+	if resp, _ := ada.form("/logout", nil); resp.StatusCode != 303 {
+		t.Fatalf("logout = %d", resp.StatusCode)
+	}
+	if resp, _ := ada.call("GET", "/", "", ""); resp.StatusCode != 401 {
+		t.Fatal("still logged in after logout")
+	}
+
+	// Password, then code.
+	if _, body := ada.form("/login", url.Values{"email": {"ada@example.com"}, "password": {"wrong password!!"}}); !strings.Contains(body, "invalid login or password") {
+		t.Fatalf("wrong password: %s", body)
+	}
+	resp, _ := ada.form("/login", url.Values{"email": {"ada@example.com"}, "password": {"correct horse battery"}})
+	if resp.Header.Get("Location") != "/login/totp" {
+		t.Fatalf("login = %d %v", resp.StatusCode, resp.Header)
+	}
+	if resp, _ := ada.call("GET", "/", "", ""); resp.StatusCode != 401 {
+		t.Fatal("logged in before the second factor")
+	}
+	// The code used at enrolment cannot be replayed.
+	if _, body := ada.form("/login/totp", url.Values{"code": {totp.Code(now)}}); !strings.Contains(body, "Wrong code") {
+		t.Fatal("enrolment code replayed")
+	}
+	next := totp.Code(now.Add(30 * time.Second))
+	if resp, body := ada.form("/login/totp", url.Values{"code": {next}}); resp.StatusCode != 303 || resp.Header.Get("Location") != "/" {
+		t.Fatalf("totp = %d %s", resp.StatusCode, body)
+	}
+	if resp, _ := ada.call("GET", "/account", "", ""); resp.StatusCode != 200 {
+		t.Fatalf("/account = %d", resp.StatusCode)
+	}
+
+	// A second factor page without a pending login goes back to login.
+	if resp, _ := newClient(t, base).call("GET", "/login/totp", "", ""); resp.Header.Get("Location") != "/login" {
+		t.Fatalf("/login/totp alone = %v", resp.Header)
 	}
 }
