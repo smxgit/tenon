@@ -29,6 +29,12 @@ value so wiring code stays short.
 - `application.yaml` is read before `application.json` at the same level. An
   `application.yml` file is an error, never silently ignored.
 - Command-line arguments are read only in the form `--key=value`, up to `--`.
+- Variables injected for a Kubernetes Service (`P_SERVICE_HOST`,
+  `P_SERVICE_PORT[_NAME]`, `P_PORT`, `P_PORT_<n>_<proto>[...]`) are not
+  configuration: a Service named `tenon-x` yields `TENON_X_...` variables.
+  They are skipped only when the companion `P_SERVICE_HOST` is present, so a
+  typo such as `TENON_SERVR_PORT` is still reported. They stay available to
+  `${}` interpolation.
 - Files in secret directories are never reported as unknown keys: such
   directories (`/run/secrets`) are often shared. Their values are always
   masked.

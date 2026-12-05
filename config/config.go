@@ -190,9 +190,10 @@ func Load(ctx context.Context, opts Options) (*Config, error) {
 
 	// 5: process environment.
 	r := next()
+	links := serviceLinkPrefixes(env)
 	for _, k := range sortedKeys(env) {
 		c.vars[k] = env[k]
-		if strings.HasPrefix(k, EnvPrefix) && k != ProfileVar {
+		if strings.HasPrefix(k, EnvPrefix) && k != ProfileVar && !isServiceLink(k, links) {
 			c.env = append(c.env, &envVar{name: k, value: env[k], origin: "env " + k, rank: r})
 		}
 	}
@@ -253,6 +254,39 @@ func Load(ctx context.Context, opts Options) (*Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// serviceLinkPrefixes returns every P for which P_SERVICE_HOST is set.
+// Kubernetes injects such variables for each Service of the namespace, and a
+// Service named tenon-x yields TENON_X_... variables that are not
+// configuration.
+func serviceLinkPrefixes(env map[string]string) map[string]bool {
+	out := make(map[string]bool)
+	for k := range env {
+		if p, ok := strings.CutSuffix(k, "_SERVICE_HOST"); ok && p != "" {
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// isServiceLink reports whether name is one of the variables injected for a
+// Service whose P_SERVICE_HOST is present: P_SERVICE_HOST, P_SERVICE_PORT,
+// P_SERVICE_PORT_<name>, P_PORT and P_PORT_<port>_<proto>[_ADDR|_PORT|_PROTO].
+// Requiring the companion P_SERVICE_HOST keeps typos such as
+// TENON_SERVR_PORT reported as unknown.
+func isServiceLink(name string, prefixes map[string]bool) bool {
+	for i := len(name) - 1; i > 0; i-- {
+		if name[i] != '_' || !prefixes[name[:i]] {
+			continue
+		}
+		rest := name[i+1:]
+		if rest == "SERVICE_HOST" || rest == "SERVICE_PORT" || rest == "PORT" ||
+			strings.HasPrefix(rest, "SERVICE_PORT_") || strings.HasPrefix(rest, "PORT_") {
+			return true
+		}
+	}
+	return false
 }
 
 func parseProfiles(explicit []string, env map[string]string) ([]string, error) {

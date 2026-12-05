@@ -18,6 +18,9 @@ spec:
       # Longer than server.shutdown: drain-delay (5s) + timeout (25s).
       terminationGracePeriodSeconds: 35
       automountServiceAccountToken: false
+      # No <SERVICE>_SERVICE_HOST variables: the app finds services by DNS.
+      # Tenon ignores them anyway, but they leak the namespace's topology.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

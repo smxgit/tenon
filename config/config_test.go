@@ -467,6 +467,44 @@ func TestCheckUnused(t *testing.T) {
 	}
 }
 
+func TestServiceLinksIgnored(t *testing.T) {
+	// Kubernetes injects these for a Service named tenon-crud.
+	links := []string{
+		"TENON_CRUD_SERVICE_HOST=10.0.0.1",
+		"TENON_CRUD_SERVICE_PORT=80",
+		"TENON_CRUD_SERVICE_PORT_HTTP=80",
+		"TENON_CRUD_PORT=tcp://10.0.0.1:80",
+		"TENON_CRUD_PORT_80_TCP=tcp://10.0.0.1:80",
+		"TENON_CRUD_PORT_80_TCP_ADDR=10.0.0.1",
+		"TENON_CRUD_PORT_80_TCP_PORT=80",
+		"TENON_CRUD_PORT_80_TCP_PROTO=tcp",
+	}
+	type Crud struct {
+		Port int
+	}
+	c := load(t, setup{env: append(links, "TENON_CRUD_MODE=x", "TENON_SERVR_PORT=1")})
+	got := bindOK[Crud](t, c, "crud")
+	if got.Port != 0 {
+		t.Fatalf("service link bound as configuration: %+v", got)
+	}
+	err := c.CheckUnused()
+	wantErr(t, err, "TENON_CRUD_MODE", "TENON_SERVR_PORT")
+	if strings.Contains(err.Error(), "SERVICE") || strings.Contains(err.Error(), "_TCP") {
+		t.Fatalf("service links reported: %v", err)
+	}
+	// Still visible to interpolation.
+	if v, ok := c.Lookup("missing"); ok {
+		t.Fatalf("Lookup(missing) = %q", v)
+	}
+	c = load(t, setup{
+		files: map[string]string{"application.yaml": "url: http://${TENON_CRUD_SERVICE_HOST}"},
+		env:   links,
+	})
+	if v, _ := c.Lookup("url"); v != "http://10.0.0.1" {
+		t.Fatalf("interpolated url = %q", v)
+	}
+}
+
 func TestLookup(t *testing.T) {
 	c := load(t, setup{
 		files: map[string]string{"application.yaml": "server:\n  port: 1\nname: ${HOME}/x"},
