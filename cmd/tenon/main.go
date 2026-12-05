@@ -8,6 +8,7 @@
 //
 // Commands:
 //
+//	tenon cert      install the local CA for server.tls.mode local
 //	tenon dev       run the application with rebuild and browser reload
 //	tenon new app   create a new application
 //	tenon version   print the version
@@ -47,6 +48,7 @@ func main() {
 const usage = `Usage: tenon <command> [arguments]
 
 Commands:
+  cert      install the local CA for server.tls.mode local
   dev       run the application with rebuild and browser reload
   generate  write the Bind and Validate methods of input structs
   new app   create a new application
@@ -62,6 +64,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return flag.ErrHelp
 	}
 	switch args[0] {
+	case "cert":
+		return certCmd(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "dev":
 		return dev(ctx, args[1:], stderr)
 	case "new":

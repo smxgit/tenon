@@ -83,3 +83,34 @@ func TestReleasable(t *testing.T) {
 		}
 	}
 }
+
+func TestCertCommand(t *testing.T) {
+	dir := t.TempDir() + "/ca"
+	var out, errb strings.Builder
+	if err := certCmd(context.Background(), []string{"install", "-dir", dir, "-dry-run"}, nil, &out, &errb); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "would create a local CA") {
+		t.Fatal(out.String())
+	}
+	if _, err := os.Stat(dir); err == nil {
+		t.Fatal("dry run created the CA")
+	}
+	// Creating, then declining the trust store change (or, on a system
+	// whose store is unknown, stopping there): nothing is ever run.
+	out.Reset()
+	err := certCmd(context.Background(), []string{"install", "-dir", dir, "-domain", "corp.example"}, strings.NewReader("n\n"), &out, &errb)
+	if err == nil || !strings.Contains(out.String(), "created the local CA") {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if _, err := os.Stat(dir + "/rootCA.pem"); err != nil {
+		t.Fatal(err)
+	}
+	if err := certCmd(context.Background(), []string{"install", "-dir", dir, "-domain", "x.example", "-dry-run"}, nil, &out, &errb); err == nil {
+		t.Fatal("-domain on an existing CA accepted")
+	}
+	out.Reset()
+	if err := certCmd(context.Background(), []string{"path", "-dir", dir}, nil, &out, &errb); err != nil || strings.TrimSpace(out.String()) != dir {
+		t.Fatalf("path = %q %v", out.String(), err)
+	}
+}

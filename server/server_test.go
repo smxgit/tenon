@@ -20,6 +20,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/smxgit/tenon/internal/localca"
 )
 
 var discard = slog.New(slog.DiscardHandler)
@@ -57,7 +59,7 @@ func TestNewValidation(t *testing.T) {
 		{"proxy protocol alone", func(c *Config) { c.TLS.Mode = TLSOff; c.ProxyProtocol = true }, Env{Dev: true}, "", "needs server.trusted-proxies"},
 		{"bad proxy headers", func(c *Config) { c.TLS.Mode = TLSOff; c.ProxyHeaders = "auto" }, Env{Dev: true}, "", "unknown server.proxy-headers"},
 		{"acme without domains", func(c *Config) { c.TLS.Mode = "acme" }, Env{}, "", "needs server.domains"},
-		{"unknown mode", func(c *Config) { c.TLS.Mode = "local" }, Env{}, "", `unknown server.tls.mode "local"`},
+		{"unknown mode", func(c *Config) { c.TLS.Mode = "bogus" }, Env{}, "", `unknown server.tls.mode "bogus"`},
 		{"zero timeout", func(c *Config) { c.TLS.Mode = TLSOff; c.ReadHeaderTimeout = 0 }, Env{Dev: true}, "", "timeouts must be positive"},
 	}
 	for _, tt := range tests {
@@ -461,6 +463,46 @@ func TestHTTPRedirect(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != tc.code || resp.Header.Get("Location") != tc.location {
 			t.Errorf("%s %s%s = %d %q", tc.method, tc.host, tc.path, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+}
+
+func TestLocalMode(t *testing.T) {
+	c := defaults()
+	c.Addr = "127.0.0.1:0"
+	c.TLS.Mode, c.TLS.LocalCADir = TLSLocal, t.TempDir()
+	if _, err := New(c, Env{}, http.HandlerFunc(ok), discard); err == nil || !strings.Contains(err.Error(), "tenon cert install") {
+		t.Fatalf("no CA = %v", err)
+	}
+	ca, err := localca.Create(c.TLS.LocalCADir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(c, Env{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "local") }), discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve()
+	t.Cleanup(func() { s.Shutdown(context.Background()) })
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.Cert)
+	_, port, _ := net.SplitHostPort(s.Addr().String())
+	for _, host := range []string{"localhost", "app.localhost", "127.0.0.1"} {
+		tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", s.Addr().String())
+		}}
+		resp, err := (&http.Client{Transport: tr}).Get("https://" + net.JoinHostPort(host, port) + "/")
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		tr.CloseIdleConnections()
+		if string(b) != "local" {
+			t.Fatalf("%s: %q", host, b)
 		}
 	}
 }

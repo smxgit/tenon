@@ -4,7 +4,9 @@
 //
 // TLS modes: "acme" (certificates obtained and renewed from an ACME CA such
 // as Let's Encrypt; the default outside dev when server.domains is set),
-// "files" (certificate and key provided, reloaded when they change) and
+// "files" (certificate and key provided, reloaded when they change),
+// "local" (certificates issued on the fly by the local CA that
+// "tenon cert install" creates, for development and internal networks) and
 // "off" (a proxy terminates TLS; trusted proxies must then be declared).
 // Without a mode, startup fails, except under the dev profile, where the
 // server listens over HTTP on a loopback address only.
@@ -26,6 +28,7 @@ import (
 	"time"
 
 	"github.com/smxgit/tenon/acme"
+	"github.com/smxgit/tenon/internal/localca"
 	"github.com/smxgit/tenon/internal/proxyproto"
 )
 
@@ -33,6 +36,7 @@ import (
 const (
 	TLSACME  = "acme"
 	TLSFiles = "files"
+	TLSLocal = "local"
 	TLSOff   = "off"
 )
 
@@ -76,7 +80,7 @@ type Config struct {
 
 // TLSConfig is the "server.tls" section.
 type TLSConfig struct {
-	// Mode is acme, files or off.
+	// Mode is acme, files, local or off.
 	Mode string `cfg:"mode"`
 	// CertFile and KeyFile are PEM files, for the files mode.
 	CertFile string `cfg:"cert-file"`
@@ -86,6 +90,9 @@ type TLSConfig struct {
 	ReloadInterval time.Duration `cfg:"reload-interval" default:"10s"`
 	// ACME configures the acme mode.
 	ACME ACMEConfig `cfg:"acme"`
+	// LocalCADir is the local CA of the local mode; the default is the
+	// directory "tenon cert path" prints.
+	LocalCADir string `cfg:"local-ca-dir"`
 }
 
 // ACMEConfig is the "server.tls.acme" section.
@@ -159,6 +166,20 @@ func New(cfg Config, env Env, h http.Handler, log *slog.Logger) (*Server, error)
 			return nil, err
 		}
 		s.acme, s.tls, tlsConf = m, true, m.TLSConfig()
+	case TLSLocal:
+		dir := cfg.TLS.LocalCADir
+		if dir == "" {
+			var err error
+			if dir, err = localca.DefaultDir(); err != nil {
+				return nil, err
+			}
+		}
+		ca, err := localca.Load(dir)
+		if err != nil {
+			return nil, fmt.Errorf("server: server.tls.mode local: %w", err)
+		}
+		tlsConf = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: ca.Issuer(func(string) bool { return true })}
+		s.tls = true
 	case TLSFiles:
 		if cfg.TLS.CertFile == "" || cfg.TLS.KeyFile == "" {
 			return nil, errors.New("server: server.tls.mode files needs server.tls.cert-file and server.tls.key-file")
@@ -183,7 +204,7 @@ func New(cfg Config, env Env, h http.Handler, log *slog.Logger) (*Server, error)
 				"or off behind a TLS-terminating proxy")
 		}
 	default:
-		return nil, fmt.Errorf("server: unknown server.tls.mode %q: use acme, files or off", cfg.TLS.Mode)
+		return nil, fmt.Errorf("server: unknown server.tls.mode %q: use acme, files, local or off", cfg.TLS.Mode)
 	}
 
 	if cfg.ProxyProtocol {

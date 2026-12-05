@@ -8,7 +8,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,20 @@ type HeadersConfig struct {
 	CSP string `cfg:"csp"`
 	// HSTS configures Strict-Transport-Security, sent on TLS requests.
 	HSTS HSTSConfig `cfg:"hsts"`
+}
+
+// localHost reports a host HSTS must not be sent for: localhost, which
+// would force https on every other local server whatever its port, and
+// IP literals, which browsers ignore.
+func localHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		return true
+	}
+	return host == "localhost" || strings.HasSuffix(host, ".localhost")
 }
 
 // HSTSConfig configures Strict-Transport-Security.
@@ -85,7 +101,7 @@ func Headers(c HeadersConfig) (func(http.Handler) http.Handler, error) {
 			h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			h.Set("Cross-Origin-Opener-Policy", "same-origin")
 			h.Set("X-Frame-Options", "DENY")
-			if hsts != "" && (r.TLS != nil || web.IsHTTPS(r.Context())) {
+			if hsts != "" && (r.TLS != nil || web.IsHTTPS(r.Context())) && !localHost(r.Host) {
 				h.Set("Strict-Transport-Security", hsts)
 			}
 			if policy == "" {
