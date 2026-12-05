@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -213,10 +214,10 @@ func TestAccessRules(t *testing.T) {
 		t.Fatalf("public override: %d", rec.Code)
 	}
 	want := []Route{
-		{"GET", "/admin/stats", "role=admin"},
-		{"GET", "/admin/health", "public"},
-		{"GET", "/{$}", "public"},
-		{"GET", HTMXPath(), "public"},
+		{"GET", "/admin/stats", "role=admin", false},
+		{"GET", "/admin/health", "public", false},
+		{"GET", "/{$}", "public", false},
+		{"GET", HTMXPath(), "public", false},
 	}
 	if got := r.Routes(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("Routes = %v, want %v", got, want)
@@ -520,4 +521,52 @@ func TestJSONEscapesHTML(t *testing.T) {
 			t.Errorf("%s: %s", req.URL.Path, body)
 		}
 	}
+}
+
+// TestProblemEncoding checks the hand-written problem encoder against
+// encoding/json/v2.
+func TestProblemEncoding(t *testing.T) {
+	for _, p := range []problem{
+		{Type: "about:blank", Title: "Bad Request", Status: 400},
+		{Type: "about:blank", Title: "Unprocessable", Status: 422, Detail: "d<", Code: "c", RequestID: "r",
+			Errors: []fieldError{{"a", "m"}, {"b", "n&"}}},
+	} {
+		want, err := json.Marshal(p, jsonResponse)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []byte
+		if err := marshalJSON(encodeProblem, &p, func(b []byte) error { got = bytes.Clone(b); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want)+"\n" {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
+// codedUser has a codec written the way tenon generate writes them.
+type codedUser struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+func init() {
+	RegisterJSON(JSONCodec[codedUser]{Encode: func(enc *jsontext.Encoder, v *codedUser) error {
+		return errors.Join(enc.WriteToken(jsontext.BeginObject),
+			enc.WriteToken(jsontext.String("id")), enc.WriteToken(jsontext.Int(v.ID)),
+			enc.WriteToken(jsontext.String("name")), enc.WriteToken(jsontext.String(v.Name)),
+			enc.WriteToken(jsontext.EndObject))
+	}})
+}
+
+func BenchmarkTypedHandlerCodec(b *testing.B) {
+	r := NewRouter(RouterOptions{Logger: slog.New(slog.DiscardHandler)})
+	r.Group("/api", Public()).GET("/users/{id}", func(_ context.Context, in getUser) (codedUser, error) {
+		return codedUser{ID: in.ID, Name: "ann"}, nil
+	})
+	if r.Routes()[0].ReflectJSON {
+		b.Fatal("route reflects")
+	}
+	benchHandler(b, r)
 }

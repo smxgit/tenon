@@ -2,6 +2,7 @@ package security
 
 import (
 	"context"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -226,6 +227,59 @@ func FuzzSessionCookie(f *testing.F) {
 		rg.h.ServeHTTP(rec, r)
 		if rec.Body.Len() != 0 || len(rec.Result().Cookies()) != 0 {
 			t.Fatalf("forged cookie %q reached a session", header)
+		}
+	})
+}
+
+// TestRecordJSON checks the hand-written record codec against
+// encoding/json/v2, both ways.
+func TestRecordJSON(t *testing.T) {
+	for _, r := range []record{
+		{},
+		{Values: map[string]string{"b": "2", "a": "<1>", "é": " "}, Created: -5, Seen: 1 << 40},
+	} {
+		got, err := r.marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := json.Marshal(r, json.Deterministic(true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != string(want) {
+			t.Errorf("marshal = %s, want %s", got, want)
+		}
+		var back record
+		if err := back.unmarshal(got); err != nil {
+			t.Fatal(err)
+		}
+		again, _ := back.marshal()
+		if string(again) != string(got) {
+			t.Errorf("round trip = %s, want %s", again, got)
+		}
+	}
+	var r record
+	for _, bad := range []string{``, `[]`, `{"v":1}`, `{"c":"x"}`, `{"v":{"a":1}}`, `{`} {
+		if err := r.unmarshal([]byte(bad)); err == nil {
+			t.Errorf("unmarshal(%q) accepted", bad)
+		}
+	}
+}
+
+func FuzzRecord(f *testing.F) {
+	f.Add([]byte(`{"v":{"a":"b"},"c":1,"s":2}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var r record
+		if r.unmarshal(data) != nil {
+			return
+		}
+		b, err := r.marshal()
+		if err != nil {
+			return // invalid UTF-8 in a value, refused on the way out
+		}
+		var back record
+		if err := back.unmarshal(b); err != nil {
+			t.Fatalf("own output %s refused: %v", b, err)
 		}
 	})
 }

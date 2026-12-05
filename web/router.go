@@ -92,6 +92,9 @@ type Route struct {
 	Pattern string
 	// Access is "public" or the description of the access rule.
 	Access string
+	// ReflectJSON is set when the response is encoded by encoding/json/v2
+	// with reflection, because tenon generate wrote no codec for its type.
+	ReflectJSON bool
 }
 
 // Routes returns the registered routes, in registration order.
@@ -190,7 +193,7 @@ func (r *Router) register(method, pattern string, cfg routeConfig, h http.Handle
 	if cfg.rule != nil {
 		access = cfg.rule.String()
 	}
-	r.routes = append(r.routes, Route{Method: method, Pattern: pattern, Access: access})
+	r.routes = append(r.routes, Route{Method: method, Pattern: pattern, Access: access, ReflectJSON: cfg.reflectJSON})
 }
 
 // joinPattern joins a group prefix and a route pattern. A route pattern "/"
@@ -243,6 +246,8 @@ type routeConfig struct {
 	layout    func(View) View
 	errorView ErrorViewFunc
 	onError   func(http.ResponseWriter, *http.Request, error)
+	// reflectJSON is set on a route whose JSON response has no codec.
+	reflectJSON bool
 }
 
 func (c routeConfig) with(opts []Option) routeConfig {

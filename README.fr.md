@@ -73,7 +73,9 @@ func (c *NoteAPI) Get(_ context.Context, in NoteID) (Note, error) {
 
 `tenon generate` écrit les méthodes `Bind` et `Validate` des structures
 d'entrée à partir de leurs tags (`path`, `query`, `form`, `header`,
-`cookie`, `json`, `default`, `validate`) dans `zz_tenon_gen.go`.
+`cookie`, `json`, `default`, `validate`), et les codecs JSON des types
+que renvoient les handlers, dans `zz_tenon_gen.go` : aucune réflexion ne
+s'exécute par requête.
 
 ## Premiers pas
 
@@ -96,7 +98,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | --- | --- | --- |
 | Cycle de vie | `tenon`, `app` | Démarrage et arrêt ordonnés, arrêt propre avec délai de drainage, signaux |
 | Configuration | `config` | YAML, `.env`, environnement, fichiers de secrets, options ; profils ; `Bind` typé ; `Secret[T]` jamais affiché ; clés inconnues refusées |
-| HTTP | `web` | Handlers typés `func(ctx, In) (Out, error)`, contrôleurs, vues HTML et fragments htmx, erreurs RFC 9457, htmx embarqué |
+| HTTP | `web` | Handlers typés `func(ctx, In) (Out, error)`, contrôleurs, codecs JSON générés (aucune réflexion par requête), vues HTML et fragments htmx, erreurs RFC 9457, htmx embarqué |
 | Sécurité | `security` | CSP avec nonces et en-têtes usuels, CSRF (`http.CrossOriginProtection`), sessions, connexion par mot de passe (PBKDF2, starter argon2), TOTP, passkeys (WebAuthn), limitation des tentatives, règles d'accès |
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez` et `/readyz` sur un port de management séparé |

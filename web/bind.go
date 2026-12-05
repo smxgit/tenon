@@ -1,9 +1,12 @@
 package web
 
 import (
+	"cmp"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"strconv"
@@ -84,13 +87,31 @@ func FormString(r *http.Request, name string) string {
 
 // DecodeJSON decodes a JSON request body into v. The Content-Type must be
 // application/json; unknown fields, duplicate names and trailing data are
-// rejected. The router's body size limit applies.
+// rejected. The router's body size limit applies. A codec registered with
+// [RegisterJSON] decodes v without reflection.
 func DecodeJSON[T any](r *http.Request, v *T) error {
+	if c := lookupJSON[T](); c != nil && c.Decode != nil {
+		return DecodeJSONWith(r, func(dec *jsontext.Decoder) error { return c.Decode(dec, v) })
+	}
+	return DecodeJSONWith(r, func(dec *jsontext.Decoder) error { return json.UnmarshalDecode(dec, v) })
+}
+
+// DecodeJSONWith checks and reads a JSON request body as [DecodeJSON]
+// does, with decode reading its single value. The decoder rejects unknown
+// members (json.RejectUnknownMembers) and duplicate names.
+func DecodeJSONWith(r *http.Request, decode func(dec *jsontext.Decoder) error) error {
 	mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mt != "application/json" {
 		return NewError(http.StatusUnsupportedMediaType, "unsupported_media_type", "the request body must be application/json")
 	}
-	err = json.UnmarshalRead(r.Body, v, json.RejectUnknownMembers(true))
+	dec := jsontext.NewDecoder(r.Body, json.RejectUnknownMembers(true))
+	err = decode(dec)
+	if err == nil {
+		// Trailing data after the value is refused.
+		if _, terr := dec.ReadToken(); !errors.Is(terr, io.EOF) {
+			err = cmp.Or(terr, errors.New("trailing data after the JSON value"))
+		}
+	}
 	if err == nil {
 		return nil
 	}

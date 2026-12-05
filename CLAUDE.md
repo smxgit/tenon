@@ -31,8 +31,9 @@ starting any task, and never change that file unless asked.
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **v0.3 Security and HTTPS**, finished (ADR 0007, 0008),
-  to tag v0.3.0 once merged. v0.1.0 and v0.2.0 are tagged.
+  Current phase: **v0.4 Generation** (ADR 0009: generated JSON codecs,
+  zero reflection per request; then OpenAPI and `tenon routes`).
+  v0.1.0, v0.2.0 and v0.3.0 are tagged.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
 - Every exported identifier has a godoc comment; add `Example` tests for key APIs.

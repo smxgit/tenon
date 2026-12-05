@@ -3,7 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
-	"encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -129,13 +129,17 @@ func route[In any, PIn interface {
 		return
 	}
 	cfg.onError = r.writeJSONError
-	r.register(method, full, cfg, jsonHandler[In, PIn](r, h), kindJSON)
+	encode, reflective := encodeJSON[Out]()
+	if reflective && !noBody[Out]() {
+		cfg.reflectJSON = true
+	}
+	r.register(method, full, cfg, jsonHandler[In, PIn](r, h, encode), kindJSON)
 }
 
 func jsonHandler[In any, PIn interface {
 	*In
 	Binder
-}, Out any](r *Router, h func(context.Context, In) (Out, error)) http.Handler {
+}, Out any](r *Router, h func(context.Context, In) (Out, error), encode func(*jsontext.Encoder, *Out) error) http.Handler {
 	log := r.log
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		f := newFrame[In](r, req, false, false)
@@ -150,8 +154,7 @@ func jsonHandler[In any, PIn interface {
 			return
 		}
 		status := http.StatusOK
-		boxed := any(out) // box once for both uses
-		if sc, ok := boxed.(StatusCoder); ok {
+		if sc, ok := any(out).(StatusCoder); ok {
 			status = sc.StatusCode()
 		}
 		st.applyHeaders(w)
@@ -159,17 +162,18 @@ func jsonHandler[In any, PIn interface {
 			w.WriteHeader(status)
 			return
 		}
-		body, err := json.Marshal(boxed, jsonResponse)
+		err = marshalJSON(encode, &out, func(body []byte) error {
+			hdr := w.Header()
+			hdr.Set("Content-Type", "application/json")
+			hdr.Set("X-Content-Type-Options", "nosniff")
+			w.WriteHeader(status)
+			if _, err := w.Write(body); err != nil {
+				log.LogAttrs(req.Context(), slog.LevelDebug, "write response", slog.String("error", err.Error()))
+			}
+			return nil
+		})
 		if err != nil {
 			r.writeJSONError(w, req, fmt.Errorf("web: encode response: %w", err))
-			return
-		}
-		hdr := w.Header()
-		hdr.Set("Content-Type", "application/json")
-		hdr.Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(status)
-		if _, err := w.Write(append(body, '\n')); err != nil {
-			log.LogAttrs(req.Context(), slog.LevelDebug, "write response", slog.String("error", err.Error()))
 		}
 	})
 }

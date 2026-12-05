@@ -37,7 +37,17 @@ type Created[T any] struct {
 // StatusCode returns 201.
 func (Created[T]) StatusCode() int { return http.StatusCreated }
 
-// MarshalJSONTo encodes the wrapped value with the encoder's options.
+// MarshalJSONTo encodes the wrapped value with its generated codec, or
+// encoding/json/v2 when it has none.
 func (c Created[T]) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if jc := lookupJSON[T](); jc != nil && jc.Encode != nil {
+		return jc.Encode(enc, &c.Value)
+	}
 	return json.MarshalEncode(enc, c.Value)
+}
+
+// reflectiveJSON reports that the wrapped value has no codec.
+func (Created[T]) reflectiveJSON() bool {
+	c := lookupJSON[T]()
+	return c == nil || c.Reflective
 }

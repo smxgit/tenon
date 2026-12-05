@@ -1,18 +1,25 @@
 package security
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/smxgit/tenon/web"
+	"github.com/smxgit/tenon/web/jsonc"
 )
 
 // SessionStore keeps session records. Keys are SHA-256 digests of the
@@ -96,6 +103,90 @@ type record struct {
 	Seen    int64             `json:"s"`
 }
 
+// marshal encodes the record as json.Marshal would, without reflection:
+// it is written on every request that changes the session.
+func (r *record) marshal() ([]byte, error) {
+	var buf bytes.Buffer
+	enc := jsontext.NewEncoder(&buf, json.Deterministic(true))
+	err := errors.Join(enc.WriteToken(jsontext.BeginObject), enc.WriteToken(jsontext.String("v")))
+	if err != nil {
+		return nil, err
+	}
+	keys := slices.Sorted(maps.Keys(r.Values))
+	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		if err := errors.Join(enc.WriteToken(jsontext.String(k)), enc.WriteToken(jsontext.String(r.Values[k]))); err != nil {
+			return nil, err
+		}
+	}
+	err = errors.Join(enc.WriteToken(jsontext.EndObject),
+		enc.WriteToken(jsontext.String("c")), enc.WriteToken(jsontext.Int(r.Created)),
+		enc.WriteToken(jsontext.String("s")), enc.WriteToken(jsontext.Int(r.Seen)),
+		enc.WriteToken(jsontext.EndObject))
+	if err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// unmarshal decodes a record written by marshal, without reflection.
+func (r *record) unmarshal(b []byte) error {
+	dec := jsontext.NewDecoder(bytes.NewReader(b))
+	if _, err := jsonc.BeginObject(dec, "record"); err != nil {
+		return err
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil || !more {
+			return err
+		}
+		name, err := jsonc.Name(dec)
+		if err != nil {
+			return err
+		}
+		switch name {
+		case "v":
+			if ok, err := jsonc.BeginObject(dec, "map[string]string"); err != nil || !ok {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			r.Values = map[string]string{}
+			for {
+				more, err := jsonc.More(dec)
+				if err != nil {
+					return err
+				}
+				if !more {
+					break
+				}
+				k, err := jsonc.Name(dec)
+				if err != nil {
+					return err
+				}
+				if r.Values[k], err = jsonc.ReadString(dec, "string"); err != nil {
+					return err
+				}
+			}
+		case "c":
+			if r.Created, err = jsonc.ReadInt(dec, 64, "int64"); err != nil {
+				return err
+			}
+		case "s":
+			if r.Seen, err = jsonc.ReadInt(dec, 64, "int64"); err != nil {
+				return err
+			}
+		default:
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+		}
+	}
+}
+
 // Session is the session of a request. Its methods are safe for concurrent
 // use within the request.
 type Session struct {
@@ -168,19 +259,20 @@ func (s *Session) Destroy() {
 	s.values = nil
 }
 
-// GetValue decodes the JSON value of key into a T.
+// GetValue decodes the JSON value of key into a T, without reflection
+// when T has a codec ([web.RegisterJSON]).
 func GetValue[T any](s *Session, key string) (T, bool) {
 	var v T
 	raw, ok := s.Get(key)
-	if !ok || json.Unmarshal([]byte(raw), &v) != nil {
+	if !ok || web.Unmarshal([]byte(raw), &v) != nil {
 		return v, false
 	}
 	return v, true
 }
 
-// SetValue stores v under key as JSON.
+// SetValue stores v under key as JSON, see [GetValue].
 func SetValue[T any](s *Session, key string, v T) error {
-	b, err := json.Marshal(v)
+	b, err := web.Marshal(&v)
 	if err != nil {
 		return fmt.Errorf("security: session value %q: %w", key, err)
 	}
@@ -223,7 +315,7 @@ func (m *sessions) load(ctx context.Context, s *Session, token string) {
 		return
 	}
 	var rec record
-	if err := json.Unmarshal(raw, &rec); err != nil {
+	if err := rec.unmarshal(raw); err != nil {
 		m.opts.Log.ErrorContext(ctx, "session record unreadable", "error", err.Error())
 		return
 	}
@@ -303,7 +395,7 @@ func (w *sessionWriter) commit() {
 		s.token = newSessionToken()
 	}
 	s.seen = now
-	rec, err := json.Marshal(record{Values: s.values, Created: s.created.Unix(), Seen: now.Unix()})
+	rec, err := (&record{Values: s.values, Created: s.created.Unix(), Seen: now.Unix()}).marshal()
 	if err == nil && len(rec) > maxRecord {
 		err = fmt.Errorf("record of %d bytes is over %d", len(rec), maxRecord)
 	}

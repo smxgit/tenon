@@ -2,6 +2,8 @@ package security
 
 import (
 	"context"
+	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -225,5 +227,27 @@ func TestLoginRateLimit(t *testing.T) {
 	// Other accounts from the same address are not blocked yet.
 	if rec := c.do("POST", "/login?login=root&password=root-secret"); rec.Code != 200 {
 		t.Fatalf("other account = %d", rec.Code)
+	}
+}
+
+// TestUserJSON checks the hand-written User codec against json/v2.
+func TestUserJSON(t *testing.T) {
+	for _, u := range []User{{}, {ID: "a<b", Roles: []string{"admin", "x"}}, {ID: "z", Roles: []string{}}} {
+		got, err := web.Marshal(&u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, _ := json.Marshal(u)
+		if string(got) != string(want) {
+			t.Errorf("Marshal = %s, want %s", got, want)
+		}
+		var back, wantBack User
+		if err := web.Unmarshal(got, &back); err != nil {
+			t.Fatal(err)
+		}
+		_ = json.Unmarshal(got, &wantBack)
+		if fmt.Sprint(back) != fmt.Sprint(wantBack) {
+			t.Errorf("Unmarshal = %v, want %v", back, wantBack)
+		}
 	}
 }

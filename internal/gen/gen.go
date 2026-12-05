@@ -63,6 +63,14 @@ func Generate(dir string) ([]byte, error) {
 		return nil, err
 	}
 	g := &generator{pkg: pkg, fset: fset, imports: map[string]string{}}
+	if pkg.handlers && len(pkg.errs) == 0 {
+		tpkg, info, err := typeCheck(fset, dir, pkg.files)
+		if err != nil {
+			return nil, err
+		}
+		g.json = newJSONGen(g, tpkg, info)
+		g.json.handlers(pkg.files)
+	}
 	return g.run()
 }
 
@@ -74,8 +82,12 @@ type pkgInfo struct {
 	fileOf  map[string]*ast.File     // file declaring each type
 	methods map[string]map[string]bool
 	inputs  map[string]bool // types used as handler inputs
-	ctrls   map[string]*controller
-	errs    []error
+	// handlers is set when a function has the shape of a handler: the
+	// package is then type-checked for its JSON codecs.
+	handlers bool
+	dir      string
+	ctrls    map[string]*controller
+	errs     []error
 }
 
 // controller is a type whose methods carry route directives.
@@ -213,7 +225,7 @@ func load(fset *token.FileSet, dir string) (*pkgInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &pkgInfo{types: map[string]*ast.TypeSpec{}, fileOf: map[string]*ast.File{},
+	p := &pkgInfo{dir: dir, types: map[string]*ast.TypeSpec{}, fileOf: map[string]*ast.File{},
 		methods: map[string]map[string]bool{}, inputs: map[string]bool{}, ctrls: map[string]*controller{}}
 	for _, e := range entries {
 		name := e.Name()
@@ -269,6 +281,9 @@ func load(fset *token.FileSet, dir string) (*pkgInfo, error) {
 			if in := handlerInput(ft); in != "" {
 				p.inputs[in] = true
 			}
+			if handlerShape(ft) {
+				p.handlers = true
+			}
 			return true
 		})
 	}
@@ -300,6 +315,20 @@ func receiver(d *ast.FuncDecl) string {
 		return id.Name
 	}
 	return ""
+}
+
+// handlerShape reports a function shaped func(context.Context, In) (Out,
+// error), whatever In.
+func handlerShape(ft *ast.FuncType) bool {
+	if ft == nil || ft.Results == nil {
+		return false
+	}
+	params, results := flatten(ft.Params), flatten(ft.Results)
+	if len(params) != 2 || len(results) != 2 {
+		return false
+	}
+	sel, ok := params[0].(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "Context" && ident(sel.X) == "context" && ident(results[1]) == "error"
 }
 
 // handlerInput returns In for a function shaped func(context.Context, In)
@@ -349,6 +378,25 @@ type generator struct {
 	imports map[string]string // path -> name used in the generated file
 	body    bytes.Buffer
 	errs    []error
+	json    *jsonGen // nil when the package has no handler
+}
+
+// importPath records an import and returns the name the generated file
+// uses for it, renamed if another import has the same name.
+func (g *generator) importPath(path, name string) string {
+	if n, ok := g.imports[path]; ok {
+		return n
+	}
+	used := map[string]bool{}
+	for _, n := range g.imports {
+		used[n] = true
+	}
+	n := name
+	for i := 2; used[n]; i++ {
+		n = fmt.Sprintf("%s%d", name, i)
+	}
+	g.imports[path] = n
+	return n
 }
 
 func (g *generator) run() ([]byte, error) {
@@ -367,6 +415,15 @@ func (g *generator) run() ([]byte, error) {
 		g.input(name, g.pkg.types[name].Type.(*ast.StructType))
 	}
 	g.controllers()
+	if g.json != nil {
+		g.json.register()
+		g.body.Write(g.json.out.Bytes())
+		for _, imp := range [][2]string{{"encoding/json/jsontext", "jsontext"}, {"encoding/json/v2", "json"}, {jsoncPkg, "jsonc"}} {
+			if bytes.Contains(g.body.Bytes(), []byte(imp[1]+".")) {
+				g.importPath(imp[0], imp[1])
+			}
+		}
+	}
 	if err := errors.Join(append(g.pkg.errs, g.errs...)...); err != nil {
 		return nil, err
 	}
@@ -765,15 +822,16 @@ func (g *generator) writeBind(name string, fields []field, validate bool) {
 	g.printf("\n// Bind reads %s from the request, as its struct tags say.\n", name)
 	g.printf("func (in *%s) Bind(r *http.Request) error {\n", name)
 	if len(body) > 0 {
-		g.printf("if bind.HasBody(r) {\nvar body struct {\n")
-		for _, f := range body {
-			g.printf("%s %s `json:%s`\n", f.goName, g.expr(f.typ), strconv.Quote(f.jsonTag))
+		dec := ""
+		if g.json != nil {
+			dec = g.json.bodyDecoder(name, body)
 		}
-		g.printf("}\nif err := bind.JSON(r, &body); err != nil {\nreturn err\n}\n")
-		for _, f := range body {
-			g.printf("in.%s = body.%s\n", f.goName, f.goName)
+		if dec == "" {
+			g.errorf(g.pkg.types[name].Pos(), "%s: its JSON fields need the package's types: is it a handler input?", name)
+			return
 		}
-		g.printf("}\n")
+		g.printf("if bind.HasBody(r) {\n")
+		g.printf("if err := bind.JSONBody(r, func(dec *jsontext.Decoder) error { return %s(dec, in) }); err != nil {\nreturn err\n}\n}\n", dec)
 	}
 	if len(reads) > 0 {
 		g.printf("var errs bind.Errors\n")
