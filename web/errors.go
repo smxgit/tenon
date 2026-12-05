@@ -1,0 +1,171 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+
+	"github.com/smxgit/tenon/observe"
+)
+
+// Error is an error meant for the client. Its Message and Fields are sent
+// as is; its cause is logged, never sent. Any other error returned by a
+// handler becomes a generic 500 response.
+type Error struct {
+	// Status is the HTTP status code.
+	Status int
+	// Code is a stable, machine-readable identifier such as "not_found".
+	Code string
+	// Message is a human-readable explanation, safe to show to the client.
+	Message string
+	// Fields maps invalid input fields to their problem.
+	Fields map[string]string
+	cause  error
+}
+
+// Error returns the message, with the cause when there is one.
+func (e *Error) Error() string {
+	msg := fmt.Sprintf("%d %s: %s", e.Status, e.Code, e.Message)
+	if e.cause != nil {
+		msg += ": " + e.cause.Error()
+	}
+	return msg
+}
+
+// Unwrap returns the cause.
+func (e *Error) Unwrap() error { return e.cause }
+
+// WithCause returns a copy of e that records cause for the logs.
+func (e *Error) WithCause(cause error) *Error {
+	c := *e
+	c.cause = cause
+	return &c
+}
+
+// NewError returns an error with the given status, code and message.
+func NewError(status int, code, message string) *Error {
+	return &Error{Status: status, Code: code, Message: message}
+}
+
+// BadRequest is a 400 error.
+func BadRequest(message string) *Error {
+	return NewError(http.StatusBadRequest, "bad_request", message)
+}
+
+// Unauthorized is a 401 error: the client must authenticate.
+func Unauthorized(message string) *Error {
+	return NewError(http.StatusUnauthorized, "unauthorized", message)
+}
+
+// Forbidden is a 403 error: the client is authenticated but not allowed.
+func Forbidden(message string) *Error {
+	return NewError(http.StatusForbidden, "forbidden", message)
+}
+
+// NotFound is a 404 error.
+func NotFound(message string) *Error {
+	return NewError(http.StatusNotFound, "not_found", message)
+}
+
+// Conflict is a 409 error, for instance a duplicate unique value.
+func Conflict(message string) *Error {
+	return NewError(http.StatusConflict, "conflict", message)
+}
+
+// Invalid is a 422 error listing invalid fields and their problem.
+func Invalid(fields map[string]string) *Error {
+	e := NewError(http.StatusUnprocessableEntity, "invalid", "the request has invalid fields")
+	e.Fields = fields
+	return e
+}
+
+// internalError is what the client sees for any unexpected error.
+var internalError = NewError(http.StatusInternalServerError, "internal", "internal error")
+
+// clientError turns any error into the error sent to the client, and
+// reports whether it must be logged as a server failure.
+func clientError(err error) (*Error, bool) {
+	if e, ok := errors.AsType[*Error](err); ok {
+		return e, e.Status >= 500
+	}
+	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return NewError(http.StatusRequestEntityTooLarge, "too_large",
+			fmt.Sprintf("the request body is larger than %d bytes", mbe.Limit)), false
+	}
+	return internalError, true
+}
+
+// problem is an RFC 9457 problem details document.
+type problem struct {
+	Type      string       `json:"type"`
+	Title     string       `json:"title"`
+	Status    int          `json:"status"`
+	Detail    string       `json:"detail,omitempty"`
+	Code      string       `json:"code,omitempty"`
+	RequestID string       `json:"request_id,omitempty"`
+	Errors    []fieldError `json:"errors,omitempty"`
+}
+
+type fieldError struct {
+	Field   string `json:"field"`
+	Message string `json:"message"`
+}
+
+func sortedFields(fields map[string]string) []fieldError {
+	out := make([]fieldError, 0, len(fields))
+	for f, m := range fields {
+		out = append(out, fieldError{f, m})
+	}
+	slices.SortFunc(out, func(a, b fieldError) int { return cmp.Compare(a.Field, b.Field) })
+	return out
+}
+
+// logFailure logs a server-side failure with the request context.
+func logFailure(log *slog.Logger, r *http.Request, err error) {
+	log.LogAttrs(r.Context(), slog.LevelError, "request failed",
+		slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.String("error", err.Error()))
+}
+
+// writeProblem sends err as application/problem+json.
+func writeProblem(w http.ResponseWriter, r *http.Request, log *slog.Logger, err error) {
+	e, failure := clientError(err)
+	if failure {
+		logFailure(log, r, err)
+	}
+	p := problem{
+		Type: "about:blank", Title: http.StatusText(e.Status), Status: e.Status,
+		Detail: e.Message, Code: e.Code, RequestID: observe.RequestIDFrom(r.Context()),
+		Errors: sortedFields(e.Fields),
+	}
+	body, mErr := json.Marshal(p)
+	if mErr != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/problem+json")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(e.Status)
+	_, _ = w.Write(append(body, '\n'))
+}
+
+// ErrorViewFunc builds the view shown for an error in a Page group.
+type ErrorViewFunc func(e *Error) View
+
+// DefaultErrorView renders a minimal HTML page, escaped.
+func DefaultErrorView(e *Error) View {
+	return ViewFunc(func(_ context.Context, w io.Writer) error {
+		title := html.EscapeString(fmt.Sprintf("%d %s", e.Status, http.StatusText(e.Status)))
+		_, err := fmt.Fprintf(w, "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>%s</title></head>"+
+			"<body><h1>%s</h1><p>%s</p></body></html>\n", title, title, html.EscapeString(e.Message))
+		return err
+	})
+}
