@@ -129,3 +129,35 @@ func FuzzNoteInput(f *testing.F) {
 		}
 	})
 }
+
+func TestControllers(t *testing.T) {
+	r := web.NewRouter(web.RouterOptions{})
+	r.Access(web.Require(deny{}))
+	r.Mount(&NoteAPI{prefix: "n:"})
+	r.Mount(&Pages{}, web.Public())
+	for _, c := range []struct {
+		method, path, body string
+		code               int
+		want               string
+	}{
+		{"GET", "/api/notes/1?title=x", "", 403, ""},
+		{"POST", "/api/notes", `{"email":"a@b.co"}`, 200, `{"message":"a@b.co"}`},
+		{"PUT", "/api/notes/acme", `{"email":"a@b.co"}`, 403, ""},
+		{"GET", "/about", "", 200, `{"message":"about"}`},
+	} {
+		req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+		if c.body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != c.code || c.want != "" && strings.TrimSpace(rec.Body.String()) != c.want {
+			t.Errorf("%s %s = %d %s", c.method, c.path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+type deny struct{}
+
+func (deny) Authorize(*http.Request) error { return web.Forbidden("no") }
+func (deny) String() string                { return "deny" }

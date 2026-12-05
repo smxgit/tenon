@@ -34,16 +34,8 @@ func wire(a *tenon.App) error {
 	store := NewStore()
 	a.Add("store", store)
 
-	api := &NoteAPI{store: store}
-	a.GET("/api/notes", api.List)
-	a.GET("/api/notes/{id}", api.Get)
-	a.POST("/api/notes", api.Create)
-	a.PUT("/api/notes/{id}", api.Update)
-	a.DELETE("/api/notes/{id}", api.Delete)
-
-	pages := &NotePages{store: store}
-	a.GET("/", pages.List)
-	a.POST("/notes", pages.Create)
-	a.POST("/notes/{id}/delete", pages.Delete)
+	// Each controller declares its routes next to its methods (//tenon:get...).
+	a.Mount(&NoteAPI{store: store})
+	a.Mount(&NotePages{store: store})
 	return nil
 }

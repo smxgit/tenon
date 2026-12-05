@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/smxgit/tenon/web"
 	"github.com/smxgit/tenon/web/bind"
 )
 
@@ -89,4 +90,17 @@ func (in *NoteInput) Validate() error {
 	bind.OneOf(&errs, "status", in.Status, "open", "closed")
 	bind.MaxFloat(&errs, "ratio", float64(in.Ratio), 1.5)
 	return errs.Err()
+}
+
+// Routes registers the routes of NoteAPI, from its //tenon: directives.
+func (c *NoteAPI) Routes(g *web.Group) {
+	g = g.Group("/api/notes")
+	g.GET("/{id}", c.Get)
+	g.POST("/", c.Save, web.Public())
+	g.PUT("/{org}", c.Save)
+}
+
+// Routes registers the routes of Pages, from its //tenon: directives.
+func (c *Pages) Routes(g *web.Group) {
+	g.GET("/about", c.About)
 }

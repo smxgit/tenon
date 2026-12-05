@@ -300,3 +300,21 @@ func Register[In any, PIn interface {
 }, Out any](g *Group, method, pattern string, h func(context.Context, In) (Out, error), opts ...Option) {
 	route[In, PIn](g, method, pattern, h, opts)
 }
+
+// Controller is a type whose routes are declared next to its methods with
+// //tenon: directives; tenon generate writes its Routes method.
+//
+//	//tenon:controller /api/notes
+//	type NoteAPI struct{ store *Store }
+//
+//	//tenon:get /{id}
+//	func (c *NoteAPI) Get(ctx context.Context, in NoteID) (Note, error)
+type Controller interface {
+	Routes(g *Group)
+}
+
+// Mount registers the routes of c in g, with opts added to g's.
+func (g *Group) Mount(c Controller, opts ...Option) { c.Routes(g.Group("", opts...)) }
+
+// Mount registers the routes of a controller; see [Controller].
+func (r *Router) Mount(c Controller, opts ...Option) { r.Root().Mount(c, opts...) }

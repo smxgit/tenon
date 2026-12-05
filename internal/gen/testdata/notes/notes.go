@@ -62,3 +62,32 @@ type Output struct {
 func create(_ context.Context, in CreateInput) (Output, error) { return Output{in.Email}, nil }
 
 var empty = func(ctx context.Context, _ Empty) (Output, error) { return Output{}, nil }
+
+// NoteAPI is a controller with a prefix.
+//
+//tenon:controller /api/notes
+type NoteAPI struct{ prefix string }
+
+// Get returns a note.
+//
+//tenon:get /{id}
+func (c *NoteAPI) Get(_ context.Context, in NoteInput) (Output, error) {
+	return Output{Message: c.prefix + in.Title}, nil
+}
+
+// Save serves two routes.
+//
+//tenon:post / public
+//tenon:put /{org}
+func (c *NoteAPI) Save(_ context.Context, in CreateInput) (Output, error) {
+	return Output{Message: in.Org + in.Email}, nil
+}
+
+// helper has no directive and stays out of the routes.
+func (c *NoteAPI) helper() {}
+
+// Pages is a controller without prefix, with value receivers.
+type Pages struct{}
+
+//tenon:get /about
+func (Pages) About(context.Context, Empty) (Output, error) { return Output{Message: "about"}, nil }

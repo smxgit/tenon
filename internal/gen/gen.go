@@ -74,6 +74,138 @@ type pkgInfo struct {
 	fileOf  map[string]*ast.File     // file declaring each type
 	methods map[string]map[string]bool
 	inputs  map[string]bool // types used as handler inputs
+	ctrls   map[string]*controller
+	errs    []error
+}
+
+// controller is a type whose methods carry route directives.
+type controller struct {
+	prefix    string
+	prefixPos token.Pos
+	routes    []routeDir
+}
+
+type routeDir struct {
+	method, path, handler string
+	public                bool
+}
+
+const directive = "//tenon:"
+
+var verbs = map[string]string{"get": "GET", "post": "POST", "put": "PUT", "patch": "PATCH", "delete": "DELETE"}
+
+func (p *pkgInfo) ctrl(name string) *controller {
+	c := p.ctrls[name]
+	if c == nil {
+		c = &controller{}
+		p.ctrls[name] = c
+	}
+	return c
+}
+
+// directives returns the //tenon: lines of a doc comment.
+func directives(doc *ast.CommentGroup) []*ast.Comment {
+	if doc == nil {
+		return nil
+	}
+	var out []*ast.Comment
+	for _, c := range doc.List {
+		if strings.HasPrefix(c.Text, directive) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// isHandler reports a function shaped func(context.Context, In) (Out, error).
+func isHandler(ft *ast.FuncType) bool {
+	params, results := flatten(ft.Params), flatten(ft.Results)
+	if len(params) != 2 || len(results) != 2 || ident(results[1]) != "error" {
+		return false
+	}
+	sel, ok := params[0].(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "Context" && ident(sel.X) == "context"
+}
+
+func (p *pkgInfo) errorf(fset *token.FileSet, pos token.Pos, format string, args ...any) {
+	p.errs = append(p.errs, fmt.Errorf("%s: %s", fset.Position(pos), fmt.Sprintf(format, args...)))
+}
+
+// typeDirectives reads //tenon:controller on a type declaration.
+func (p *pkgInfo) typeDirectives(fset *token.FileSet, d *ast.GenDecl, ts *ast.TypeSpec) {
+	doc := ts.Doc
+	if doc == nil && len(d.Specs) == 1 {
+		doc = d.Doc
+	}
+	for _, c := range directives(doc) {
+		words := strings.Fields(strings.TrimPrefix(c.Text, directive))
+		if len(words) == 0 || words[0] != "controller" {
+			p.errorf(fset, c.Pos(), "%s: only //tenon:controller goes on a type", ts.Name.Name)
+			continue
+		}
+		ctl := p.ctrl(ts.Name.Name)
+		ctl.prefixPos = c.Pos()
+		switch len(words) {
+		case 1:
+		case 2:
+			if !strings.HasPrefix(words[1], "/") {
+				p.errorf(fset, c.Pos(), "%s: the controller prefix must start with /", ts.Name.Name)
+			}
+			ctl.prefix = words[1]
+		default:
+			p.errorf(fset, c.Pos(), "%s: //tenon:controller takes one path prefix", ts.Name.Name)
+		}
+	}
+}
+
+// funcDirectives reads //tenon:get... on a method.
+func (p *pkgInfo) funcDirectives(fset *token.FileSet, d *ast.FuncDecl) {
+	dirs := directives(d.Doc)
+	if len(dirs) == 0 {
+		return
+	}
+	recv := receiver(d)
+	if recv == "" {
+		p.errorf(fset, d.Pos(), "%s: route directives go on methods of a controller type", d.Name.Name)
+		return
+	}
+	if !d.Name.IsExported() {
+		p.errorf(fset, d.Pos(), "%s.%s: a route handler must be exported", recv, d.Name.Name)
+		return
+	}
+	if !isHandler(d.Type) {
+		p.errorf(fset, d.Pos(), "%s.%s: a route handler is func(context.Context, In) (Out, error)", recv, d.Name.Name)
+		return
+	}
+	ctl := p.ctrl(recv)
+	for _, c := range dirs {
+		words := strings.Fields(strings.TrimPrefix(c.Text, directive))
+		method, ok := verbs[firstOr(words)]
+		if !ok || len(words) < 2 {
+			p.errorf(fset, c.Pos(), "%s.%s: expected //tenon:get|post|put|patch|delete /path [public]", recv, d.Name.Name)
+			continue
+		}
+		rd := routeDir{method: method, path: words[1], handler: d.Name.Name}
+		if !strings.HasPrefix(rd.path, "/") {
+			p.errorf(fset, c.Pos(), "%s.%s: the path must start with /", recv, d.Name.Name)
+			continue
+		}
+		for _, opt := range words[2:] {
+			if opt != "public" {
+				p.errorf(fset, c.Pos(), "%s.%s: unknown option %q (known: public)", recv, d.Name.Name, opt)
+				continue
+			}
+			rd.public = true
+		}
+		ctl.routes = append(ctl.routes, rd)
+	}
+}
+
+func firstOr(words []string) string {
+	if len(words) == 0 {
+		return ""
+	}
+	return words[0]
 }
 
 func load(fset *token.FileSet, dir string) (*pkgInfo, error) {
@@ -82,7 +214,7 @@ func load(fset *token.FileSet, dir string) (*pkgInfo, error) {
 		return nil, err
 	}
 	p := &pkgInfo{types: map[string]*ast.TypeSpec{}, fileOf: map[string]*ast.File{},
-		methods: map[string]map[string]bool{}, inputs: map[string]bool{}}
+		methods: map[string]map[string]bool{}, inputs: map[string]bool{}, ctrls: map[string]*controller{}}
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name == FileName {
@@ -113,9 +245,11 @@ func load(fset *token.FileSet, dir string) (*pkgInfo, error) {
 					if ts, ok := s.(*ast.TypeSpec); ok {
 						p.types[ts.Name.Name] = ts
 						p.fileOf[ts.Name.Name] = f
+						p.typeDirectives(fset, d, ts)
 					}
 				}
 			case *ast.FuncDecl:
+				p.funcDirectives(fset, d)
 				if recv := receiver(d); recv != "" {
 					if p.methods[recv] == nil {
 						p.methods[recv] = map[string]bool{}
@@ -232,7 +366,8 @@ func (g *generator) run() ([]byte, error) {
 	for _, name := range names {
 		g.input(name, g.pkg.types[name].Type.(*ast.StructType))
 	}
-	if err := errors.Join(g.errs...); err != nil {
+	g.controllers()
+	if err := errors.Join(append(g.pkg.errs, g.errs...)...); err != nil {
 		return nil, err
 	}
 	if g.body.Len() == 0 {
@@ -746,4 +881,42 @@ func Tree(root string) ([]string, error) {
 		return nil
 	})
 	return changed, errors.Join(append([]error{err}, errs...)...)
+}
+
+// controllers writes the Routes method of each controller type.
+func (g *generator) controllers() {
+	names := make([]string, 0, len(g.pkg.ctrls))
+	for name := range g.pkg.ctrls {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		ctl := g.pkg.ctrls[name]
+		ts, ok := g.pkg.types[name]
+		if !ok {
+			continue // methods on a type declared elsewhere: the compiler says so
+		}
+		if len(ctl.routes) == 0 {
+			g.errorf(ctl.prefixPos, "%s: a controller needs methods with //tenon:get, //tenon:post...", name)
+			continue
+		}
+		if g.pkg.methods[name]["Routes"] {
+			g.errorf(ts.Pos(), "%s: has route directives and its own Routes method; keep one", name)
+			continue
+		}
+		g.imports["github.com/smxgit/tenon/web"] = "web"
+		g.printf("\n// Routes registers the routes of %s, from its //tenon: directives.\n", name)
+		g.printf("func (c *%s) Routes(g *web.Group) {\n", name)
+		if ctl.prefix != "" && ctl.prefix != "/" {
+			g.printf("g = g.Group(%q)\n", ctl.prefix)
+		}
+		for _, rd := range ctl.routes {
+			opt := ""
+			if rd.public {
+				opt = ", web.Public()"
+			}
+			g.printf("g.%s(%q, c.%s%s)\n", rd.method, rd.path, rd.handler, opt)
+		}
+		g.printf("}\n")
+	}
 }

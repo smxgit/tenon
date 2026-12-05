@@ -5,6 +5,7 @@ package main
 import (
 	"net/http"
 
+	"github.com/smxgit/tenon/web"
 	"github.com/smxgit/tenon/web/bind"
 )
 
@@ -48,4 +49,21 @@ func (in *NoteInput) Bind(r *http.Request) error {
 		return err
 	}
 	return nil
+}
+
+// Routes registers the routes of NoteAPI, from its //tenon: directives.
+func (c *NoteAPI) Routes(g *web.Group) {
+	g = g.Group("/api/notes")
+	g.GET("/", c.List)
+	g.GET("/{id}", c.Get)
+	g.POST("/", c.Create)
+	g.PUT("/{id}", c.Update)
+	g.DELETE("/{id}", c.Delete)
+}
+
+// Routes registers the routes of NotePages, from its //tenon: directives.
+func (c *NotePages) Routes(g *web.Group) {
+	g.GET("/", c.List)
+	g.POST("/notes", c.Create)
+	g.POST("/notes/{id}/delete", c.Delete)
 }

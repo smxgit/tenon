@@ -108,22 +108,32 @@ func write(t *testing.T, dir, name, src string) {
 
 func TestErrors(t *testing.T) {
 	for name, c := range map[string]struct{ src, want string }{
-		"two sources":   {"type In struct{ X string `query:\"x\" form:\"x\"` }", "one source tag per field"},
-		"unknown rule":  {"type In struct{ X string `query:\"x\" validate:\"wat\"`}", "unknown rule"},
-		"min on bool":   {"type In struct{ X bool `query:\"x\" validate:\"min=1\"`}", "applies to strings, lists and numbers"},
-		"bad min":       {"type In struct{ X int `query:\"x\" validate:\"min=a\"`}", "needs an integer"},
-		"email on int":  {"type In struct{ X int `query:\"x\" validate:\"email\"`}", "applies to strings"},
-		"unexported":    {"type In struct{ x string `query:\"x\"`}", "must be exported"},
-		"list in path":  {"type In struct{ X []string `path:\"x\"`}", "lists come from query or form"},
-		"map in query":  {"type In struct{ X map[string]int `query:\"x\"`}", "unsupported type map[string]int"},
-		"default json":  {"type In struct{ X string `json:\"x\" default:\"a\"`}", "default applies to"},
-		"embedded":      {"type B struct{}\ntype In struct{ B `query:\"b\"` }", "embedded fields"},
-		"trim on json":  {"type In struct{ X string `json:\"x\" validate:\"trim\"`}", "trim applies"},
-		"both validate": {"type In struct{ X string `query:\"x\" validate:\"required\"`}\nfunc (*In) Validate() error { return nil }", "its own Validate"},
+		"two sources":      {"type In struct{ X string `query:\"x\" form:\"x\"` }", "one source tag per field"},
+		"unknown rule":     {"type In struct{ X string `query:\"x\" validate:\"wat\"`}", "unknown rule"},
+		"min on bool":      {"type In struct{ X bool `query:\"x\" validate:\"min=1\"`}", "applies to strings, lists and numbers"},
+		"bad min":          {"type In struct{ X int `query:\"x\" validate:\"min=a\"`}", "needs an integer"},
+		"email on int":     {"type In struct{ X int `query:\"x\" validate:\"email\"`}", "applies to strings"},
+		"unexported field": {"type In struct{ x string `query:\"x\"`}", "must be exported"},
+		"list in path":     {"type In struct{ X []string `path:\"x\"`}", "lists come from query or form"},
+		"map in query":     {"type In struct{ X map[string]int `query:\"x\"`}", "unsupported type map[string]int"},
+		"default json":     {"type In struct{ X string `json:\"x\" default:\"a\"`}", "default applies to"},
+		"embedded":         {"type B struct{}\ntype In struct{ B `query:\"b\"` }", "embedded fields"},
+		"trim on json":     {"type In struct{ X string `json:\"x\" validate:\"trim\"`}", "trim applies"},
+		"verb":             {"type C struct{}\n//tenon:fetch /x\nfunc (C) H(context.Context, int) (int, error) { return 0, nil }", "expected //tenon:get"},
+		"no path":          {"type C struct{}\n//tenon:get\nfunc (C) H(context.Context, int) (int, error) { return 0, nil }", "expected //tenon:get"},
+		"relative path":    {"type C struct{}\n//tenon:get x\nfunc (C) H(context.Context, int) (int, error) { return 0, nil }", "must start with /"},
+		"bad option":       {"type C struct{}\n//tenon:get /x admin\nfunc (C) H(context.Context, int) (int, error) { return 0, nil }", "unknown option"},
+		"not handler":      {"type C struct{}\n//tenon:get /x\nfunc (C) H() {}", "a route handler is"},
+		"unexported":       {"type C struct{}\n//tenon:get /x\nfunc (C) h(context.Context, int) (int, error) { return 0, nil }", "must be exported"},
+		"function":         {"//tenon:get /x\nfunc H(context.Context, int) (int, error) { return 0, nil }", "methods of a controller"},
+		"empty ctrl":       {"//tenon:controller /x\ntype C struct{}", "needs methods"},
+		"own Routes":       {"type C struct{}\n//tenon:get /x\nfunc (C) H(context.Context, int) (int, error) { return 0, nil }\nfunc (C) Routes(any) {}", "its own Routes"},
+		"type dir":         {"//tenon:get /x\ntype C struct{}", "only //tenon:controller"},
+		"both validate":    {"type In struct{ X string `query:\"x\" validate:\"required\"`}\nfunc (*In) Validate() error { return nil }", "its own Validate"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			write(t, dir, "a.go", "package a\n"+c.src+"\n")
+			write(t, dir, "a.go", "package a\nimport \"context\"\nvar _ context.Context\n"+c.src+"\n")
 			_, err := Generate(dir)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)

@@ -83,6 +83,11 @@ func (a *App) Group(prefix string, opts ...web.Option) *web.Group {
 	return a.router.Group(prefix, opts...)
 }
 
+// Mount registers the routes of a controller, a type whose methods carry
+// //tenon:get, //tenon:post... directives (see web.Controller). opts apply
+// to all its routes: a.Mount(&Admin{}, web.Require(isAdmin)).
+func (a *App) Mount(c web.Controller, opts ...web.Option) { a.router.Mount(c, opts...) }
+
 // Page serves the fixed view v at pattern, inside the layout.
 func (a *App) Page(pattern string, v web.View, opts ...web.Option) {
 	a.router.Page(pattern, v, opts...)
