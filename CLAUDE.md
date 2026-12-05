@@ -31,8 +31,8 @@ starting any task, and never change that file unless asked.
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **v0.1 Core** (lifecycle, config, Page and API groups,
-  typed handlers, errors, slog, health).
+  Current phase: **v0.2 Dev mode** (watcher, proxy, browser reload, build
+  error page, `tenon new`). v0.1 Core is tagged v0.1.0.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
 - Every exported identifier has a godoc comment; add `Example` tests for key APIs.
