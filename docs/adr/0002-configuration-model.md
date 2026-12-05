@@ -20,8 +20,18 @@ value so wiring code stays short.
   segment, `.` separating segments. Environment variables have no segment
   boundaries (`TENON_DATASOURCE_MAX_CONNS`), so they are matched against the
   keys a struct declares at bind time.
-- The last source wins. `${VAR:default}` is resolved after merging, with cycle
-  detection.
+- The last source wins. A value set at a key replaces everything lower-ranked
+  sources set below it: a list in a profile file replaces the whole base list,
+  and `TENON_HOSTS=a,b` replaces a YAML list.
+- `${NAME:default}` is resolved when a value is read: NAME is looked up in the
+  environment (`.env` included), then as a configuration key, with cycle
+  detection. `$${` is a literal `${`.
+- `application.yaml` is read before `application.json` at the same level. An
+  `application.yml` file is an error, never silently ignored.
+- Command-line arguments are read only in the form `--key=value`, up to `--`.
+- Files in secret directories are never reported as unknown keys: such
+  directories (`/run/secrets`) are often shared. Their values are always
+  masked.
 - `Bind` uses reflection, at startup only. Its errors accumulate in the
   `Config`; the facade reads `Err()` after wiring. `BindErr` returns the error
   directly.
