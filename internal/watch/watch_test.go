@@ -216,9 +216,9 @@ func TestContextAndRootErrors(t *testing.T) {
 func TestClassify(t *testing.T) {
 	tests := map[string]Kind{
 		"main.go": Go, "go.mod": Go, "go.sum": Go, "pkg/x_test.go": Go,
-		"views/home.templ": Templ,
+		"views/home.templ":    Templ,
 		"templates/list.html": Template, "a.tmpl": Template, "b.gohtml": Template,
-		"static/app.css": CSS,
+		"static/app.css":   CSS,
 		"application.yaml": Config, "config/application-dev.json": Config, ".env": Config, ".env.dev": Config,
 		"static/logo.svg": Static, "README.md": Static, "deploy/kubernetes.yaml": Static,
 	}
