@@ -216,6 +216,7 @@ func TestAccessRules(t *testing.T) {
 		{"GET", "/admin/stats", "role=admin"},
 		{"GET", "/admin/health", "public"},
 		{"GET", "/{$}", "public"},
+		{"GET", HTMXPath(), "public"},
 	}
 	if got := r.Routes(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("Routes = %v, want %v", got, want)

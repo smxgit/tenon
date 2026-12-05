@@ -56,9 +56,11 @@ type Router struct {
 	// fallbacks answers unmatched requests under each group prefix, in the
 	// group's error format. The first group of a prefix wins.
 	fallbacks map[string]func(http.ResponseWriter, *http.Request, error)
-	once      sync.Once
-	handler   http.Handler
-	serving   bool
+	// pages is set once a Page group exists: the router then serves htmx.
+	pages   bool
+	once    sync.Once
+	handler http.Handler
+	serving bool
 }
 
 // NewRouter returns an empty router.
@@ -111,6 +113,10 @@ func (r *Router) build() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.serving = true
+	if r.pages {
+		r.mux.Handle(http.MethodGet+" "+HTMXPath(), htmxAsset())
+		r.routes = append(r.routes, Route{Method: http.MethodGet, Pattern: HTMXPath(), Access: "public"})
+	}
 	r.registerFallbacks()
 	var h http.Handler = r.mux
 	h = r.recoverer(h)
@@ -257,7 +263,8 @@ type requestState struct {
 	context.Context
 	r      *http.Request
 	header http.Header // headers to add to the response
-	htmx   bool
+	htmx   bool        // sent by htmx
+	frag   bool        // render without the layout
 }
 
 type stateKey struct{}
@@ -278,8 +285,8 @@ type frame[In any] struct {
 	in In
 }
 
-func newFrame[In any](r *http.Request, htmx bool) *frame[In] {
-	return &frame[In]{requestState: requestState{Context: r.Context(), r: r, htmx: htmx}}
+func newFrame[In any](r *http.Request, htmx, frag bool) *frame[In] {
+	return &frame[In]{requestState: requestState{Context: r.Context(), r: r, htmx: htmx, frag: frag}}
 }
 
 func stateFrom(ctx context.Context) *requestState {

@@ -23,7 +23,9 @@ type ViewFunc func(ctx context.Context, w io.Writer) error
 func (f ViewFunc) Render(ctx context.Context, w io.Writer) error { return f(ctx, w) }
 
 // Layout wraps the views of a Page group in a full page, except for htmx
-// requests, which get the fragment alone.
+// requests that target part of the page, which get the fragment alone.
+// htmx 4 marks body-level swaps, hx-select and boosted links with
+// HX-Request-Type: full; those get the full page.
 func Layout(layout func(content View) View) Option {
 	return optionFunc(func(c *routeConfig) { c.layout = layout })
 }
@@ -88,6 +90,9 @@ type PageGroup struct {
 
 // Pages returns a group of HTML routes under prefix.
 func (r *Router) Pages(prefix string, opts ...Option) *PageGroup {
+	r.mu.Lock()
+	r.pages = true
+	r.mu.Unlock()
 	g := &PageGroup{router: r, prefix: prefix}
 	g.cfg = routeConfig{errorView: DefaultErrorView}.with(opts)
 	g.cfg.onError = g.errorHandler(g.cfg)
@@ -159,7 +164,7 @@ func pageRoute[In any, PIn interface {
 	cfg.onError = onError
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "HX-Request")
-		f := newFrame[In](r, isHTMX(r))
+		f := newFrame[In](r, isHTMX(r), wantsFragment(r))
 		if err := bindInput(PIn(&f.in), r); err != nil {
 			onError(w, r, err)
 			return
@@ -189,7 +194,7 @@ func pageRoute[In any, PIn interface {
 			onError(w, r, fmt.Errorf("web: handler for %s %s returned a nil view", method, pattern))
 			return
 		}
-		if cfg.layout != nil && !st.htmx {
+		if cfg.layout != nil && !st.frag {
 			view = cfg.layout(view)
 		}
 		var buf bytes.Buffer
@@ -222,7 +227,7 @@ func (g *PageGroup) errorHandler(cfg routeConfig) func(http.ResponseWriter, *htt
 		}
 		w.Header().Set("Vary", "HX-Request")
 		view := cfg.errorView(e)
-		if cfg.layout != nil && !isHTMX(r) {
+		if cfg.layout != nil && !wantsFragment(r) {
 			view = cfg.layout(view)
 		}
 		var buf bytes.Buffer

@@ -14,7 +14,9 @@ import (
 //go:embed templates/*.html
 var templateFS embed.FS
 
-var templates = template.Must(template.ParseFS(templateFS, "templates/*.html"))
+var templates = template.Must(template.New("").
+	Funcs(template.FuncMap{"htmxPath": web.HTMXPath}).
+	ParseFS(templateFS, "templates/*.html"))
 
 // view renders a named template with data.
 func view(name string, data any) web.View {

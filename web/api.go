@@ -123,7 +123,7 @@ func apiRoute[In any, PIn interface {
 }, Out any](g *APIGroup, method, pattern string, h func(context.Context, In) (Out, error), opts []Option) {
 	log := g.router.log
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		f := newFrame[In](r, false)
+		f := newFrame[In](r, false, false)
 		if err := bindInput(PIn(&f.in), r); err != nil {
 			g.writeError(w, r, err)
 			return
