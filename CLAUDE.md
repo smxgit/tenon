@@ -31,9 +31,8 @@ starting any task, and never change that file unless asked.
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **developer experience refactor** (ADR 0006: tag-generated
-  binders, full-path routes, controllers, `a.Access`, `web.Head`), then
-  **v0.3 Security and HTTPS**. v0.1.0 and v0.2.0 are tagged.
+  Current phase: **v0.3 Security and HTTPS**, finished (ADR 0007, 0008),
+  to tag v0.3.0 once merged. v0.1.0 and v0.2.0 are tagged.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
 - Every exported identifier has a godoc comment; add `Example` tests for key APIs.
