@@ -1,0 +1,262 @@
+package tenon
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/smxgit/tenon/config"
+	"github.com/smxgit/tenon/web"
+)
+
+// syncBuffer is a bytes.Buffer safe for concurrent writes by the logger.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func testConfig(yaml string, env ...string) config.Options {
+	return config.Options{
+		FS:         fstest.MapFS{"application.yaml": {Data: []byte(yaml)}},
+		Env:        append([]string{"TENON_PROFILE=dev"}, env...),
+		Args:       []string{},
+		SecretDirs: []string{},
+	}
+}
+
+const baseYAML = `
+server:
+  addr: 127.0.0.1:0
+management:
+  addr: 127.0.0.1:0
+`
+
+type recorder struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (r *recorder) add(s string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, s)
+}
+
+func (r *recorder) list() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.Join(r.calls, ",")
+}
+
+type store struct {
+	name     string
+	rec      *recorder
+	healthy  error
+	startErr error
+}
+
+func (s *store) Start(context.Context) error                               { s.rec.add("start " + s.name); return s.startErr }
+func (s *store) Stop(context.Context) error                                { s.rec.add("stop " + s.name); return nil }
+func (s *store) CheckHealth(context.Context) error                         { return s.healthy }
+func (s *store) Greeting(_ context.Context, _ web.NoInput) (string, error) { return "hello", nil }
+
+type addrs struct {
+	app, mgmt chan string
+}
+
+func listenHook() (addrs, Option) {
+	a := addrs{make(chan string, 1), make(chan string, 1)}
+	return a, OnListen(func(app, mgmt net.Addr) {
+		a.app <- app.String()
+		a.mgmt <- mgmt.String()
+	})
+}
+
+func get(t *testing.T, url string) (int, string) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func TestRunContextLifecycle(t *testing.T) {
+	rec := &recorder{}
+	db := &store{name: "db", rec: rec}
+	cache := &store{name: "cache", rec: rec}
+	logs := &syncBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	addr, hook := listenHook()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- RunContext(ctx, func(a *App) error {
+			a.Add("db", db)
+			a.Provide(db)
+			a.Add("cache", cache)
+			a.API("/api", web.Public()).GET("/greeting", a.Need[*store]().Greeting)
+			return nil
+		}, WithConfig(testConfig(baseYAML)), WithLogOutput(logs), hook)
+	}()
+	appAddr, mgmtAddr := <-addr.app, <-addr.mgmt
+
+	waitReady(t, "http://"+mgmtAddr+"/readyz")
+	if code, body := get(t, "http://"+appAddr+"/api/greeting"); code != 200 || body != `"hello"`+"\n" {
+		t.Fatalf("greeting = %d %q", code, body)
+	}
+	db.healthy = errors.New("down")
+	if code, _ := get(t, "http://"+mgmtAddr+"/readyz"); code != 503 {
+		t.Fatalf("readyz with failing check = %d", code)
+	}
+	if code, _ := get(t, "http://"+mgmtAddr+"/livez"); code != 200 {
+		t.Fatalf("livez = %d", code)
+	}
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("RunContext: %v", err)
+	}
+	if got := rec.list(); got != "start db,start cache,stop cache,stop db" {
+		t.Fatalf("calls = %s", got)
+	}
+	for _, want := range []string{`"msg":"started"`, `"msg":"shutting down"`, `"msg":"stopped"`} {
+		if !strings.Contains(logs.String(), want) {
+			t.Fatalf("logs missing %s:\n%s", want, logs.String())
+		}
+	}
+	if _, err := http.Get("http://" + appAddr + "/api/greeting"); err == nil {
+		t.Fatal("server still accepting after shutdown")
+	}
+}
+
+func waitReady(t *testing.T, url string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if resp, err := http.Get(url); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				return
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("not ready in time")
+}
+
+func TestShutdownDrainsInFlightRequests(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	ctx, cancel := context.WithCancel(context.Background())
+	addr, hook := listenHook()
+	done := make(chan error, 1)
+	go func() {
+		done <- RunContext(ctx, func(a *App) error {
+			a.API("/", web.Public()).GET("/slow", func(context.Context, web.NoInput) (string, error) {
+				close(started)
+				<-release
+				return "done", nil
+			})
+			return nil
+		}, WithConfig(testConfig(baseYAML)), WithLogOutput(io.Discard), hook)
+	}()
+	appAddr := <-addr.app
+	<-addr.mgmt
+
+	body := make(chan string, 1)
+	go func() {
+		_, b := get(t, "http://"+appAddr+"/slow")
+		body <- b
+	}()
+	<-started
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	if b := <-body; b != `"done"`+"\n" {
+		t.Fatalf("in-flight request got %q", b)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("RunContext: %v", err)
+	}
+}
+
+func TestStartupFailures(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+		env  []string
+		wire func(a *App) error
+		want string
+	}{
+		{"wire error", baseYAML, nil, func(*App) error { return errors.New("boom") }, "wiring: boom"},
+		{"missing dependency", baseYAML, nil, func(a *App) error { a.Need[*store](); return nil },
+			"wiring: app: no value of type *tenon.store was provided"},
+		{"route without access", baseYAML, nil, func(a *App) error {
+			a.API("/api").GET("/x", (&store{}).Greeting)
+			return nil
+		}, "declares no access rule"},
+		{"unknown key", baseYAML + "servr:\n  port: 1\n", nil, func(*App) error { return nil },
+			"application.yaml:7:9: unknown key servr.port"},
+		{"bad value", baseYAML + "log:\n  level: loud\n", nil, func(*App) error { return nil }, "log.level"},
+		{"no TLS mode outside dev", baseYAML, []string{"TENON_PROFILE=prod"}, func(*App) error { return nil },
+			"server.tls.mode is required"},
+		{"component start failure", baseYAML, nil, func(a *App) error {
+			a.Add("db", &store{name: "db", rec: &recorder{}, startErr: errors.New("refused")})
+			return nil
+		}, `start "db": refused`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := testConfig(tt.yaml)
+			if tt.env != nil {
+				opts.Env = tt.env
+			}
+			err := RunContext(context.Background(), tt.wire, WithConfig(opts), WithLogOutput(io.Discard))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestPortReleasedAfterStartFailure(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().String()
+	ln.Close()
+	yaml := "server:\n  addr: " + port + "\nmanagement:\n  addr: 127.0.0.1:0\n"
+	fail := func(a *App) error {
+		a.Add("db", &store{name: "db", rec: &recorder{}, startErr: errors.New("refused")})
+		return nil
+	}
+	for range 2 {
+		err := RunContext(context.Background(), fail, WithConfig(testConfig(yaml)), WithLogOutput(io.Discard))
+		if err == nil || !strings.Contains(err.Error(), "refused") {
+			t.Fatalf("err = %v, want the start failure (not a busy port)", err)
+		}
+	}
+}
