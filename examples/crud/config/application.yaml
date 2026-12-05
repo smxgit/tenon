@@ -1,0 +1,7 @@
+# Base configuration, shared by every profile.
+log:
+  level: info
+
+server:
+  shutdown:
+    timeout: 25s

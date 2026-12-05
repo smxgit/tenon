@@ -1,0 +1,16 @@
+# Production behind a TLS-terminating proxy or ingress.
+server:
+  addr: ":8080"
+  tls:
+    mode: "off"
+  # Private ranges used by container networks and clusters. Override with
+  # TENON_SERVER_TRUSTED_PROXIES=10.0.0.0/8 for instance.
+  trusted-proxies: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+  shutdown:
+    # Let load balancers notice /readyz before the server closes.
+    drain-delay: 5s
+
+management:
+  # Probes come from outside the container: listen on every interface.
+  # Do not publish this port.
+  addr: ":9090"
