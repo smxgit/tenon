@@ -39,6 +39,14 @@ env:
     progressToStdout: true
 
 jobs:
+  # Tenon has no CSRF token: http.CrossOriginProtection refuses cross-site
+  # unsafe requests from Sec-Fetch-Site and Origin (main_test.go checks it).
+  - type: alertFilter
+    alertFilters:
+      - ruleId: 10202
+        ruleName: Absence of Anti-CSRF Tokens
+        newRisk: False Positive
+
   - type: spider
     parameters:
       context: notes
@@ -53,6 +61,15 @@ jobs:
     parameters:
       context: notes
       maxScanDurationInMins: 30
+    tests:
+      - name: no reflected XSS
+        type: alert
+        scanRuleId: 40012
+        onFail: error
+      - name: no persistent XSS
+        type: alert
+        scanRuleId: 40014
+        onFail: error
 
   - type: passiveScan-wait
     parameters:

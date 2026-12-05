@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -134,6 +135,12 @@ func clientError(err error) (*Error, bool) {
 	return internalError, true
 }
 
+// jsonResponse are the options of JSON response bodies. <, > and & are
+// escaped (\u003c...), as encoding/json v1 did and v2 no longer does: a
+// response copied into an HTML page (a script element, an attribute)
+// then cannot close it and inject markup.
+var jsonResponse = jsontext.EscapeForHTML(true)
+
 // problem is an RFC 9457 problem details document.
 type problem struct {
 	Type      string       `json:"type"`
@@ -176,7 +183,7 @@ func writeProblem(w http.ResponseWriter, r *http.Request, log *slog.Logger, err 
 		Detail: e.Message, Code: e.Code, RequestID: observe.RequestIDFrom(r.Context()),
 		Errors: sortedFields(e.Fields),
 	}
-	body, mErr := json.Marshal(p)
+	body, mErr := json.Marshal(p, jsonResponse)
 	if mErr != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return

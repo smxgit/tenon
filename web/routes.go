@@ -159,7 +159,7 @@ func jsonHandler[In any, PIn interface {
 			w.WriteHeader(status)
 			return
 		}
-		body, err := json.Marshal(boxed)
+		body, err := json.Marshal(boxed, jsonResponse)
 		if err != nil {
 			r.writeJSONError(w, req, fmt.Errorf("web: encode response: %w", err))
 			return
