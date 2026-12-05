@@ -62,8 +62,13 @@ func (r *Router) Static(prefix string, fsys fs.FS, opts ...Option) *Assets {
 	if err != nil {
 		panic(fmt.Sprintf("web: static %s: %v", prefix, err))
 	}
-	cfg := routeConfig{onError: r.writeStaticError}.with(opts)
-	r.register(http.MethodGet, prefix+"/{path...}", cfg, http.HandlerFunc(a.serveHTTP))
+	r.mu.Lock()
+	base := r.defaults
+	r.mu.Unlock()
+	cfg := base.with(opts)
+	cfg.onError = r.writeJSONError
+	r.register(http.MethodGet, prefix+"/{path...}", cfg, http.HandlerFunc(a.serveHTTP), kindJSON)
+	r.addAssets(a)
 	return a
 }
 
@@ -101,8 +106,11 @@ func (a *Assets) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-func (r *Router) writeStaticError(w http.ResponseWriter, req *http.Request, err error) {
-	writeProblem(w, req, r.log, err)
+// addAssets records a for Asset and Head.
+func (r *Router) addAssets(a *Assets) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.assets = append(r.assets, a)
 }
 
 // fingerprint inserts hash before the extension: css/app.css becomes

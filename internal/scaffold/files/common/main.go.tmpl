@@ -1,58 +1,39 @@
-// Command [[.Name]] is a Tenon application: HTML pages under / and a JSON
-// API under /api, with health probes on the management port.
+// Command [[.Name]] is a Tenon application: HTML pages and a JSON API, with
+// health probes on the management port.
 //
 // Develop with live reload:
 //
 //	go tool tenon dev
 //
-// The configuration in config/ is embedded in the binary; environment
-// variables (TENON_...) and --key=value arguments override it.
+// config/ and static/ are embedded in the binary; environment variables
+// (TENON_...) and --key=value arguments override the configuration.
 package main
 
 import (
 	"embed"
-	"io/fs"
 	"net/http"
 
 	"github.com/smxgit/tenon"
-	"github.com/smxgit/tenon/config"
 	"github.com/smxgit/tenon/web"
 )
 
-//go:embed config/*.yaml
-var configFiles embed.FS
-
-//go:embed static
-var staticFiles embed.FS
+//go:embed config static
+var files embed.FS
 
 func main() {
-	tenon.Run(wire, tenon.WithConfig(config.Options{FS: configFS()}))
-}
-
-func configFS() fs.FS { return sub(configFiles, "config") }
-
-func staticFS() fs.FS { return sub(staticFiles, "static") }
-
-func sub(fsys fs.FS, dir string) fs.FS {
-	s, err := fs.Sub(fsys, dir)
-	if err != nil {
-		panic(err)
-	}
-	return s
+	tenon.Run(wire, tenon.Embed(files))
 }
 
 // wire is the whole application: every dependency is a function call.
 func wire(a *tenon.App) error {
 	// Reject cross-origin form posts (CSRF) using Sec-Fetch-Site and Origin.
 	a.Use(http.NewCrossOriginProtection().Handler)
+	// Every route is public unless it says otherwise.
+	a.Access(web.Public())
+	a.Layout(layout)
 
-	a.API("/api", web.Public()).GET("/hello", hello)
-
-	// Files under static/, with fingerprinted URLs cached for a year.
-	assets := a.Static("/static", staticFS(), web.Public())
-
-	pages := a.Pages("/", web.Public(), web.Layout(layout(assets)))
-	pages.GET("/", home)
-	pages.GET("/greet", greet)
+	a.Page("/", home())
+	a.GET("/greet", greet)
+	a.GET("/api/hello", hello)
 	return nil
 }

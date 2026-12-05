@@ -92,7 +92,7 @@ func (r roleRule) String() string { return "role=" + string(r) }
 
 func TestAPITypedHandlers(t *testing.T) {
 	r, logs := newTestRouter(t)
-	api := r.API("/api/users", Public())
+	api := r.Group("/api/users", Public())
 	api.GET("/{id}", func(ctx context.Context, in getUser) (user, error) {
 		if in.ID == 404 {
 			return user{}, NotFound("no such user")
@@ -197,10 +197,10 @@ func TestAPITypedHandlers(t *testing.T) {
 
 func TestAccessRules(t *testing.T) {
 	r, _ := newTestRouter(t)
-	admin := r.API("/admin", Require(roleRule("admin")))
+	admin := r.Group("/admin", Require(roleRule("admin")))
 	admin.GET("/stats", func(context.Context, NoInput) (string, error) { return "ok", nil })
 	admin.GET("/health", func(context.Context, NoInput) (string, error) { return "up", nil }, Public())
-	pages := r.Pages("/", Public())
+	pages := r.Group("/", Public())
 	pages.GET("/", func(context.Context, NoInput) (View, error) { return text("home"), nil })
 
 	if rec := do(r, "GET", "/admin/stats", ""); rec.Code != 403 || decodeProblem(t, rec).Detail != "role admin required" {
@@ -230,14 +230,14 @@ func TestRegistrationPanics(t *testing.T) {
 		want string
 	}{
 		{"no access rule", func(r *Router) {
-			r.API("/api").GET("/x", func(context.Context, NoInput) (int, error) { return 0, nil })
+			r.Group("/api").GET("/x", func(context.Context, NoInput) (int, error) { return 0, nil })
 		}, "declares no access rule"},
 		{"bad pattern", func(r *Router) {
-			r.API("/api", Public()).GET("x", func(context.Context, NoInput) (int, error) { return 0, nil })
+			r.Group("/api", Public()).GET("x", func(context.Context, NoInput) (int, error) { return 0, nil })
 		}, "must start with /"},
 		{"after serving", func(r *Router) {
 			do(r, "GET", "/", "")
-			r.Pages("/", Public()).GET("/late", func(context.Context, NoInput) (View, error) { return nil, nil })
+			r.Group("/", Public()).GET("/late", func(context.Context, NoInput) (View, error) { return nil, nil })
 		}, "after the router started serving"},
 		{"use after serving", func(r *Router) {
 			do(r, "GET", "/", "")
@@ -258,7 +258,7 @@ func TestRegistrationPanics(t *testing.T) {
 
 func TestPanicRecovered(t *testing.T) {
 	r, logs := newTestRouter(t)
-	r.API("/", Public()).GET("/boom", func(context.Context, NoInput) (int, error) { panic("kaboom") })
+	r.Group("/", Public()).GET("/boom", func(context.Context, NoInput) (int, error) { panic("kaboom") })
 	rec := do(r, "GET", "/boom", "")
 	if rec.Code != 500 || strings.Contains(rec.Body.String(), "kaboom") {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
@@ -295,7 +295,7 @@ func (in *nameIn) Bind(r *http.Request) error {
 
 func TestPages(t *testing.T) {
 	r, logs := newTestRouter(t)
-	p := r.Pages("/", Public(), Layout(layout))
+	p := r.Group("/", Public(), Layout(layout))
 	p.GET("/hello", func(ctx context.Context, in nameIn) (View, error) {
 		Trigger(ctx, "greeted")
 		Trigger(ctx, "counted")
@@ -363,11 +363,11 @@ func TestPages(t *testing.T) {
 
 func TestFallbacks(t *testing.T) {
 	r, _ := newTestRouter(t)
-	api := r.API("/api/users", Public())
+	api := r.Group("/api/users", Public())
 	api.GET("/", func(context.Context, NoInput) ([]user, error) { return nil, nil })
 	api.GET("/{id}", func(_ context.Context, in getUser) (user, error) { return user{ID: in.ID}, nil })
 	api.DELETE("/{id}", func(context.Context, getUser) (NoContent, error) { return NoContent{}, nil })
-	r.Pages("/", Public(), Layout(layout)).GET("/", func(context.Context, NoInput) (View, error) { return text("home"), nil })
+	r.Group("/", Public(), Layout(layout)).GET("/", func(context.Context, NoInput) (View, error) { return text("home"), nil })
 
 	tests := []struct {
 		name, method, path string
@@ -462,7 +462,7 @@ func FuzzDecodeJSON(f *testing.F) {
 
 func BenchmarkTypedHandler(b *testing.B) {
 	r := NewRouter(RouterOptions{Logger: slog.New(slog.DiscardHandler)})
-	r.API("/api", Public()).GET("/users/{id}", func(_ context.Context, in getUser) (user, error) {
+	r.Group("/api", Public()).GET("/users/{id}", func(_ context.Context, in getUser) (user, error) {
 		return user{ID: in.ID, Name: "ann"}, nil
 	})
 	benchHandler(b, r)

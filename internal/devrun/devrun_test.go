@@ -28,8 +28,8 @@ import (
 func main() { tenon.Run(wire) }
 
 func wire(a *tenon.App) error {
-	a.Pages("/", web.Public(), web.Layout(layout)).GET("/", home)
-	a.API("/api", web.Public()).GET("/version", func(context.Context, web.NoInput) (string, error) { return "VERSION", nil })
+	a.Group("/", web.Public(), web.Layout(layout)).GET("/", home)
+	a.Group("/api", web.Public()).GET("/version", func(context.Context, web.NoInput) (string, error) { return "VERSION", nil })
 	return nil
 }
 

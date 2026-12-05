@@ -17,7 +17,7 @@ func TestHTMXAsset(t *testing.T) {
 	}
 
 	r, _ := newTestRouter(t)
-	r.Pages("/", Public()).GET("/", func(context.Context, NoInput) (View, error) { return text("x"), nil })
+	r.Group("/", Public()).GET("/", func(context.Context, NoInput) (View, error) { return text("x"), nil })
 
 	rec := do(r, "GET", HTMXPath(), "")
 	if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), htmx.Script) {
@@ -59,7 +59,7 @@ func TestHTMXAsset(t *testing.T) {
 
 func TestHTMXNotServedWithoutPages(t *testing.T) {
 	r, _ := newTestRouter(t)
-	r.API("/api", Public()).GET("/x", func(context.Context, NoInput) (int, error) { return 1, nil })
+	r.Group("/api", Public()).GET("/x", func(context.Context, NoInput) (int, error) { return 1, nil })
 	if rec := do(r, "GET", HTMXPath(), ""); rec.Code != 404 {
 		t.Fatalf("htmx served by an API-only router: %d", rec.Code)
 	}
@@ -67,7 +67,7 @@ func TestHTMXNotServedWithoutPages(t *testing.T) {
 
 func TestFragmentDecision(t *testing.T) {
 	r, _ := newTestRouter(t)
-	r.Pages("/", Public(), Layout(layout)).GET("/p", func(context.Context, NoInput) (View, error) { return text("p"), nil })
+	r.Group("/", Public(), Layout(layout)).GET("/p", func(context.Context, NoInput) (View, error) { return text("p"), nil })
 	tests := []struct {
 		name string
 		hdr  []string

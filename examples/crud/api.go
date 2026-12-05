@@ -40,7 +40,7 @@ func (in *NoteInput) Bind(r *http.Request) error {
 }
 
 // Routes registers the API routes.
-func (c *NoteAPI) Routes(api *web.APIGroup) {
+func (c *NoteAPI) Routes(api *web.Group) {
 	api.GET("/", c.List)
 	api.GET("/{id}", c.Get)
 	api.POST("/", c.Create)

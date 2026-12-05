@@ -31,7 +31,5 @@ type Greeting struct {
 
 // hello answers GET /api/hello?name=Ada with {"message":"Hello, Ada!"}.
 func hello(_ context.Context, in NameInput) (Greeting, error) {
-	return Greeting{Message: greeting(in.Name)}, nil
+	return Greeting{Message: "Hello, " + in.Name + "!"}, nil
 }
-
-func greeting(name string) string { return "Hello, " + name + "!" }

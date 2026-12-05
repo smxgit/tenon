@@ -60,7 +60,7 @@ func (in *FormInput) Bind(r *http.Request) error {
 }
 
 // Routes registers the page routes.
-func (p *NotePages) Routes(pages *web.PageGroup) {
+func (p *NotePages) Routes(pages *web.Group) {
 	pages.GET("/", p.List)
 	pages.POST("/notes", p.Create)
 	pages.POST("/notes/{id}/delete", p.Delete)

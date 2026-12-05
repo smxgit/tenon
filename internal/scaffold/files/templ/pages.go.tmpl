@@ -6,19 +6,7 @@ import (
 	"github.com/smxgit/tenon/web"
 )
 
-// layout wraps a page in the full document. htmx requests that target part
-// of the page get the fragment alone. templ components are web.Views: they
-// have the same Render method.
-func layout(assets *web.Assets) func(web.View) web.View {
-	css := assets.Path("app.css")
-	return func(content web.View) web.View { return page(content, css) }
-}
-
-func home(context.Context, web.NoInput) (web.View, error) {
-	return homeView(), nil
-}
-
 // greet renders the greeting; with htmx it replaces #greeting only.
 func greet(_ context.Context, in NameInput) (web.View, error) {
-	return greetingView(greeting(in.Name)), nil
+	return greeting(in.Name), nil
 }

@@ -43,9 +43,9 @@ func wire(a *tenon.App) error {
 	a.Add("store", store)
 
 	api := &NoteAPI{store: store}
-	api.Routes(a.API("/api/notes", web.Public()))
+	api.Routes(a.Group("/api/notes", web.Public()))
 
 	pages := &NotePages{store: store}
-	pages.Routes(a.Pages("/", web.Public(), web.Layout(layout)))
+	pages.Routes(a.Group("/", web.Public(), web.Layout(layout)))
 	return nil
 }

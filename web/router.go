@@ -41,6 +41,10 @@ type RouterOptions struct {
 	// MaxBodyBytes bounds every request body. If zero, DefaultMaxBodyBytes.
 	// A negative value removes the limit and must be a deliberate choice.
 	MaxBodyBytes int64
+	// Favicon is the path of the favicon in the static files, such as
+	// "icons/logo.svg". If empty: favicon.svg, .ico or .png when present,
+	// else Tenon's own.
+	Favicon string
 }
 
 // Router dispatches requests to routes registered on its groups. It is an
@@ -53,10 +57,16 @@ type Router struct {
 	mu     sync.Mutex
 	global []Middleware
 	routes []Route
-	// fallbacks answers unmatched requests under each group prefix, in the
-	// group's error format. The first group of a prefix wins.
-	fallbacks map[string]func(http.ResponseWriter, *http.Request, error)
-	// pages is set once a Page group exists: the router then serves htmx.
+	// defaults are the options every route starts from: Access, Layout and
+	// ErrorView set them.
+	defaults routeConfig
+	// kinds records the format of each route, for unmatched requests.
+	kinds []kindEntry
+	// assets are the static file sets, for Asset and Head.
+	assets []*Assets
+	// favicon is the configured favicon, a path in the static files.
+	favicon string
+	// pages is set once an HTML route exists: the router then serves htmx.
 	pages   bool
 	once    sync.Once
 	handler http.Handler
@@ -65,7 +75,8 @@ type Router struct {
 
 // NewRouter returns an empty router.
 func NewRouter(opts RouterOptions) *Router {
-	r := &Router{mux: http.NewServeMux(), log: opts.Logger, maxBody: opts.MaxBodyBytes}
+	r := &Router{mux: http.NewServeMux(), log: opts.Logger, maxBody: opts.MaxBodyBytes, favicon: opts.Favicon}
+	r.defaults.errorView = DefaultErrorView
 	if r.log == nil {
 		r.log = slog.Default()
 	}
@@ -116,8 +127,11 @@ func (r *Router) build() {
 	if r.pages {
 		r.mux.Handle(http.MethodGet+" "+HTMXPath(), htmxAsset())
 		r.routes = append(r.routes, Route{Method: http.MethodGet, Pattern: HTMXPath(), Access: "public"})
+		fav := defaultFavicon()
+		r.mux.Handle(http.MethodGet+" "+fav.path, fav)
+		r.mux.HandleFunc(http.MethodGet+" /favicon.ico", r.serveFavicon)
 	}
-	r.registerFallbacks()
+	r.registerFallback()
 	var h http.Handler = r.mux
 	h = r.recoverer(h)
 	if r.maxBody > 0 {
@@ -152,7 +166,7 @@ func (r *Router) recoverer(next http.Handler) http.Handler {
 
 // register adds a route. It panics on a missing access rule, an invalid
 // pattern or a registration after serving started.
-func (r *Router) register(method, pattern string, cfg routeConfig, h http.Handler) {
+func (r *Router) register(method, pattern string, cfg routeConfig, h http.Handler, kind routeKind) {
 	if !cfg.accessSet {
 		panic(fmt.Sprintf("web: route %s %s declares no access rule: add web.Public() or web.Require(rule)", method, pattern))
 	}
@@ -168,6 +182,10 @@ func (r *Router) register(method, pattern string, cfg routeConfig, h http.Handle
 		panic(fmt.Sprintf("web: route %s %s registered after the router started serving", method, pattern))
 	}
 	r.mux.Handle(method+" "+pattern, h)
+	r.kinds = append(r.kinds, kindEntry{prefix: literalPrefix(pattern), kind: kind, onError: cfg.onError})
+	if kind == kindHTML {
+		r.pages = true
+	}
 	access := "public"
 	if cfg.rule != nil {
 		access = cfg.rule.String()
@@ -263,8 +281,9 @@ type requestState struct {
 	context.Context
 	r      *http.Request
 	header http.Header // headers to add to the response
-	htmx   bool        // sent by htmx
-	frag   bool        // render without the layout
+	router *Router
+	htmx   bool // sent by htmx
+	frag   bool // render without the layout
 }
 
 type stateKey struct{}
@@ -285,8 +304,8 @@ type frame[In any] struct {
 	in In
 }
 
-func newFrame[In any](r *http.Request, htmx, frag bool) *frame[In] {
-	return &frame[In]{requestState: requestState{Context: r.Context(), r: r, htmx: htmx, frag: frag}}
+func newFrame[In any](rt *Router, r *http.Request, htmx, frag bool) *frame[In] {
+	return &frame[In]{requestState: requestState{Context: r.Context(), r: r, router: rt, htmx: htmx, frag: frag}}
 }
 
 func stateFrom(ctx context.Context) *requestState {
@@ -326,56 +345,31 @@ var fallbackMethods = []string{
 	http.MethodPatch, http.MethodDelete, http.MethodOptions,
 }
 
-// addFallback records the error writer of the first group on prefix.
-func (r *Router) addFallback(prefix string, onError func(http.ResponseWriter, *http.Request, error)) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.serving {
-		panic("web: group created after the router started serving")
-	}
-	key := strings.TrimSuffix(prefix, "/")
-	if r.fallbacks == nil {
-		r.fallbacks = make(map[string]func(http.ResponseWriter, *http.Request, error))
-	}
-	if _, ok := r.fallbacks[key]; !ok {
-		r.fallbacks[key] = onError
-	}
-}
-
-// registerFallbacks registers, for each group prefix P, method-less
-// patterns P and P/ that catch requests no route matched. ServeMux prefers
-// any more specific route, so they only see unmatched requests. The caller
-// holds r.mu.
-func (r *Router) registerFallbacks() {
-	own := make(map[string]bool)
-	for key := range r.fallbacks {
-		if key == "" {
-			own["/"] = true
-		} else {
-			own[key] = true
-			own[key+"/"] = true
-		}
-	}
-	for key, onError := range r.fallbacks {
-		h := r.fallback(own, onError)
-		if key == "" {
-			r.mux.Handle("/", h)
-			continue
-		}
-		r.mux.Handle(key, h)
-		r.mux.Handle(key+"/", h)
-	}
-}
-
 // fallback answers 405 with an Allow header when another method matches the
 // path, and 404 otherwise.
-func (r *Router) fallback(own map[string]bool, onError func(http.ResponseWriter, *http.Request, error)) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+
+type kindEntry struct {
+	prefix  string
+	kind    routeKind
+	onError func(http.ResponseWriter, *http.Request, error)
+}
+
+// registerFallback catches requests that no route matches. The caller
+// holds r.mu.
+func (r *Router) registerFallback() {
+	if len(r.kinds) == 0 {
+		return
+	}
+	r.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		onError := r.closest(req).onError
+		if onError == nil {
+			onError = r.writeJSONError
+		}
 		var allowed []string
 		for _, m := range fallbackMethods {
 			probe := *req
 			probe.Method = m
-			if _, pattern := r.mux.Handler(&probe); pattern != "" && !own[pattern] {
+			if _, pattern := r.mux.Handler(&probe); pattern != "" && pattern != "/" {
 				allowed = append(allowed, m)
 			}
 		}
@@ -386,5 +380,118 @@ func (r *Router) fallback(own map[string]bool, onError func(http.ResponseWriter,
 			return
 		}
 		onError(w, req, NotFound("no resource at this path"))
-	})
+	}))
+}
+
+// closest picks the route whose literal prefix shares the most leading
+// path segments with the request, so that an unmatched request gets the
+// error format (and layout) of its neighbours. Ties go to HTML unless the
+// client asks for JSON.
+func (r *Router) closest(req *http.Request) kindEntry {
+	best, pick := -1, kindEntry{}
+	wantsJSON := strings.Contains(req.Header.Get("Accept"), "application/json")
+	for _, e := range r.kinds {
+		n := commonSegments(e.prefix, req.URL.Path)
+		if n > best || n == best && (e.kind == kindHTML) != wantsJSON && (pick.kind == kindHTML) == wantsJSON {
+			best, pick = n, e
+		}
+	}
+	return pick
+}
+
+// commonSegments counts the leading path segments a and b share.
+func commonSegments(a, b string) int {
+	as := strings.Split(strings.Trim(a, "/"), "/")
+	bs := strings.Split(strings.Trim(b, "/"), "/")
+	n := 0
+	for n < len(as) && n < len(bs) && as[n] != "" && as[n] == bs[n] {
+		n++
+	}
+	return n
+}
+
+// Root is the group of routes declared on the router itself.
+func (r *Router) Root() *Group { return &Group{router: r} }
+
+// Group returns a group of routes under prefix with shared options.
+func (r *Router) Group(prefix string, opts ...Option) *Group { return r.Root().Group(prefix, opts...) }
+
+// Handle registers a plain http.Handler; see [Group.Handle].
+func (r *Router) Handle(method, pattern string, h http.Handler, opts ...Option) {
+	r.Root().Handle(method, pattern, h, opts...)
+}
+
+// Page registers a fixed view at pattern; see [Group.Page].
+func (r *Router) Page(pattern string, v View, opts ...Option) { r.Root().Page(pattern, v, opts...) }
+
+// GET registers a typed handler; see [Group.GET].
+func (r *Router) GET[In any, PIn interface {
+	*In
+	Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...Option) {
+	route[In, PIn](r.Root(), http.MethodGet, pattern, h, opts)
+}
+
+// POST registers a typed handler; see [Group.GET].
+func (r *Router) POST[In any, PIn interface {
+	*In
+	Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...Option) {
+	route[In, PIn](r.Root(), http.MethodPost, pattern, h, opts)
+}
+
+// PUT registers a typed handler; see [Group.GET].
+func (r *Router) PUT[In any, PIn interface {
+	*In
+	Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...Option) {
+	route[In, PIn](r.Root(), http.MethodPut, pattern, h, opts)
+}
+
+// PATCH registers a typed handler; see [Group.GET].
+func (r *Router) PATCH[In any, PIn interface {
+	*In
+	Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...Option) {
+	route[In, PIn](r.Root(), http.MethodPatch, pattern, h, opts)
+}
+
+// DELETE registers a typed handler; see [Group.GET].
+func (r *Router) DELETE[In any, PIn interface {
+	*In
+	Binder
+}, Out any](pattern string, h func(context.Context, In) (Out, error), opts ...Option) {
+	route[In, PIn](r.Root(), http.MethodDelete, pattern, h, opts)
+}
+
+// Access sets the access rule of every route that does not declare its
+// own: Public(), or Require(rule). Without it, each route or group must
+// declare one (default deny). Call it before declaring routes.
+func (r *Router) Access(o Option) { r.setDefault("Access", o) }
+
+// ErrorView sets the default view for errors of HTML routes.
+func (r *Router) ErrorView(f ErrorViewFunc) { r.setDefault("ErrorView", ErrorView(f)) }
+
+// SetLayout sets the default layout of HTML routes.
+func (r *Router) SetLayout(layout func(View) View) { r.setDefault("Layout", Layout(layout)) }
+
+func (r *Router) setDefault(name string, o Option) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.routes) > 0 {
+		panic("web: call " + name + " before declaring routes")
+	}
+	r.defaults = r.defaults.with([]Option{o})
+}
+
+// LayoutOf adapts a layout written for another view type, such as a templ
+// function func(templ.Component) templ.Component, to [Router.SetLayout]:
+// components and views share the same Render method.
+func LayoutOf[C View](layout func(C) C) func(View) View {
+	return func(v View) View {
+		if c, ok := v.(C); ok {
+			return layout(c)
+		}
+		return v
+	}
 }

@@ -35,7 +35,7 @@ func TestWriteHTML(t *testing.T) {
 		t.Errorf("unexpected replace:\n%s", mod)
 	}
 	layout, _ := os.ReadFile(filepath.Join(dir, "templates/layout.html"))
-	if !strings.Contains(string(layout), "<title>shop</title>") || !strings.Contains(string(layout), "{{htmxPath}}") {
+	if !strings.Contains(string(layout), "<title>shop</title>") || !strings.Contains(string(layout), "{{.Head}}") {
 		t.Errorf("layout:\n%s", layout)
 	}
 	ignore, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
