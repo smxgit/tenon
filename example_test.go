@@ -2,6 +2,7 @@ package tenon_test
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/smxgit/tenon"
@@ -31,4 +32,10 @@ func ExampleRun() {
 		api.GET("/greet", g.Greet) // In and Out inferred from Greet
 		return nil
 	})
+}
+
+// Version is the version of the application's module, read from the
+// binary: the git tag it was built from, such as v1.2.0.
+func ExampleVersion() {
+	slog.Info("starting", "version", tenon.Version())
 }

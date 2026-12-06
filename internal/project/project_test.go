@@ -1,0 +1,101 @@
+package project
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func write(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+const gomod = "module example.com/shop/v2\n\ngo 1.27\n"
+
+func TestLoadDefaults(t *testing.T) {
+	p, err := Load(write(t, map[string]string{"go.mod": gomod}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := Target{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	if p.Module != "example.com/shop/v2" || p.Name != "shop" || p.Build.Main != "." || !p.Build.TZData ||
+		p.Build.MaxSize != 0 || !slices.Equal(p.Build.Targets, []Target{host}) {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestLoadFull(t *testing.T) {
+	p, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": `
+name: boutique
+build:
+  main: ./cmd/shop
+  max-size: 25MB
+  tags: [netgo]
+  tzdata: false
+  targets: [linux/amd64, linux/arm/v7, windows/arm64]
+  outputs:
+    archives: { formats: [tar.gz, zip] }
+`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := p.Build
+	want := []Target{{"linux", "amd64", ""}, {"linux", "arm", "v7"}, {"windows", "arm64", ""}}
+	if p.Name != "boutique" || b.Main != "./cmd/shop" || b.MaxSize != 25_000_000 || b.TZData ||
+		!slices.Equal(b.Tags, []string{"netgo"}) || !slices.Equal(b.Targets, want) {
+		t.Fatalf("%+v", p)
+	}
+	if b.Targets[1].String() != "linux/arm/v7" || b.Targets[1].Dir() != "linux_arm_v7" || b.Targets[0].Dir() != "linux_amd64" {
+		t.Error(b.Targets[1].String(), b.Targets[1].Dir())
+	}
+}
+
+func TestLoadErrors(t *testing.T) {
+	for name, c := range map[string]struct{ yaml, want string }{
+		"unknown":  {"buld:\n  main: .\n", `tenon.yaml:1: unknown key "buld"`},
+		"nested":   {"build:\n  mian: .\n", `tenon.yaml:2: unknown key "mian"`},
+		"sign":     {"build:\n  sign: true\n", "arrives in v0.7"},
+		"target":   {"build:\n  targets: [linux]\n", `"linux"`},
+		"variant":  {"build:\n  targets: [linux/amd64/v9]\n", `"linux/amd64/v9"`},
+		"size":     {"build:\n  max-size: lots\n", "max-size"},
+		"tzdata":   {"build:\n  tzdata: maybe\n", "tzdata"},
+		"syntax":   {"build: [\n", "tenon.yaml"},
+		"listtype": {"build:\n  targets: linux/amd64\n", "targets"},
+	} {
+		_, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": c.yaml}))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, c.want)
+		}
+	}
+	if _, err := Load(t.TempDir()); err == nil || !strings.Contains(err.Error(), "go.mod") {
+		t.Errorf("no go.mod: %v", err)
+	}
+}
+
+func TestLoadMainRelative(t *testing.T) {
+	for in, want := range map[string]string{"cmd/srv": "./cmd/srv", "./cmd/srv": "./cmd/srv", ".": ".", "../x": "../x"} {
+		p, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "build:\n  main: " + in + "\n"}))
+		if err != nil || p.Build.Main != want {
+			t.Errorf("main %q: %q, %v; want %q", in, p.Build.Main, err, want)
+		}
+	}
+}
+
+func TestLoadBadName(t *testing.T) {
+	for _, name := range []string{"../../evil", "a/b", `""`, ".hidden", "sp ace"} {
+		_, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "name: " + name + "\n"}))
+		if err == nil || !strings.Contains(err.Error(), "tenon.yaml:1: name") {
+			t.Errorf("name %s: err = %v", name, err)
+		}
+	}
+}

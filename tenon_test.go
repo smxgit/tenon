@@ -433,3 +433,10 @@ func TestInspect(t *testing.T) {
 		t.Errorf("bad mode: %v", err)
 	}
 }
+
+func TestVersion(t *testing.T) {
+	// A test binary has no module version: Version says so.
+	if v := Version(); v != "(devel)" {
+		t.Errorf("Version() = %q", v)
+	}
+}

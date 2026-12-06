@@ -1,6 +1,7 @@
 package tenon
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"syscall"
@@ -260,8 +262,9 @@ type openAPIConfig struct {
 	// /openapi.json on the management port.
 	Enabled bool `cfg:"enabled" default:"true"`
 	// Title and Version go into the document's info object.
-	Title   string `cfg:"title" default:"API"`
-	Version string `cfg:"version" default:"0.0.0"`
+	Title string `cfg:"title" default:"API"`
+	// Version defaults to the application's version, Version().
+	Version string `cfg:"version"`
 	// Description is optional; CommonMark.
 	Description string `cfg:"description"`
 }
@@ -396,7 +399,7 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	mux.Handle("/livez", health.LivezHandler())
 	mux.Handle("/readyz", health.ReadyzHandler())
 	if apiCfg.Enabled {
-		spec, err := router.OpenAPI(web.OpenAPIInfo{Title: apiCfg.Title, Version: apiCfg.Version, Description: apiCfg.Description})
+		spec, err := router.OpenAPI(web.OpenAPIInfo{Title: apiCfg.Title, Version: cmp.Or(apiCfg.Version, Version()), Description: apiCfg.Description})
 		if err != nil {
 			return err
 		}
@@ -475,7 +478,7 @@ func describe(w io.Writer, what string, cfg *config.Config, router *web.Router, 
 	var err error
 	switch what {
 	case "openapi":
-		b, err = router.OpenAPI(web.OpenAPIInfo{Title: api.Title, Version: api.Version, Description: api.Description})
+		b, err = router.OpenAPI(web.OpenAPIInfo{Title: api.Title, Version: cmp.Or(api.Version, Version()), Description: api.Description})
 	case "routes":
 		type route struct {
 			Method      string `json:"method"`
@@ -537,4 +540,15 @@ func lookupEnv(env []string, name string) string {
 		}
 	}
 	return ""
+}
+
+// Version is the version of the application's module, as the go command
+// wrote it into the binary: the git tag of the commit, such as v1.2.0, a
+// pseudo-version between tags, with +dirty when files were modified.
+// Without one (go run, tests), it is "(devel)".
+func Version() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "(devel)"
 }

@@ -37,10 +37,12 @@ starting any task, and never change that file unless asked.
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **v0.5 Data** (ADR 0011, 0012, 0013): 5a data package, starters,
-  migrations, example on SQL; 5b generated repositories; 5c
-  `tenon gen resource`.
-  v0.1.0 to v0.4.0 are tagged.
+  Current phase: **v0.6 Build and distribution** (design in
+  `docs/superpowers/specs/2026-12-06-v0.6-build-distribution-design.md`,
+  ADR 0014): PR 1 `tenon.yaml` and `tenon build`; PR 2 archives and OCI
+  image; PR 3 packages and manifests; PR 4 `tenon ci` and publishing.
+  v0.1.0 to v0.5.1 are tagged. On every release tag, also tag
+  `starters/{sqlite,pg,mysql}` with the same version.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
 - Every exported identifier has a godoc comment; add `Example` tests for key APIs.
