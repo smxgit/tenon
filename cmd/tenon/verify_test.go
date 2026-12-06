@@ -2,26 +2,66 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/smxgit/tenon/internal/sign"
 )
 
-// signedRelease releases a signed application and returns its directory
-// (whose tenon.pub is the ring) and its dist directory.
+// shared is the signed release the verify tests read, built once: a
+// release of every output takes long under -race.
+var shared struct {
+	once      sync.Once
+	dir, dist string
+	err       error
+}
+
+// TestMain removes the shared release.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if shared.dir != "" {
+		os.RemoveAll(shared.dir)
+	}
+	os.Exit(code)
+}
+
+// signedRelease returns a signed release of the test application: its
+// directory (whose tenon.pub is the ring) and its dist directory. The
+// tests must not change them; copyDist gives a copy to change.
 func signedRelease(t *testing.T) (string, string) {
 	t.Helper()
-	dir, key := signedApp(t, "localhost:5000/app")
-	t.Setenv("RELEASE_SIGNING_KEY", string(key))
-	var out strings.Builder
-	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline", "--skip-audit"}, &out, &out); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
+	if testing.Short() {
+		t.Skip("builds binaries")
 	}
-	return dir, filepath.Join(dir, "dist")
+	shared.once.Do(func() {
+		tmp, err := os.MkdirTemp("", "tenon-verify-")
+		if err != nil {
+			shared.err = err
+			return
+		}
+		shared.dir = tmp
+		dir, key, err := makeSignedApp(tmp, "localhost:5000/app")
+		if err != nil {
+			shared.err = err
+			return
+		}
+		t.Setenv("RELEASE_SIGNING_KEY", string(key))
+		var out strings.Builder
+		if err := run(context.Background(), []string{"release", "--dir", dir, "--offline", "--skip-audit"}, &out, &out); err != nil {
+			shared.err = fmt.Errorf("%v\n%s", err, out.String())
+			return
+		}
+		shared.dir, shared.dist = dir, filepath.Join(dir, "dist")
+	})
+	if shared.err != nil {
+		t.Fatal(shared.err)
+	}
+	return shared.dir, shared.dist
 }
 
 func verify(args ...string) (string, error) {
@@ -40,7 +80,7 @@ func TestVerifyRelease(t *testing.T) {
 		"ok   signature of SHA256SUMS",
 		"ok   app_1.0.0_linux_amd64.tar.gz",
 		"ok   app_1.0.0_windows_amd64.zip",
-		"ok   SBOM app_1.0.0_linux_arm64.cdx.json: binary in app_1.0.0_linux_arm64.tar.gz",
+		"ok   SBOM app_1.0.0_linux_amd64.cdx.json: binary in app_1.0.0_linux_amd64.tar.gz",
 		"ok   SBOM app_1.0.0_windows_amd64.cdx.json: binary in app_1.0.0_windows_amd64.zip",
 		"ok   provenance app_1.0.0.intoto.json",
 	} {
@@ -118,7 +158,7 @@ func TestVerifyTampered(t *testing.T) {
 func TestVerifyPartial(t *testing.T) {
 	dir, dist := signedRelease(t)
 	d := t.TempDir()
-	for _, name := range []string{"SHA256SUMS", "SHA256SUMS.sig", "app_1.0.0_darwin_arm64.tar.gz", "app_1.0.0_darwin_arm64.cdx.json"} {
+	for _, name := range []string{"SHA256SUMS", "SHA256SUMS.sig", "app_1.0.0_windows_amd64.zip", "app_1.0.0_windows_amd64.cdx.json"} {
 		b, err := os.ReadFile(filepath.Join(dist, name))
 		if err != nil {
 			t.Fatal(err)
@@ -129,7 +169,7 @@ func TestVerifyPartial(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"skip app_1.0.0_linux_amd64.tar.gz: not downloaded", "ok   SBOM app_1.0.0_darwin_arm64.cdx.json", "skip provenance"} {
+	for _, want := range []string{"skip app_1.0.0_linux_amd64.tar.gz: not downloaded", "ok   SBOM app_1.0.0_windows_amd64.cdx.json", "skip provenance"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -181,7 +221,7 @@ func TestVerifyImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
-	for _, want := range []string{"ok   signature of " + repo + "@sha256:", "ok   SBOM of linux/amd64: binary in the image", "ok   SBOM of linux/arm64: binary in the image"} {
+	for _, want := range []string{"ok   signature of " + repo + "@sha256:", "ok   SBOM of linux/amd64: binary in the image"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output lacks %q:\n%s", want, got)
 		}

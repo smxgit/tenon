@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json/v2"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,20 +42,35 @@ func releaseApp(t *testing.T, repo string) string {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
 	}
-	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("../../internal/build/testdata/app")); err != nil {
+	dir, err := makeReleaseApp(t.TempDir(), repo)
+	if err != nil {
 		t.Fatal(err)
+	}
+	return dir
+}
+
+// makeReleaseApp writes releaseApp's application into dir.
+func makeReleaseApp(dir, repo string) (string, error) {
+	if err := os.CopyFS(dir, os.DirFS("../../internal/build/testdata/app")); err != nil {
+		return "", err
 	}
 	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(releaseYAML, "REPO", repo, 1)), 0o644)
 	os.WriteFile(filepath.Join(dir, "README.md"), []byte("# app\n"), 0o644)
 	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"commit", "-qm", "init"}, {"tag", "v1.0.0"}} {
-		cmd := exec.Command("git", append([]string{"-c", "user.email=t@example.com", "-c", "user.name=t"}, args...)...)
-		cmd.Dir = dir
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v %s", args, err, b)
+		if err := git(dir, args...); err != nil {
+			return "", err
 		}
 	}
-	return dir
+	return dir, nil
+}
+
+func git(dir string, args ...string) error {
+	cmd := exec.Command("git", append([]string{"-c", "user.email=t@example.com", "-c", "user.name=t"}, args...)...)
+	cmd.Dir = dir
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git %v: %v %s", args, err, b)
+	}
+	return nil
 }
 
 // tree reads every file under dir.
@@ -219,7 +235,7 @@ func TestReleasePush(t *testing.T) {
 	if err := run(context.Background(), []string{"release", "--dir", dir, "--push", "--offline"}, &out, &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") || !strings.Contains(out.String(), "pushed sbom linux/arm64") ||
+	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") || !strings.Contains(out.String(), "pushed sbom linux/amd64") ||
 		!strings.Contains(out.String(), "pushed signature "+host+"/tenon-test/app@sha256:") {
 		t.Errorf("output:\n%s", out.String())
 	}
@@ -330,24 +346,48 @@ func TestReleaseNoArchives(t *testing.T) {
 	}
 }
 
+// signedYAML is a signed release with a tar.gz, a zip and an image: what
+// signing and verify need, quicker to build than releaseYAML.
+const signedYAML = `release: { signing: { public-key: tenon.pub } }
+build:
+  targets: [linux/amd64, windows/amd64]
+  outputs:
+    archives:
+    image: { repository: REPO, ca-certificates: none }
+`
+
 // signedApp is releaseApp with a keyring committed and signing on; it
 // returns the directory and the private key's text.
 func signedApp(t *testing.T, repo string) (string, []byte) {
 	t.Helper()
-	dir := releaseApp(t, repo)
-	k, err := sign.Generate()
+	if testing.Short() {
+		t.Skip("builds binaries")
+	}
+	dir, key, err := makeSignedApp(t.TempDir(), repo)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return dir, key
+}
+
+// makeSignedApp writes signedApp's application into dir.
+func makeSignedApp(dir, repo string) (string, []byte, error) {
+	dir, err := makeReleaseApp(dir, repo)
+	if err != nil {
+		return "", nil, err
+	}
+	k, err := sign.Generate()
+	if err != nil {
+		return "", nil, err
+	}
 	os.WriteFile(filepath.Join(dir, "tenon.pub"), sign.Ring{k.Public()}.Marshal(), 0o644)
-	y, _ := os.ReadFile(filepath.Join(dir, "tenon.yaml"))
-	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(string(y), `release: { url: "https://example.com/dl/{{version}}" }`,
-		`release: { url: "https://example.com/dl/{{version}}", signing: { public-key: tenon.pub } }`, 1)), 0o644)
-	cmd := exec.Command("git", "add", "tenon.pub")
-	cmd.Dir = dir
-	cmd.Run()
-	retag(t, dir)
-	return dir, k.Marshal()
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(signedYAML, "REPO", repo, 1)), 0o644)
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-qm", "signing"}, {"tag", "-f", "v1.0.0"}} {
+		if err := git(dir, args...); err != nil {
+			return "", nil, err
+		}
+	}
+	return dir, k.Marshal(), nil
 }
 
 func TestReleaseSigned(t *testing.T) {
