@@ -229,3 +229,34 @@ func TestLoadPackages(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAudit(t *testing.T) {
+	load := func(y string) (*Project, error) {
+		return Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": y}))
+	}
+	p, err := load("name: shop\n")
+	if err != nil || p.Audit.FailOn != "reachable" || p.Audit.VulnDB != "" || p.Audit.Deny != nil {
+		t.Fatalf("defaults: %+v, %v", p.Audit, err)
+	}
+	p, err = load(`audit:
+  vulns:    { fail-on: any, db: "https://vuln.example" }
+  licenses: { deny: [AGPL-3.0] }
+  secrets:  { ignore: ["testdata/**"] }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := p.Audit; a.FailOn != "any" || a.VulnDB != "https://vuln.example" || !slices.Equal(a.Deny, []string{"AGPL-3.0"}) || !slices.Equal(a.Ignore, []string{"testdata/**"}) {
+		t.Errorf("audit %+v", a)
+	}
+	for _, c := range []struct{ y, want string }{
+		{"audit:\n  vulns: { fail-on: sometimes }\n", "want reachable, any or never"},
+		{"audit:\n  vulns: { level: high }\n", `"level"`},
+		{"audit:\n  licenses: { deny: AGPL-3.0 }\n", "want a list"},
+		{"audit:\n  sbom: true\n", `"sbom"`},
+	} {
+		if _, err := load(c.y); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: err %v, want %q", c.y, err, c.want)
+		}
+	}
+}

@@ -32,6 +32,24 @@ type Project struct {
 	// ReleaseURL is release.url: where the release files are downloaded,
 	// with {{version}} for the tag. Installer manifests point there.
 	ReleaseURL string
+	// Audit is the audit section: what tenon audit blocks on.
+	Audit Audit
+}
+
+// Audit is the audit section of tenon.yaml.
+type Audit struct {
+	// FailOn is audit.vulns.fail-on: reachable (the default) blocks on
+	// vulnerabilities the application's code reaches, any on every one,
+	// never on none.
+	FailOn string
+	// VulnDB is audit.vulns.db, the vulnerability database govulncheck
+	// reads; empty for its default.
+	VulnDB string
+	// Deny is audit.licenses.deny: SPDX identifiers that block.
+	Deny []string
+	// Ignore is audit.secrets.ignore: slash path globs the secret scan
+	// skips; "**" matches any number of directories.
+	Ignore []string
 }
 
 // Build is the build section of tenon.yaml.
@@ -152,6 +170,7 @@ func Load(dir string) (*Project, error) {
 		return nil, fmt.Errorf("%s: no module line in go.mod", dir)
 	}
 	p.Name = defaultName(p.Module)
+	p.Audit.FailOn = "reachable"
 	p.Build = Build{Main: ".", TZData: true, Targets: []Target{{OS: runtime.GOOS, Arch: runtime.GOARCH}}}
 	src, err := os.ReadFile(filepath.Join(dir, FileName))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -239,7 +258,7 @@ func list(pr yaml.Pair) ([]string, error) {
 }
 
 func (p *Project) read(root *yaml.Node) error {
-	top, err := mapping(root, "tenon.yaml", "name", "release", "build")
+	top, err := mapping(root, "tenon.yaml", "name", "release", "audit", "build")
 	if err != nil {
 		return err
 	}
@@ -260,6 +279,11 @@ func (p *Project) read(root *yaml.Node) error {
 			if p.ReleaseURL, err = scalar(pr); err != nil {
 				return err
 			}
+		}
+	}
+	if pr, ok := top["audit"]; ok {
+		if err := p.readAudit(pr); err != nil {
+			return err
 		}
 	}
 	pr, ok := top["build"]
@@ -570,4 +594,53 @@ func (p *Project) readImage(pr yaml.Pair) (*Image, error) {
 		im.Platforms = append(im.Platforms, t)
 	}
 	return im, nil
+}
+
+func (p *Project) readAudit(pr yaml.Pair) error {
+	a, err := mapping(pr.Value, "audit", "vulns", "licenses", "secrets")
+	if err != nil {
+		return err
+	}
+	if pr, ok := a["vulns"]; ok {
+		v, err := mapping(pr.Value, "audit.vulns", "fail-on", "db")
+		if err != nil {
+			return err
+		}
+		if pr, ok := v["fail-on"]; ok {
+			if p.Audit.FailOn, err = scalar(pr); err != nil {
+				return err
+			}
+			if !slices.Contains([]string{"reachable", "any", "never"}, p.Audit.FailOn) {
+				return errAt(pr.Line, "audit.vulns.fail-on %q: want reachable, any or never", p.Audit.FailOn)
+			}
+		}
+		if pr, ok := v["db"]; ok {
+			if p.Audit.VulnDB, err = scalar(pr); err != nil {
+				return err
+			}
+		}
+	}
+	if pr, ok := a["licenses"]; ok {
+		l, err := mapping(pr.Value, "audit.licenses", "deny")
+		if err != nil {
+			return err
+		}
+		if pr, ok := l["deny"]; ok {
+			if p.Audit.Deny, err = list(pr); err != nil {
+				return err
+			}
+		}
+	}
+	if pr, ok := a["secrets"]; ok {
+		sec, err := mapping(pr.Value, "audit.secrets", "ignore")
+		if err != nil {
+			return err
+		}
+		if pr, ok := sec["ignore"]; ok {
+			if p.Audit.Ignore, err = list(pr); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
