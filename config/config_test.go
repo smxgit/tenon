@@ -777,3 +777,12 @@ func TestCheckUnusedReturnsUnknownKeyErrors(t *testing.T) {
 		t.Errorf("env error = %#v (%v)", env, env)
 	}
 }
+
+// TENON_EDITOR is for tenon dev: an application started with it in the
+// environment, as from a shell profile, does not refuse it.
+func TestEditorVarIsReserved(t *testing.T) {
+	c := load(t, setup{env: []string{"TENON_EDITOR=idea://open?file={file}"}})
+	if err := c.CheckUnused(); err != nil {
+		t.Fatal(err)
+	}
+}
