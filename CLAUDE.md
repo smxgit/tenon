@@ -30,6 +30,8 @@ starting any task, and never change that file unless asked.
   (`for m in starters/* examples/crud; do (cd $m && go test -race ./...); done`).
 - SQL tests: `compose.yaml` (the user starts it), then `TENON_TEST_PG_URL` and
   `TENON_TEST_MYSQL_URL`; the example takes `TENON_TEST_DB=sqlite|pg|mysql`.
+  Registry tests (`internal/oci`, `tenon release --push`) take
+  `TENON_TEST_REGISTRY=127.0.0.1:55000`.
   Unset them for `cmd/tenon` and `internal/devrun`: the apps they run refuse
   unknown `TENON_` variables. `internal/scaffold` uses them for `gen resource`.
 - Vulnerabilities: `go run golang.org/x/vuln/cmd/govulncheck@latest ./...`

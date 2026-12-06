@@ -138,7 +138,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
 | Données | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL sur `database/sql` avec `?` partout, repositories générés (requêtes déduites du nom des méthodes, `//tenon:query`, pagination, verrou optimiste), transactions portées par le contexte avec rejeu, migrations embarquées avec empreintes et verrou, sessions en SQL |
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
-| Outils | `cmd/tenon` | `new`, `dev`, `build`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
+| Outils | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
 
 ## Déploiement
 
@@ -148,6 +148,22 @@ contrôle le budget de taille de `tenon.yaml` :
 
 ```sh
 go tool tenon build --target linux/arm64 --size-report
+```
+
+`tenon release` construit toutes les cibles de `tenon.yaml` depuis une
+copie propre du dépôt et écrit, octet pour octet identiques d'un même
+commit : les archives et `SHA256SUMS`, une image OCI `scratch`
+multi-architecture (sans Docker ; archives pour `docker load` comprises,
+`--push` l'envoie vers un registre), et un Dockerfile pour les équipes qui
+gardent leur propre chaîne Docker.
+
+```yaml
+build:
+  targets: [linux/amd64, linux/arm64, darwin/arm64, windows/amd64]
+  outputs:
+    archives:
+    image: { repository: ghcr.io/acme/shop }
+    dockerfile: true
 ```
 
 La configuration choisit le mode TLS dans `server.tls.mode` :

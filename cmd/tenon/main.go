@@ -60,6 +60,7 @@ Commands:
   migrate   apply, revert or list the database migrations (up, down, status)
   new app   create a new application
   openapi   print the OpenAPI document of the JSON routes
+  release   build every target of tenon.yaml: archives, image, Dockerfile
   routes    list the routes: method, pattern, access, input and output
   version   print the version
 
@@ -87,6 +88,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return genCmd(args[1:], stdout, stderr)
 	case "migrate":
 		return migrateCmd(ctx, args[1:], stdout, stderr)
+	case "release":
+		return releaseCmd(ctx, args[1:], stdout, stderr)
 	case "routes", "openapi", "config":
 		return inspectCmd(ctx, args[0], args[1:], stdout, stderr)
 	case "version":

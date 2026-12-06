@@ -90,8 +90,12 @@ func (a *App) Database(drivers ...data.Driver) *data.DB {
 		}
 	}
 	if raw == "" {
-		// config.Bind recorded the missing key; startup stops after wiring.
-		return new(data.DB)
+		// config.Bind recorded the missing key; startup stops after wiring,
+		// with that error. The placeholder lets Migrations and the rest of
+		// the wiring run until then.
+		db := new(data.DB)
+		a.db = &database{db: db, app: a}
+		return db
 	}
 	if drv == nil {
 		var known []string

@@ -1,0 +1,263 @@
+package oci
+
+import (
+	"context"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/smxgit/tenon/internal/project"
+)
+
+// fakeRegistry is an in-memory registry that wants a bearer token, which
+// its token endpoint gives for user:secret.
+type fakeRegistry struct {
+	mu        sync.Mutex
+	blobs     map[string][]byte
+	manifests map[string][2]string // ref or digest -> media type, body
+	uploads   int
+	srv       *httptest.Server
+	// anonymous gives a token without credentials, as public registries
+	// do for pulls; wrong credentials still fail.
+	anonymous bool
+}
+
+func newFakeRegistry(t *testing.T) *fakeRegistry {
+	r := &fakeRegistry{blobs: map[string][]byte{}, manifests: map[string][2]string{}}
+	r.srv = httptest.NewServer(http.HandlerFunc(r.serve))
+	t.Cleanup(r.srv.Close)
+	return r
+}
+
+func (r *fakeRegistry) serve(w http.ResponseWriter, req *http.Request) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if req.URL.Path == "/token" {
+		u, p, ok := req.BasicAuth()
+		if !ok && r.anonymous {
+			fmt.Fprint(w, `{"token":"t0k"}`)
+			return
+		}
+		if !ok || u != "user" || p != "secret" {
+			http.Error(w, "bad credentials", 401)
+			return
+		}
+		fmt.Fprint(w, `{"token":"t0k"}`)
+		return
+	}
+	name, rest, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, "/v2/"), "/")
+	name2, rest2, _ := strings.Cut(rest, "/")
+	if name2 != "blobs" && name2 != "manifests" { // two-part repository names
+		name, rest = name+"/"+name2, rest2
+	}
+	if req.Header.Get("Authorization") != "Bearer t0k" {
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s/token",service="fake",scope="repository:%s:pull,push"`, r.srv.URL, name))
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	kind, ref, _ := strings.Cut(rest, "/")
+	switch {
+	case kind == "blobs" && ref == "uploads/" && req.Method == "POST":
+		r.uploads++
+		w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/u%d?state=x", name, r.uploads))
+		w.WriteHeader(202)
+	case kind == "blobs" && strings.HasPrefix(ref, "uploads/") && req.Method == "PUT":
+		b, _ := io.ReadAll(req.Body)
+		d := req.URL.Query().Get("digest")
+		if Digest(b) != d || req.URL.Query().Get("state") != "x" {
+			http.Error(w, "digest mismatch", 400)
+			return
+		}
+		r.blobs[d] = b
+		w.WriteHeader(201)
+	case kind == "blobs":
+		b, ok := r.blobs[ref]
+		if !ok {
+			http.Error(w, "unknown blob", 404)
+			return
+		}
+		if req.Method == "GET" {
+			w.Write(b)
+		}
+	case kind == "manifests" && req.Method == "PUT":
+		b, _ := io.ReadAll(req.Body)
+		m := [2]string{req.Header.Get("Content-Type"), string(b)}
+		r.manifests[ref], r.manifests[Digest(b)] = m, m
+		w.WriteHeader(201)
+	case kind == "manifests":
+		m, ok := r.manifests[ref]
+		if !ok {
+			http.Error(w, "unknown manifest", 404)
+			return
+		}
+		w.Header().Set("Content-Type", m[0])
+		w.Header().Set("Docker-Content-Digest", Digest([]byte(m[1])))
+		io.WriteString(w, m[1])
+	default:
+		http.Error(w, "not found", 404)
+	}
+}
+
+func twoImages(t *testing.T) (Blob, []Image) {
+	t.Helper()
+	var imgs []Image
+	for _, tg := range []project.Target{{OS: "linux", Arch: "amd64"}, {OS: "linux", Arch: "arm", Variant: "v7"}} {
+		s := spec()
+		s.Binary = []byte("binary for " + tg.String())
+		img, err := Build(s, tg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		imgs = append(imgs, img)
+	}
+	return Index(imgs), imgs
+}
+
+func TestPushPull(t *testing.T) {
+	reg := newFakeRegistry(t)
+	host := strings.TrimPrefix(reg.srv.URL, "http://")
+	ref, err := ParseRef(host + "/acme/shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OCI_USERNAME", "user")
+	t.Setenv("OCI_PASSWORD", "secret")
+	c := NewPushClient(ref.Registry)
+	idx, imgs := twoImages(t)
+	if err := c.Push(context.Background(), ref, idx, imgs, []string{"v1.2.0", "latest"}); err != nil {
+		t.Fatal(err)
+	}
+	if reg.manifests["latest"][1] != string(idx.Data) || reg.manifests["v1.2.0"][0] != MediaTypeIndex {
+		t.Fatalf("tags: %v", reg.manifests["latest"])
+	}
+	uploads := reg.uploads
+	if err := c.Push(context.Background(), ref, idx, imgs, []string{"v1.2.0"}); err != nil || reg.uploads != uploads {
+		t.Errorf("second push uploaded %d blobs again (%v)", reg.uploads-uploads, err)
+	}
+	ref.Tag = "v1.2.0"
+	got, err := c.Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "arm", Variant: "v7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Manifest.Digest != imgs[1].Manifest.Digest || got.Config.Digest != imgs[1].Config.Digest || got.Layers[0].Digest != imgs[1].Layers[0].Digest {
+		t.Errorf("pulled %+v", got.Manifest.Digest)
+	}
+	if _, err := c.Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "s390x"}); err == nil || !strings.Contains(err.Error(), "linux/s390x") {
+		t.Errorf("absent platform: %v", err)
+	}
+	reg.blobs[imgs[0].Layers[0].Digest] = []byte("tampered")
+	if _, err := c.Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "amd64"}); err == nil || !strings.Contains(err.Error(), "digest") {
+		t.Errorf("tampered layer: %v", err)
+	}
+}
+
+func TestCredentialsFromDockerConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DOCKER_CONFIG", "")
+	t.Setenv("OCI_USERNAME", "")
+	t.Setenv("OCI_PASSWORD", "")
+	os.MkdirAll(home+"/.docker", 0o700)
+	auth := base64.StdEncoding.EncodeToString([]byte("me:pw"))
+	os.WriteFile(home+"/.docker/config.json", []byte(`{"auths":{"ghcr.io":{"auth":"`+auth+`"},"https://index.docker.io/v1/":{"auth":"`+auth+`"}}}`), 0o600)
+	if c := NewClient("ghcr.io"); c.Username != "me" || c.Password != "pw" {
+		t.Errorf("ghcr.io: %q %q", c.Username, c.Password)
+	}
+	if c := NewClient("registry-1.docker.io"); c.Username != "me" {
+		t.Errorf("docker hub: %q", c.Username)
+	}
+	if c := NewClient("quay.io"); c.Username != "" {
+		t.Errorf("quay.io: %q", c.Username)
+	}
+}
+
+func TestRealRegistry(t *testing.T) {
+	host := os.Getenv("TENON_TEST_REGISTRY")
+	if host == "" {
+		t.Skip("TENON_TEST_REGISTRY is not set")
+	}
+	ref, err := ParseRef(host + "/tenon-test/shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := NewClient(ref.Registry)
+	idx, imgs := twoImages(t)
+	if err := c.Push(context.Background(), ref, idx, imgs, []string{"test"}); err != nil {
+		t.Fatal(err)
+	}
+	ref.Tag = "test"
+	got, err := c.Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "amd64"})
+	if err != nil || got.Manifest.Digest != imgs[0].Manifest.Digest {
+		t.Fatalf("pull: %v", err)
+	}
+}
+
+func TestPlatformMatch(t *testing.T) {
+	for _, c := range []struct {
+		index platform
+		want  project.Target
+		ok    bool
+	}{
+		{platform{"amd64", "linux", ""}, project.Target{OS: "linux", Arch: "amd64", Variant: "v3"}, true},
+		{platform{"amd64", "linux", "v3"}, project.Target{OS: "linux", Arch: "amd64", Variant: "v3"}, true},
+		{platform{"amd64", "linux", "v3"}, project.Target{OS: "linux", Arch: "amd64"}, false},
+		{platform{"arm64", "linux", "v8"}, project.Target{OS: "linux", Arch: "arm64"}, true},
+		{platform{"arm64", "linux", ""}, project.Target{OS: "linux", Arch: "arm64", Variant: "v8.2"}, true},
+		{platform{"arm", "linux", "v6"}, project.Target{OS: "linux", Arch: "arm", Variant: "v7"}, false},
+	} {
+		if got := matches(c.index, c.want); got != c.ok {
+			t.Errorf("matches(%+v, %s) = %v", c.index, c.want, got)
+		}
+	}
+}
+
+func TestPullChecksArchitecture(t *testing.T) {
+	reg := newFakeRegistry(t)
+	reg.anonymous = true
+	ref, _ := ParseRef(strings.TrimPrefix(reg.srv.URL, "http://") + "/base")
+	_, imgs := twoImages(t)
+	c := NewClient(ref.Registry)
+	c.Username, c.Password = "user", "secret"
+	if err := c.Push(context.Background(), ref, imgs[0].Manifest, imgs[:1], nil); err != nil {
+		t.Fatal(err)
+	}
+	ref.Digest = imgs[0].Manifest.Digest // a single-platform manifest: linux/amd64
+	if _, err := NewClient(ref.Registry).Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "arm64"}); err == nil || !strings.Contains(err.Error(), "amd64") {
+		t.Errorf("pull of an amd64 base for arm64: %v", err)
+	}
+}
+
+func TestCredentialsOnlyForPush(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DOCKER_CONFIG", "")
+	t.Setenv("OCI_USERNAME", "user")
+	t.Setenv("OCI_PASSWORD", "secret")
+	if c := NewClient("gcr.io"); c.Username != "" {
+		t.Errorf("a pull client got the push credentials: %q", c.Username)
+	}
+	if c := NewPushClient("ghcr.io"); c.Username != "user" {
+		t.Errorf("push client: %q", c.Username)
+	}
+	// Wrong credentials for a public pull: the token is asked again
+	// anonymously.
+	reg := newFakeRegistry(t)
+	reg.anonymous = true
+	ref, _ := ParseRef(strings.TrimPrefix(reg.srv.URL, "http://") + "/base")
+	_, imgs := twoImages(t)
+	push := NewPushClient(ref.Registry)
+	if err := push.Push(context.Background(), ref, imgs[0].Manifest, imgs[:1], []string{"v1"}); err != nil {
+		t.Fatal(err)
+	}
+	pull := NewClient(ref.Registry)
+	pull.Username, pull.Password = "wrong", "creds"
+	ref.Tag = "v1"
+	if _, err := pull.Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "amd64"}); err != nil {
+		t.Errorf("anonymous fallback: %v", err)
+	}
+}
