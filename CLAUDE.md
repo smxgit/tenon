@@ -45,7 +45,10 @@ starting any task, and never change that file unless asked.
   image; PR 3 packages and manifests; PR 4 `tenon ci` and publishing
   (ADR 0016). Then the exit criterion: a demo repository released by
   `tenon ci` from GitHub, GitLab and Codeberg, before tagging v0.6.0.
-  v0.1.0 to v0.5.1 are tagged. On every release tag, also tag
+  Note (2026-12-06): the demo ran on a self-hosted Forgejo
+  (`smxgit.dev`) instead of Codeberg; tenon itself does not depend on
+  the choice, the criterion is "three forges: GitHub, GitLab, a
+  self-hosted Forgejo". v0.1.0 to v0.5.1 and v0.6.0-rc.1 are tagged. On every release tag, also tag
   `starters/{sqlite,pg,mysql}` with the same version.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
