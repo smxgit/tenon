@@ -432,6 +432,9 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 			_, _ = w.Write(spec)
 		}))
 	}
+	if h := devAPI(a, cfg, router); h != nil && strings.HasPrefix(mgmtCfg.Addr, "unix:") {
+		mux.Handle("/_tenon/api/", h) // dev builds under tenon dev only
+	}
 	mgmt, err := server.NewManagement(mgmtCfg, mux, log)
 	if err != nil {
 		return err
@@ -503,32 +506,9 @@ func describe(w io.Writer, what string, cfg *config.Config, router *web.Router, 
 	case "openapi":
 		b, err = router.OpenAPI(web.OpenAPIInfo{Title: api.Title, Version: cmp.Or(api.Version, Version()), Description: api.Description})
 	case "routes":
-		type route struct {
-			Method      string `json:"method"`
-			Pattern     string `json:"pattern"`
-			Access      string `json:"access"`
-			Input       string `json:"input,omitempty"`
-			Output      string `json:"output,omitempty"`
-			HTML        bool   `json:"html,omitzero"`
-			ReflectJSON bool   `json:"reflect_json,omitzero"`
-		}
-		var rs []route
-		for _, r := range router.Routes() {
-			rs = append(rs, route{r.Method, r.Pattern, r.Access, r.Input, r.Output, r.HTML, r.ReflectJSON})
-		}
-		b, err = json.Marshal(rs)
+		b, err = routesJSON(router)
 	case "config":
-		type entry struct {
-			Key    string `json:"key"`
-			Value  string `json:"value"`
-			Origin string `json:"origin"`
-			Secret bool   `json:"secret,omitzero"`
-		}
-		var es []entry
-		for _, e := range cfg.Entries() {
-			es = append(es, entry{e.Key, e.Value, e.Origin, e.Secret})
-		}
-		b, err = json.Marshal(es)
+		b, err = configJSON(cfg)
 	}
 	if err != nil {
 		return err
@@ -631,4 +611,38 @@ func Version() string {
 		return info.Main.Version
 	}
 	return "(devel)"
+}
+
+// routesJSON is the routes as TENON_INSPECT=routes prints them.
+func routesJSON(router *web.Router) ([]byte, error) {
+	type route struct {
+		Method      string `json:"method"`
+		Pattern     string `json:"pattern"`
+		Access      string `json:"access"`
+		Input       string `json:"input,omitempty"`
+		Output      string `json:"output,omitempty"`
+		HTML        bool   `json:"html,omitzero"`
+		ReflectJSON bool   `json:"reflect_json,omitzero"`
+	}
+	var rs []route
+	for _, r := range router.Routes() {
+		rs = append(rs, route{r.Method, r.Pattern, r.Access, r.Input, r.Output, r.HTML, r.ReflectJSON})
+	}
+	return json.Marshal(rs)
+}
+
+// configJSON is the resolved configuration as TENON_INSPECT=config prints
+// it, secrets masked.
+func configJSON(cfg *config.Config) ([]byte, error) {
+	type entry struct {
+		Key    string `json:"key"`
+		Value  string `json:"value"`
+		Origin string `json:"origin"`
+		Secret bool   `json:"secret,omitzero"`
+	}
+	var es []entry
+	for _, e := range cfg.Entries() {
+		es = append(es, entry{e.Key, e.Value, e.Origin, e.Secret})
+	}
+	return json.Marshal(es)
 }
