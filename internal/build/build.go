@@ -139,7 +139,20 @@ func prepare(p *project.Project, outDir string) error {
 	}
 	ignore := filepath.Join(out, ".gitignore")
 	if _, err := os.Stat(ignore); errors.Is(err, fs.ErrNotExist) {
-		return os.WriteFile(ignore, []byte("# Written by tenon build: build outputs are not sources.\n*\n"), 0o644)
+		return os.WriteFile(ignore, []byte(ignoreMarker+"\n*\n"), 0o644)
 	}
 	return nil
+}
+
+const ignoreMarker = "# Written by tenon build: build outputs are not sources."
+
+// Owns reports whether dir is an output directory of tenon build: absent,
+// or holding the .gitignore it writes. tenon release only empties those.
+func Owns(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if errors.Is(err, fs.ErrNotExist) {
+		_, err := os.Stat(dir)
+		return errors.Is(err, fs.ErrNotExist)
+	}
+	return err == nil && strings.HasPrefix(string(b), ignoreMarker)
 }

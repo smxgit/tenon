@@ -54,6 +54,21 @@ func VersionOf(binary string) (string, error) {
 	return v, nil
 }
 
+// RevisionOf is the commit a binary was built from, as the go command
+// wrote it, or "".
+func RevisionOf(binary string) string {
+	info, err := buildinfo.ReadFile(binary)
+	if err != nil {
+		return ""
+	}
+	for _, s := range info.Settings {
+		if s.Key == "vcs.revision" {
+			return s.Value
+		}
+	}
+	return ""
+}
+
 // Archives writes an archive per binary into outDir, with the README and
 // LICENSE files of the module, and returns their paths in the order of
 // bins. version is written without its leading v.
