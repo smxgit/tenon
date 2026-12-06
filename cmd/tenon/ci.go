@@ -30,6 +30,7 @@ func ciCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	dir := fs.String("dir", ".", "the module of the application")
 	out := fs.String("out", "dist", "the output directory, relative to the module")
 	skipTests := fs.Bool("skip-tests", false, "skip go test")
+	offline := fs.Bool("offline", false, "audit without network: govulncheck and OSV become warnings")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, `Usage: tenon ci [options]
 
@@ -39,7 +40,7 @@ first failure:
   2. go vet ./...
   3. go test -race with a cover profile; JUnit and Cobertura reports in
      dist/reports (-race only with cgo and a C compiler)
-  4. tenon audit (arrives in v0.7)
+  4. tenon audit, its SARIF report in <out>/reports/audit.sarif
   5. tenon build for each target of tenon.yaml, with build.max-size
   6. on a tag in CI: tenon release, push the image, and publish the
      release on GitHub, GitLab or Forgejo/Gitea; elsewhere dist/ only.
@@ -59,15 +60,17 @@ Options:
 		fs.Usage()
 		return fmt.Errorf("tenon ci: unexpected argument %q", fs.Arg(0))
 	}
-	return runCI(ctx, ciOptions{Dir: *dir, Out: *out, SkipTests: *skipTests, Env: ci.Detect(os.Getenv)}, stdout, stderr)
+	return runCI(ctx, ciOptions{Dir: *dir, Out: *out, SkipTests: *skipTests, Offline: *offline, Env: ci.Detect(os.Getenv)}, stdout, stderr)
 }
 
 // ciOptions are the options of tenon ci.
 type ciOptions struct {
 	Dir, Out  string
 	SkipTests bool
-	Env       ci.Env
-	HTTP      *http.Client // nil means http.DefaultClient
+	// Offline audits without network: govulncheck and OSV are skipped.
+	Offline bool
+	Env     ci.Env
+	HTTP    *http.Client // nil means http.DefaultClient
 }
 
 // runCI runs the steps of tenon ci.
@@ -128,7 +131,9 @@ func runCI(ctx context.Context, o ciOptions, stdout, stderr io.Writer) error {
 	}
 
 	step("audit")
-	fmt.Fprintln(stdout, "tenon audit arrives in v0.7")
+	if _, err := runAudit(ctx, auditOptions{Dir: p.Dir, Offline: o.Offline, SARIF: filepath.Join(reports, "audit.sarif")}, stdout); err != nil {
+		return err
+	}
 
 	_, statErr := os.Stat(filepath.Join(p.Dir, project.FileName))
 	if o.Env.Tag == "" || statErr != nil {
@@ -167,6 +172,7 @@ func runCI(ctx context.Context, o ciOptions, stdout, stderr io.Writer) error {
 	res, err := runRelease(ctx, releaseOptions{
 		Dir: p.Dir, Out: outDir, ReleaseURL: ciReleaseURL(p, o.Env), Version: o.Env.Tag,
 		Push: p.Build.Outputs.Image != nil, PushClient: ciPushClient(o.Env),
+		SkipAudit: "ran in the audit step", Offline: o.Offline,
 	}, stdout, stderr)
 	if werr := writeTree(reports, saved); err == nil {
 		err = werr

@@ -103,3 +103,17 @@ func TestMatchGlob(t *testing.T) {
 		}
 	}
 }
+
+// TestScanBinary: in a Go binary, strings sit end to end with no
+// separator, so the formats match without word boundaries.
+func TestScanBinary(t *testing.T) {
+	s := samples()["GitHub token"]
+	b := []byte("\x00\x01runtime.mainabc" + s + "net/httpGET\x00")
+	fs := ScanBinary("linux_amd64/app", b)
+	if len(fs) != 1 || fs[0].Rule != "secret" || fs[0].File != "linux_amd64/app" || fs[0].Line != 0 || !strings.HasPrefix(fs[0].Message, "GitHub token") {
+		t.Errorf("%+v", fs)
+	}
+	if fs := ScanBinary("app", []byte("\x00ghp_tooshort\x00AKIA\x00")); len(fs) != 0 {
+		t.Errorf("false positives: %+v", fs)
+	}
+}

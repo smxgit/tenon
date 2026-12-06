@@ -20,6 +20,7 @@ var errRollback = errors.New("roll back")
 func runRepositories(t *testing.T, db *data.DB) {
 	ctx := t.Context()
 	for _, s := range repotest.Tables(db.Dialect().Name()) {
+		//tenon:allow sql-concat constant CREATE TABLE statements of the test schema
 		if _, err := db.Exec(ctx, s); err != nil {
 			t.Fatal(err)
 		}

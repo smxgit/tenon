@@ -156,3 +156,24 @@ func TestPlaceholders(t *testing.T) {
 		}
 	}
 }
+
+// TestRepositoryExistsInline: Exists methods pass their constant query to
+// QueryRow themselves, so that tenon audit's sql-concat rule finds no
+// query passed through a helper.
+func TestRepositoryExistsInline(t *testing.T) {
+	dir := moduleDir(t)
+	write(t, dir, "a.go", repoPrelude+"\n//tenon:repository notes\ntype Repo interface {\n\tdata.CRUD[Note, uuid.UUID]\n\tExistsByOwner(ctx context.Context, o string) (bool, error)\n}\n")
+	b, err := Generate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Contains(s, "tenonExists") {
+		t.Error("a helper receives the query")
+	}
+	for _, want := range []string{`r.db.QueryRow(ctx, "SELECT 1 FROM notes WHERE id = ?", id).Scan(&one)`, `r.db.QueryRow(ctx, "SELECT 1 FROM notes WHERE owner = ? LIMIT 1", o).Scan(&one)`, "errors.Is(err, data.ErrNotFound)"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("generated code lacks %s", want)
+		}
+	}
+}

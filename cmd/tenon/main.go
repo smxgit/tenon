@@ -51,6 +51,7 @@ func main() {
 const usage = `Usage: tenon <command> [arguments]
 
 Commands:
+  audit     check the application before it ships: rules, vulnerabilities, secrets, licences
   build     write a minimal, reproducible binary (tenon.yaml)
   cert      install the local CA for server.tls.mode local
   ci        run the CI pipeline: checks, tests, build; on a tag, release and publish
@@ -76,6 +77,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return flag.ErrHelp
 	}
 	switch args[0] {
+	case "audit":
+		return auditCmd(ctx, args[1:], stdout, stderr)
 	case "build":
 		return buildCmd(ctx, args[1:], stdout, stderr)
 	case "ci":

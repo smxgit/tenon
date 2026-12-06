@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/smxgit/tenon/internal/audit"
 	"github.com/smxgit/tenon/internal/build"
 	"github.com/smxgit/tenon/internal/manifest"
 	"github.com/smxgit/tenon/internal/oci"
@@ -33,6 +34,8 @@ func releaseCmd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	out := fs.String("out", "dist", "the output directory, relative to the module; emptied first")
 	push := fs.Bool("push", false, "push the image to build.outputs.image.repository")
 	releaseURL := fs.String("release-url", "", "where the release files are downloaded, overriding release.url; {{version}} is the tag")
+	skipAudit := fs.Bool("skip-audit", false, "do not run tenon audit first (printed)")
+	offline := fs.Bool("offline", false, "audit without network: govulncheck and OSV become warnings")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, `Usage: tenon release [options]
 
@@ -55,7 +58,11 @@ Options:
 		fs.Usage()
 		return fmt.Errorf("tenon release: unexpected argument %q", fs.Arg(0))
 	}
-	_, err := runRelease(ctx, releaseOptions{Dir: *dir, Out: *out, ReleaseURL: *releaseURL, Push: *push}, stdout, stderr)
+	o := releaseOptions{Dir: *dir, Out: *out, ReleaseURL: *releaseURL, Push: *push, Offline: *offline}
+	if *skipAudit {
+		o.SkipAudit = "--skip-audit"
+	}
+	_, err := runRelease(ctx, o, stdout, stderr)
 	return err
 }
 
@@ -70,6 +77,10 @@ type releaseOptions struct {
 	// PushClient returns the client that pushes to a registry;
 	// nil means oci.NewPushClient.
 	PushClient func(registry string) *oci.Client
+	// SkipAudit, when set, is why tenon audit does not run first; it is
+	// printed. Offline audits without network.
+	SkipAudit string
+	Offline   bool
 }
 
 // releaseResult is what a release wrote.
@@ -125,6 +136,11 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 	if !build.Owns(outDir) {
 		return nil, fmt.Errorf("%s was not written by tenon build: move its files, or choose another --out", outDir)
 	}
+	if opts.SkipAudit != "" {
+		fmt.Fprintf(stdout, "audit skipped: %s\n", opts.SkipAudit)
+	} else if _, err := runAudit(ctx, auditOptions{Dir: p.Dir, Offline: opts.Offline}, stdout); err != nil {
+		return nil, err
+	}
 	if err := os.RemoveAll(outDir); err != nil {
 		return nil, err
 	}
@@ -162,6 +178,9 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 	if o.Image != nil {
 		images, index, err = buildImage(ctx, p, bins, version, mtime)
 		if err != nil {
+			return nil, err
+		}
+		if err := scanImage(p, bins, outDir); err != nil {
 			return nil, err
 		}
 		if err := oci.WriteLayout(filepath.Join(outDir, "image"), index, images, version); err != nil {
@@ -488,4 +507,22 @@ func writeManifests(p *project.Project, bins []build.Result, archives []string, 
 		dirs = append(dirs, filepath.Join(outDir, set.dir))
 	}
 	return dirs, nil
+}
+
+// scanImage looks for secrets in what the release adds to the image: the
+// binaries of its platforms. The base image is the user's choice, pinned
+// by digest: it is not scanned.
+func scanImage(p *project.Project, bins []build.Result, outDir string) error {
+	for _, t := range p.Build.Outputs.Image.Platforms {
+		i := slices.IndexFunc(bins, func(r build.Result) bool { return r.Target == t })
+		b, err := os.ReadFile(bins[i].Path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(outDir, bins[i].Path)
+		if fs := audit.ScanBinary(filepath.ToSlash(rel), b); len(fs) > 0 {
+			return fmt.Errorf("image layer: %s %s: the image is not pushed; remove the secret from the code or its embedded files", fs[0].File, fs[0].Message)
+		}
+	}
+	return nil
 }

@@ -167,7 +167,12 @@ func (r *tenonCounterRepo) Count(ctx context.Context) (int64, error) {
 
 // ExistsByID implements CounterRepo.ExistsByID.
 func (r *tenonCounterRepo) ExistsByID(ctx context.Context, id int64) (bool, error) {
-	return tenonExists(ctx, r.db, "SELECT 1 FROM repo_counters WHERE id = ?", id)
+	var one int64
+	err := r.db.QueryRow(ctx, "SELECT 1 FROM repo_counters WHERE id = ?", id).Scan(&one)
+	if errors.Is(err, data.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // DeleteByID implements CounterRepo.DeleteByID.
@@ -239,7 +244,12 @@ func (r *tenonItemRepo) Count(ctx context.Context) (int64, error) {
 
 // ExistsByID implements ItemRepo.ExistsByID.
 func (r *tenonItemRepo) ExistsByID(ctx context.Context, id uuid.UUID) (bool, error) {
-	return tenonExists(ctx, r.db, "SELECT 1 FROM repo_items WHERE id = ?", id)
+	var one int64
+	err := r.db.QueryRow(ctx, "SELECT 1 FROM repo_items WHERE id = ?", id).Scan(&one)
+	if errors.Is(err, data.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // DeleteByID implements ItemRepo.DeleteByID.
@@ -319,7 +329,12 @@ func (r *tenonItemRepo) DeleteByOwner(ctx context.Context, owner string) (int64,
 
 // ExistsByTitle implements ItemRepo.ExistsByTitle.
 func (r *tenonItemRepo) ExistsByTitle(ctx context.Context, title string) (bool, error) {
-	return tenonExists(ctx, r.db, "SELECT 1 FROM repo_items WHERE title = ? LIMIT 1", title)
+	var one int64
+	err := r.db.QueryRow(ctx, "SELECT 1 FROM repo_items WHERE title = ? LIMIT 1", title).Scan(&one)
+	if errors.Is(err, data.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // FindByDueBefore implements ItemRepo.FindByDueBefore.
@@ -422,14 +437,4 @@ func (r *tenonItemRepo) Scored(ctx context.Context, min float64) ([]Item, error)
 // Titled implements ItemRepo.Titled.
 func (r *tenonItemRepo) Titled(ctx context.Context, title string) (Item, error) {
 	return data.OneNamed(ctx, r.db, tenonNamedItem, "SELECT id, title FROM repo_items WHERE title = ?", title)
-}
-
-// tenonExists reports whether a query returns a row.
-func tenonExists(ctx context.Context, db *data.DB, q string, args ...any) (bool, error) {
-	var one int64
-	err := db.QueryRow(ctx, q, args...).Scan(&one)
-	if errors.Is(err, data.ErrNotFound) {
-		return false, nil
-	}
-	return err == nil, err
 }

@@ -51,7 +51,7 @@ func doctorCmd(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	if fs.NArg() == 1 {
 		pkg = fs.Arg(0)
 	}
-	failed, err := doctor(ctx, pkg, *profile, stdout, stderr)
+	failed, err := doctor(ctx, "", pkg, *profile, stdout, stderr)
 	if err != nil {
 		return err
 	}
@@ -61,13 +61,14 @@ func doctorCmd(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	return nil
 }
 
-// doctor prints its checks to w and reports whether one failed.
-func doctor(ctx context.Context, pkg, profile string, w, stderr io.Writer) (bool, error) {
-	failed, err := checkGo(ctx, w)
+// doctor prints its checks to w and reports whether one failed; dir is
+// the module ("" for the current directory).
+func doctor(ctx context.Context, dir, pkg, profile string, w, stderr io.Writer) (bool, error) {
+	failed, err := checkGo(ctx, dir, w)
 	if err != nil {
 		return false, err
 	}
-	out, err := runApp(ctx, pkg, profile, "TENON_INSPECT=doctor", stderr)
+	out, err := runApp(ctx, dir, pkg, profile, "TENON_INSPECT=doctor", stderr)
 	if err != nil {
 		return false, err
 	}
@@ -79,8 +80,9 @@ func doctor(ctx context.Context, pkg, profile string, w, stderr io.Writer) (bool
 }
 
 // checkGo compares the Go version with the go line of go.mod.
-func checkGo(ctx context.Context, w io.Writer) (bool, error) {
+func checkGo(ctx context.Context, dir string, w io.Writer) (bool, error) {
 	cmd := exec.CommandContext(ctx, "go", "env", "GOVERSION", "GOMOD")
+	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
 		return false, fmt.Errorf("go env: %w", err)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"regexp"
 	"slices"
@@ -13,13 +14,17 @@ import (
 var RuleIDs = []string{"sql-concat", "tls-insecure", "weak-rand", "raw-html", "server-timeouts", "method-by-name"}
 
 var (
-	queryMethods = []string{"Exec", "Query", "QueryRow", "ExecContext", "QueryContext", "QueryRowContext", "Prepare", "PrepareContext"}
-	queryPkgs    = []string{"database/sql", "github.com/smxgit/tenon/data"}
-	randPkgs     = []string{"math/rand", "math/rand/v2"}
-	secretName   = regexp.MustCompile(`(?i)token|secret|key|nonce|password|session|csrf|otp`)
-	rawTypes     = []string{"HTML", "JS", "URL", "CSS", "HTMLAttr"}
-	serveFuncs   = []string{"ListenAndServe", "ListenAndServeTLS", "Serve", "ServeTLS"}
+	// The query APIs: their functions and methods take the SQL text as a
+	// string parameter named query. Tenon's data package is one: inside
+	// it, queries are passed through or read from migration files.
+	queryPkgs  = []string{"database/sql", dataPkg}
+	randPkgs   = []string{"math/rand", "math/rand/v2"}
+	secretName = regexp.MustCompile(`(?i)token|secret|key|nonce|password|session|csrf|otp`)
+	rawTypes   = []string{"HTML", "JS", "URL", "CSS", "HTMLAttr"}
+	serveFuncs = []string{"ListenAndServe", "ListenAndServeTLS", "Serve", "ServeTLS"}
 )
+
+const dataPkg = "github.com/smxgit/tenon/data"
 
 // Rules runs Tenon's security rules on the packages.
 func Rules(pkgs []*Package) []Finding {
@@ -82,10 +87,21 @@ func (r *ruler) isConst(e ast.Expr) bool {
 	if tv, ok := r.p.Info.Types[e]; ok && tv.Value != nil {
 		return true
 	}
-	// fmt.Sprintf of constants only builds a constant string.
-	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok {
-		if fn := r.callee(call); fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "fmt" && fn.Name() == "Sprintf" {
-			return !slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return !r.isConst(a) })
+	switch e := ast.Unparen(e).(type) {
+	case *ast.BinaryExpr:
+		return e.Op == token.ADD && r.isConst(e.X) && r.isConst(e.Y)
+	case *ast.CallExpr:
+		fn := r.callee(e)
+		if fn == nil || fn.Pkg() == nil {
+			return false
+		}
+		switch {
+		case fn.Pkg().Path() == "fmt" && fn.Name() == "Sprintf":
+			// fmt.Sprintf of constants only builds a constant string.
+			return !slices.ContainsFunc(e.Args, func(a ast.Expr) bool { return !r.isConst(a) })
+		case fn.Pkg().Path() == dataPkg && fn.Name() == "InList":
+			// The column and placeholders: constant but for their count.
+			return len(e.Args) > 0 && r.isConst(e.Args[0])
 		}
 	}
 	return false
@@ -154,7 +170,7 @@ func (r *ruler) call(call *ast.CallExpr, stack []ast.Node) {
 	sig, _ := fn.Type().(*types.Signature)
 	recv := sig != nil && sig.Recv() != nil
 	switch {
-	case slices.Contains(queryPkgs, pkg) && recv && slices.Contains(queryMethods, name):
+	case slices.Contains(queryPkgs, pkg) && r.p.Path != dataPkg:
 		if q := queryArg(sig, call); q != nil && !r.isConst(q) {
 			r.report(call, "sql-concat", "the query of %s is built at run time: pass values as arguments (?) instead", name)
 		}
@@ -171,14 +187,16 @@ func (r *ruler) call(call *ast.CallExpr, stack []ast.Node) {
 	}
 }
 
-// queryArg returns the argument passed as the first string parameter.
+// queryArg returns the argument passed as the string parameter named
+// query, if the function has one.
 func queryArg(sig *types.Signature, call *ast.CallExpr) ast.Expr {
+	if sig == nil {
+		return nil
+	}
 	for i := range sig.Params().Len() {
-		if b, ok := sig.Params().At(i).Type().(*types.Basic); ok && b.Kind() == types.String {
-			if i < len(call.Args) {
-				return call.Args[i]
-			}
-			return nil
+		p := sig.Params().At(i)
+		if b, ok := p.Type().(*types.Basic); ok && b.Kind() == types.String && p.Name() == "query" && i < len(call.Args) {
+			return call.Args[i]
 		}
 	}
 	return nil

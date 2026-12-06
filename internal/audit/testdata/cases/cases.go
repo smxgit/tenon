@@ -28,6 +28,17 @@ func queries(ctx context.Context, db *sql.DB, tx *sql.Tx, tdb *data.DB, name str
 	const base = "SELECT * FROM t"
 	db.Query(base+" WHERE id = ?", n)
 	tdb.Exec(ctx, "UPDATE t SET n = ?", n)
+	ids := []any{1, 2}
+	tdb.Query(ctx, "SELECT * FROM t WHERE "+data.InList("id", len(ids), false), ids...)
+	tdb.Query(ctx, "SELECT * FROM t WHERE "+data.InList(name, len(ids), false), ids...) // want sql-concat
+	scan := func(r data.Row, n *int) error { return r.Scan(n) }
+	data.All(ctx, tdb, scan, "SELECT n FROM t WHERE name = '"+name+"'") // want sql-concat
+	data.All(ctx, tdb, scan, "SELECT n FROM t WHERE name = ?", name)
+}
+
+// exists forwards its query: callers are not checked, so it is reported.
+func exists(ctx context.Context, tdb *data.DB, q string) error {
+	return tdb.QueryRow(ctx, q).Scan() // want sql-concat
 }
 
 var insecure = &tls.Config{InsecureSkipVerify: true} // want tls-insecure

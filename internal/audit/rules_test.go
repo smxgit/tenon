@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"fmt"
+	"go/ast"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,5 +47,30 @@ func TestRules(t *testing.T) {
 	want := wants(t, "testdata/cases")
 	if !slices.Equal(got, want) {
 		t.Errorf("got\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+// TestRulesOnTenon: Tenon's own packages, generated code included, pass
+// its rules; an exception needs a reason in the code.
+func TestRulesOnTenon(t *testing.T) {
+	if testing.Short() {
+		t.Skip("type-checks the whole module")
+	}
+	pkgs, findings, err := LoadPackages(context.Background(), "../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range findings {
+		t.Errorf("load: %+v", f)
+	}
+	var files []*ast.File
+	for _, p := range pkgs {
+		files = append(files, p.Files...)
+	}
+	allows, bad := Allows(pkgs[0].Fset, files, append(slices.Clone(RuleIDs), "secret"), pkgs[0].Root)
+	for _, f := range append(bad, Apply(Rules(pkgs), allows)...) {
+		if f.Allowed == "" {
+			t.Errorf("%s:%d %s: %s", f.File, f.Line, f.Rule, f.Message)
+		}
 	}
 }

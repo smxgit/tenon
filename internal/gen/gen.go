@@ -413,8 +413,6 @@ type generator struct {
 	json    *jsonGen // nil when the package has no handler
 	repos   *repoGen // nil when the package has no repository
 	inits   strings.Builder
-	// needExists is set when a repository method uses tenonExists.
-	needExists bool
 }
 
 // importPath records an import and returns the name the generated file

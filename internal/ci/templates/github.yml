@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   packages: write
+  security-events: write
 jobs:
   ci:
     runs-on: ubuntu-latest
@@ -21,6 +22,10 @@ jobs:
       - run: go tool tenon ci
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: github/codeql-action/upload-sarif@v4
+        if: ${{ !cancelled() && hashFiles('dist/reports/audit.sarif') != '' }}
+        with:
+          sarif_file: dist/reports/audit.sarif
       - uses: actions/upload-artifact@v7
         if: always()
         with:

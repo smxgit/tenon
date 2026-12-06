@@ -15,10 +15,12 @@ import (
 )
 
 // secretKinds are the known secret formats: no entropy guessing.
-var secretKinds = []struct {
+type secretKind struct {
 	kind string
 	re   *regexp.Regexp
-}{
+}
+
+var secretKinds = []secretKind{
 	{"private key", regexp.MustCompile(`-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----`)},
 	{"AWS access key", regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)},
 	{"GitHub token", regexp.MustCompile(`\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{36}\b`)},
@@ -27,6 +29,31 @@ var secretKinds = []struct {
 	{"Slack token", regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`)},
 	{"Stripe live key", regexp.MustCompile(`\b[sr]k_live_[A-Za-z0-9]{24,}`)},
 	{"Google API key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`)},
+}
+
+// binaryKinds are secretKinds without word boundaries: a binary stores
+// its strings end to end.
+var binaryKinds = func() []secretKind {
+	out := make([]secretKind, len(secretKinds))
+	for i, k := range secretKinds {
+		out[i] = secretKind{k.kind, regexp.MustCompile(strings.ReplaceAll(k.re.String(), `\b`, ""))}
+	}
+	return out
+}()
+
+// ScanBinary reports the known secret formats in a compiled file, such as
+// the binary an image ships; findings have no line.
+func ScanBinary(name string, b []byte) []Finding {
+	var out []Finding
+	seen := map[string]bool{}
+	for _, k := range binaryKinds {
+		if !seen[k.kind] && k.re.Match(b) {
+			seen[k.kind] = true
+			out = append(out, Finding{Check: "secrets", Rule: "secret", File: name, Blocking: true,
+				Message: k.kind + " compiled into the binary"})
+		}
+	}
+	return out
 }
 
 const allowSecret = "tenon:allow secret"
