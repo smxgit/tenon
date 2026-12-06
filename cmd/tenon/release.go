@@ -328,6 +328,10 @@ func writePackages(p *project.Project, bins []build.Result, version string, mtim
 			Description: pk.Description, License: pk.License, Homepage: pk.Homepage, Service: pk.Service, Mtime: mtime}
 		for _, format := range pk.Formats {
 			v, err := pkg.Version(format, version)
+			if err != nil && format == "apk" {
+				fmt.Fprintf(stderr, "tenon release: no apk for %s: %v\n", b.Target, err)
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -374,6 +378,8 @@ func writeManifests(p *project.Project, bins []build.Result, archives []string, 
 			d.Database = "postgres"
 		case bytes.Contains(mod, []byte("github.com/smxgit/tenon/starters/mysql")):
 			d.Database = "mysql"
+		case bytes.Contains(mod, []byte("github.com/smxgit/tenon/starters/sqlite")):
+			d.Database = "sqlite"
 		}
 	}
 	var dirs []string

@@ -1,4 +1,5 @@
-replicaCount: 2
+[[if .SQLite]]# SQLite is a file of the pod: one replica, on a volume.
+replicaCount: 1[[else]]replicaCount: 2[[end]]
 image:
   repository: [[.Repository]]
   tag: [[quote .Tag]]
@@ -13,8 +14,11 @@ service:
 resources:
   requests: { cpu: 50m, memory: 32Mi }
   limits: { memory: 128Mi }
+persistence:
+  enabled: [[.SQLite]]
+  size: 1Gi
 autoscaling:
-  enabled: true
+  enabled: false
   minReplicas: 2
   maxReplicas: 10
   targetCPUUtilizationPercentage: 70

@@ -96,3 +96,44 @@ func TestDeploy(t *testing.T) {
 		t.Errorf("systemd and launchd need no image: %v", err)
 	}
 }
+
+func TestDeploySQLiteAndTmp(t *testing.T) {
+	d := data()
+	d.Migrations, d.Database = true, "sqlite"
+	files, err := Deploy(d, []string{"kustomize", "helm", "compose"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := string(files["kustomize/base/deployment.yaml"])
+	for _, want := range []string{"replicas: 1", "type: Recreate", "claimName: shop-data", "mountPath: /tmp"} {
+		if !strings.Contains(dep, want) {
+			t.Errorf("sqlite deployment lacks %q:\n%s", want, dep)
+		}
+	}
+	if files["kustomize/base/pvc.yaml"] == nil || files["kustomize/base/hpa.yaml"] != nil || files["kustomize/overlays/dev/hpa.yaml"] != nil {
+		t.Error("sqlite: want a PVC and no HPA")
+	}
+	if k := string(files["kustomize/base/kustomization.yaml"]); strings.Contains(k, "hpa.yaml") || !strings.Contains(k, "pvc.yaml") {
+		t.Errorf("kustomization:\n%s", k)
+	}
+	v := string(files["helm/shop/values.yaml"])
+	for _, want := range []string{"replicaCount: 1", "persistence:\n  enabled: true", "autoscaling:\n  enabled: false"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("values lack %q:\n%s", want, v)
+		}
+	}
+	if files["helm/shop/templates/pvc.yaml"] == nil {
+		t.Error("helm pvc template")
+	}
+	if c := string(files["compose.yaml"]); !strings.Contains(c, "tmpfs: [/tmp]") || strings.Contains(c, "image: postgres") {
+		t.Errorf("compose:\n%s", c)
+	}
+	d.Database = "postgres"
+	files, _ = Deploy(d, []string{"kustomize", "helm"})
+	if !strings.Contains(string(files["kustomize/base/deployment.yaml"]), "mountPath: /tmp") || files["kustomize/base/hpa.yaml"] == nil {
+		t.Error("postgres deployment: /tmp or HPA")
+	}
+	if v := string(files["helm/shop/values.yaml"]); !strings.Contains(v, "autoscaling:\n  enabled: false") || !strings.Contains(v, "replicaCount: 2") {
+		t.Errorf("values:\n%s", v)
+	}
+}

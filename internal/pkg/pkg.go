@@ -255,6 +255,8 @@ adduser -S -D -H -h /var/lib/%[1]s -s /sbin/nologin -G %[1]s -g %[1]s %[1]s 2>/d
 exit 0
 `, p),
 			".post-install": []byte("#!/bin/sh\n" + own + "exit 0\n"),
+			// apk resets the owner of /var/lib/<name> on upgrades.
+			".post-upgrade": fmt.Appendf(nil, "#!/bin/sh\n%src-service %s --ifstarted restart 2>/dev/null\nexit 0\n", own, p),
 			".pre-deinstall": fmt.Appendf(nil, `#!/bin/sh
 rc-service %[1]s stop 2>/dev/null
 rc-update del %[1]s 2>/dev/null
@@ -271,7 +273,14 @@ if ! getent passwd %[1]s >/dev/null; then
 	useradd --system --gid %[1]s --home-dir /var/lib/%[1]s --no-create-home --shell /usr/sbin/nologin --comment %[1]s %[1]s
 fi
 `, p)
-	post := "#!/bin/sh\nset -e\n" + own + "if [ -d /run/systemd/system ]; then\n\tsystemctl daemon-reload\nfi\n"
+	// upgraded tells an upgrade from an installation: deb configure
+	// gets the previous version, rpm the number of installed versions.
+	upgraded := `[ "$1" = configure ] && [ -n "$2" ]`
+	if format == "rpm" {
+		upgraded = `[ "$1" -ge 2 ]`
+	}
+	post := "#!/bin/sh\nset -e\n" + own + "if [ -d /run/systemd/system ]; then\n\tsystemctl daemon-reload\n" +
+		"\tif " + upgraded + "; then\n\t\tsystemctl try-restart " + p + ".service || true\n\tfi\nfi\n"
 	stop := fmt.Sprintf("\tif [ -d /run/systemd/system ]; then\n\t\tsystemctl disable --now %s.service || true\n\tfi\n", p)
 	if format == "rpm" {
 		return map[string][]byte{

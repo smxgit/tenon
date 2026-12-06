@@ -12,6 +12,7 @@ import (
 	"io"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/smxgit/tenon/internal/release"
 )
@@ -216,9 +217,14 @@ func RPM(w io.Writer, m Meta, bin []byte) error {
 	h.int32s(1112, 8) // RPMSENSE_EQUAL
 	h.strs(1113, []string{version + "-1"})
 	const rpmlib = 2 | 8 | 1<<24 // RPMSENSE_LESS | RPMSENSE_EQUAL | RPMSENSE_RPMLIB
-	h.strs(1049, []string{"rpmlib(CompressedFileNames)", "rpmlib(FileDigests)", "rpmlib(PayloadFilesHavePrefix)"})
-	h.int32s(1048, rpmlib, rpmlib, rpmlib)
-	h.strs(1050, []string{"3.0.4-1", "4.6.0-1", "4.0-1"})
+	reqs := []string{"rpmlib(CompressedFileNames)", "rpmlib(FileDigests)", "rpmlib(PayloadFilesHavePrefix)"}
+	reqVersions := []string{"3.0.4-1", "4.6.0-1", "4.0-1"}
+	if strings.Contains(version, "~") {
+		reqs, reqVersions = append(reqs, "rpmlib(TildeInVersions)"), append(reqVersions, "4.10.0-1")
+	}
+	h.strs(1049, reqs)
+	h.int32s(1048, slices.Repeat([]uint32{rpmlib}, len(reqs))...)
+	h.strs(1050, reqVersions)
 	h.str(1064, "4.16.0") // RPMVERSION of the format written
 	h.int32s(1095, devices...)
 	h.int32s(1096, inodes...)

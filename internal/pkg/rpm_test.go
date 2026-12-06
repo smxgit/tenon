@@ -180,3 +180,19 @@ func readCpio(t *testing.T, b []byte) map[string]string {
 		b = b[(off+size+3)&^3:]
 	}
 }
+
+func TestRPMTildeVersion(t *testing.T) {
+	m := meta()
+	m.Version = "v1.2.0-rc.1"
+	var b bytes.Buffer
+	if err := RPM(&b, m, []byte("binary")); err != nil {
+		t.Fatal(err)
+	}
+	p := b.Bytes()
+	_, n := readHeader(t, p[96:], 62)
+	n += (8 - n%8) % 8
+	main, _ := readHeader(t, p[96+n:], 63)
+	if !strings.Contains(strings.Join(main[1049].strs, ","), "rpmlib(TildeInVersions)") {
+		t.Errorf("requires %q", main[1049].strs)
+	}
+}

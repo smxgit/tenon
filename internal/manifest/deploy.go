@@ -105,6 +105,10 @@ func tree(d Data, dir, to, left, right string, out map[string][]byte) error {
 		if err != nil {
 			return err
 		}
+		if len(bytes.TrimSpace(b)) == 0 {
+			// The template does not apply to this project.
+			return nil
+		}
 		out[path.Join(to, strings.TrimSuffix(rel, ".tmpl"))] = b
 		return nil
 	})

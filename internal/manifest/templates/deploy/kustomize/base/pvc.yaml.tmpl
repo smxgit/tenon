@@ -1,0 +1,11 @@
+{{- if .SQLite -}}
+# The SQLite database of the single replica.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{.DNS}}-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: { storage: 1Gi }
+{{- end}}

@@ -186,3 +186,16 @@ func readTarGz(t *testing.T, b []byte) map[string]*tar.Header {
 		out[h.Name] = h
 	}
 }
+
+func TestScriptsUpgrade(t *testing.T) {
+	apk := Scripts(meta(), "apk")
+	if up := string(apk[".post-upgrade"]); !strings.Contains(up, "chown shop:shop /var/lib/shop") || !strings.Contains(up, "--ifstarted restart") {
+		t.Errorf("apk .post-upgrade: %q", up)
+	}
+	if post := string(Scripts(meta(), "deb")["postinst"]); !strings.Contains(post, "try-restart shop.service") || !strings.Contains(post, `-n "$2"`) {
+		t.Errorf("deb postinst: %q", post)
+	}
+	if post := string(Scripts(meta(), "rpm")["postin"]); !strings.Contains(post, "try-restart shop.service") || !strings.Contains(post, `"$1" -ge 2`) {
+		t.Errorf("rpm postin: %q", post)
+	}
+}

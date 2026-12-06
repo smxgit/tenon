@@ -1,3 +1,4 @@
+{{- if not .SQLite -}}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -11,3 +12,4 @@ spec:
       resource:
         name: cpu
         target: { type: Utilization, averageUtilization: 70 }
+{{- end}}

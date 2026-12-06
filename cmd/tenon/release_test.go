@@ -11,6 +11,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/smxgit/tenon/internal/build"
+	"github.com/smxgit/tenon/internal/project"
 )
 
 const releaseYAML = `release: { url: "https://example.com/dl/{{version}}" }
@@ -166,5 +170,19 @@ func TestReleasePush(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") {
 		t.Errorf("output:\n%s", out.String())
+	}
+}
+
+func TestWritePackagesSkipsApkPseudoVersion(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "app")
+	os.WriteFile(bin, []byte("binary"), 0o755)
+	p := &project.Project{Dir: dir, Name: "app"}
+	p.Build.Outputs.Packages = &project.Packages{Formats: []string{"deb", "rpm", "apk"}, Maintainer: "m", Description: "app"}
+	var stderr strings.Builder
+	paths, err := writePackages(p, []build.Result{{Target: project.Target{OS: "linux", Arch: "amd64"}, Path: bin}},
+		"v0.0.0-20261206083212-5c8df07a0dc8", time.Unix(0, 0), dir, &stderr)
+	if err != nil || len(paths) != 2 || !strings.Contains(stderr.String(), "apk") {
+		t.Errorf("paths %q, err %v, stderr %q", paths, err, stderr.String())
 	}
 }

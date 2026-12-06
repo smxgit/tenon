@@ -5,5 +5,7 @@ resources:
   - ../../base
 replicas:
   - { name: {{.DNS}}, count: 1 }
+{{- if not .SQLite}}
 patches:
   - path: hpa.yaml
+{{- end}}

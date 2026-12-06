@@ -10,4 +10,8 @@ resources:
   - deployment.yaml
   - service.yaml
   - pdb.yaml
+{{- if .SQLite}}
+  - pvc.yaml
+{{- else}}
   - hpa.yaml
+{{- end}}

@@ -1,10 +1,10 @@
 # Written by tenon release: docker compose -f compose.yaml up -d
-{{- if .Database}}
+{{- if .Server}}
 # Secrets are files next to this one:
 #   secrets/db.password       the database password
 #   secrets/datasource.url    {{if eq .Database "postgres"}}postgres://{{.DNS}}:PASSWORD@db:5432/{{.DNS}}?sslmode=disable{{else}}mysql://{{.DNS}}:PASSWORD@db:3306/{{.DNS}}{{end}}
 {{- else}}
-# Set the database URL, if any: TENON_DATASOURCE_URL below (sqlite:/data/{{.DNS}}.db).
+# The data volume holds /data (a SQLite database goes there).
 {{- end}}
 name: {{.DNS}}
 services:
@@ -13,17 +13,20 @@ services:
     restart: unless-stopped
     user: "65532:65532"
     read_only: true
+    tmpfs: [/tmp]
     ports: ["8080:8080"]
     environment:
       TENON_PROFILE: prod
-{{- if not .Database}}
+{{- if .SQLite}}
+      TENON_DATASOURCE_URL: sqlite:/data/{{.DNS}}.db
+{{- else if not .Server}}
       # TENON_DATASOURCE_URL: sqlite:/data/{{.DNS}}.db
 {{- end}}
     volumes: ["data:/data"]
-{{- if .Database}}
+{{- if .Server}}
     secrets: [datasource.url]
 {{- end}}
-{{- if or .Migrations .Database}}
+{{- if or .Migrations .Server}}
     depends_on:
 {{- if .Migrations}}
       migrate: { condition: service_completed_successfully }
@@ -36,11 +39,15 @@ services:
     image: {{.Image}}
     user: "65532:65532"
     read_only: true
+    tmpfs: [/tmp]
     environment:
       TENON_PROFILE: prod
       TENON_MIGRATE: up
+{{- if .SQLite}}
+      TENON_DATASOURCE_URL: sqlite:/data/{{.DNS}}.db
+{{- end}}
     volumes: ["data:/data"]
-{{- if .Database}}
+{{- if .Server}}
     secrets: [datasource.url]
     depends_on:
       db: { condition: service_healthy }
@@ -76,13 +83,13 @@ services:
       interval: 5s
       retries: 20
 {{- end}}
-{{- if .Database}}
+{{- if .Server}}
 secrets:
   datasource.url: { file: ./secrets/datasource.url }
   db.password: { file: ./secrets/db.password }
 {{- end}}
 volumes:
   data: {}
-{{- if .Database}}
+{{- if .Server}}
   db: {}
 {{- end}}

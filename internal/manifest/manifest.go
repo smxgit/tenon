@@ -42,9 +42,17 @@ type Data struct {
 	Assets []Asset
 	// Migrations tells whether the project has a migrations/ directory.
 	Migrations bool
-	// Database is postgres or mysql when the project uses that starter.
+	// Database is postgres, mysql or sqlite when the project uses that
+	// starter.
 	Database string
 }
+
+// Server tells a database server (postgres, mysql) from a file.
+func (d Data) Server() bool { return d.Database == "postgres" || d.Database == "mysql" }
+
+// SQLite tells whether the database is a file of the pod: one replica,
+// on a volume.
+func (d Data) SQLite() bool { return d.Database == "sqlite" }
 
 // Plain is the version without its leading v.
 func (d Data) Plain() string { return strings.TrimPrefix(d.Version, "v") }

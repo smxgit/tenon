@@ -8,6 +8,9 @@ spec:
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
   {{- end }}
+  {{- if .Values.persistence.enabled }}
+  strategy: { type: Recreate }
+  {{- end }}
   selector:
     matchLabels:
       {{- include "app.selector" . | nindent 6 }}
@@ -30,6 +33,12 @@ spec:
         - name: secrets
           secret: { secretName: {{ .Values.existingSecret }}, defaultMode: 0440, optional: true }
         - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim: { claimName: {{ include "app.name" . }}-data }
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
           emptyDir: {}
       {{- if .Values.migrations }}
       initContainers:
@@ -42,6 +51,7 @@ spec:
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -56,6 +66,7 @@ spec:
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
           ports:
             - { name: http, containerPort: 8080 }
             - { name: management, containerPort: 9090 }

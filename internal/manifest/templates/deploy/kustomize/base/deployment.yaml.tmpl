@@ -3,7 +3,13 @@ kind: Deployment
 metadata:
   name: {{.DNS}}
 spec:
+{{- if .SQLite}}
+  # SQLite is a file of the pod: one replica, replaced, not rolled.
+  replicas: 1
+  strategy: { type: Recreate }
+{{- else}}
   replicas: 2
+{{- end}}
   selector:
     matchLabels: { app.kubernetes.io/name: {{.DNS}} }
   template:
@@ -24,6 +30,12 @@ spec:
         - name: secrets
           secret: { secretName: {{.DNS}}-secrets, defaultMode: 0440, optional: true }
         - name: data
+{{- if .SQLite}}
+          persistentVolumeClaim: { claimName: {{.DNS}}-data }
+{{- else}}
+          emptyDir: {}
+{{- end}}
+        - name: tmp
           emptyDir: {}
 {{- if .Migrations}}
       # Migrations run before the application, with its own binary; the
@@ -37,6 +49,7 @@ spec:
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -50,6 +63,7 @@ spec:
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
           ports:
             - { name: http, containerPort: 8080 }
             - { name: management, containerPort: 9090 }
