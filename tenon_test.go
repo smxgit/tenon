@@ -469,3 +469,25 @@ func TestInspectDoctor(t *testing.T) {
 		t.Errorf("bad level: %v", err)
 	}
 }
+
+func TestDoctorListsUnknownKeys(t *testing.T) {
+	var out bytes.Buffer
+	err := RunContext(t.Context(), func(*App) error { return nil },
+		WithConfig(testConfig(baseYAML+"mail:\n  from: x\n", "TENON_INSPECT=doctor")),
+		WithLogOutput(io.Discard), WithInspectOutput(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"unknown":[{"key":"mail.from","origin":"application.yaml:7:9"}]`) {
+		t.Errorf("output %s lacks the unknown key", out.String())
+	}
+}
+
+func TestUnknownKeyStillFailsStartup(t *testing.T) {
+	err := RunContext(t.Context(), func(*App) error { return nil },
+		WithConfig(testConfig(baseYAML+"mail:\n  from: x\n", "TENON_INSPECT=routes")),
+		WithLogOutput(io.Discard), WithInspectOutput(io.Discard))
+	if err == nil || !strings.Contains(err.Error(), "unknown key mail.from") {
+		t.Errorf("err = %v", err)
+	}
+}

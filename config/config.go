@@ -465,12 +465,12 @@ func (c *Config) CheckUnused() error {
 	for _, k := range sortedKeys(c.tree) {
 		v := c.tree[k]
 		if !v.used && !v.lenient {
-			errs = append(errs, fmt.Errorf("%s: unknown key %s", v.origin, strings.Join(v.path, ".")))
+			errs = append(errs, &UnknownKeyError{Origin: v.origin, Key: strings.Join(v.path, ".")})
 		}
 	}
 	for _, e := range c.env {
 		if !e.matched && !e.lenient {
-			errs = append(errs, fmt.Errorf("%s: no configuration key matches this variable", e.origin))
+			errs = append(errs, &UnknownKeyError{Origin: e.origin, Var: e.name})
 		}
 	}
 	return errors.Join(errs...)
