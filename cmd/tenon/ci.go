@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -82,15 +83,19 @@ func runCI(ctx context.Context, o ciOptions, stdout, stderr io.Writer) error {
 		return err
 	}
 	step := func(name string) { fmt.Fprintf(stdout, "== %s\n", name) }
+	outDir := o.Out
+	if !filepath.IsAbs(outDir) {
+		outDir = filepath.Join(p.Dir, outDir)
+	}
+	if o.Env.Scheduled {
+		fmt.Fprintf(stdout, "tenon ci on %s, scheduled\n", o.Env.Platform)
+		return scheduledAudit(ctx, p.Dir, o.Offline, filepath.Join(outDir, "reports", "audit.sarif"), stdout)
+	}
 	switch e := o.Env; {
 	case e.Platform != "" && e.Tag != "":
 		fmt.Fprintf(stdout, "tenon ci on %s, tag %s\n", e.Platform, e.Tag)
 	case e.Platform != "":
 		fmt.Fprintf(stdout, "tenon ci on %s, branch %s\n", e.Platform, e.Branch)
-	}
-	outDir := o.Out
-	if !filepath.IsAbs(outDir) {
-		outDir = filepath.Join(p.Dir, outDir)
 	}
 
 	step("generate --check")
@@ -328,4 +333,57 @@ Options:
 	}
 	fmt.Fprintln(stdout, "wrote", path)
 	return nil
+}
+
+// scheduledAudit audits the latest v* tag of the repository holding dir:
+// the release people run, against today's vulnerabilities. The tag is
+// checked out in a temporary worktree, and the audit runs in the same
+// subdirectory of it as dir. Without a v* tag, dir itself is audited.
+func scheduledAudit(ctx context.Context, dir string, offline bool, sarif string, stdout io.Writer) error {
+	gitOut := func(dir string, args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = dir
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		b, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	tags, err := gitOut(dir, "tag", "--list", "v*", "--sort=-version:refname")
+	if err != nil {
+		return err
+	}
+	tag, _, _ := strings.Cut(tags, "\n")
+	auditDir := dir
+	if tag == "" {
+		fmt.Fprintln(stdout, "scheduled: no v* tag, audit of the checkout")
+	} else {
+		top, err := gitOut(dir, "rev-parse", "--show-toplevel")
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(realPath(top), realPath(dir))
+		if err != nil {
+			return err
+		}
+		tmp, err := os.MkdirTemp("", "tenon-audit-")
+		if err != nil {
+			return err
+		}
+		wt := filepath.Join(tmp, "tree")
+		if _, err := gitOut(dir, "worktree", "add", "--detach", "--quiet", wt, tag); err != nil {
+			os.RemoveAll(tmp)
+			return err
+		}
+		defer func() {
+			gitOut(dir, "worktree", "remove", "--force", wt)
+			os.RemoveAll(tmp)
+		}()
+		auditDir = filepath.Join(wt, rel)
+		fmt.Fprintf(stdout, "scheduled: audit of %s\n", tag)
+	}
+	_, err = runAudit(ctx, auditOptions{Dir: auditDir, Offline: offline, SARIF: sarif}, stdout)
+	return err
 }

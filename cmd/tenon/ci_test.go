@@ -207,3 +207,64 @@ func TestCITagWithoutYAML(t *testing.T) {
 		t.Errorf("output:\n%s", out.String())
 	}
 }
+
+// TestCIScheduled: a scheduled pipeline audits the latest v* tag in a
+// worktree, the application in the same subdirectory, and nothing else.
+func TestCIScheduled(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go and git")
+	}
+	repo := t.TempDir()
+	app := filepath.Join(repo, "app")
+	if err := os.CopyFS(app, os.DirFS("../../internal/build/testdata/app")); err != nil {
+		t.Fatal(err)
+	}
+	g := func(args ...string) {
+		t.Helper()
+		if err := git(repo, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g("init", "-q")
+	g("add", "-A")
+	g("commit", "-qm", "init")
+	g("tag", "v1.0.0")
+	// A committed signing key after the tag: the audit of HEAD fails.
+	os.WriteFile(filepath.Join(app, "notes.txt"), []byte("ml-dsa-65 "+strings.Repeat("A", 43)+"=\n"), 0o644)
+	g("add", "-A")
+	g("commit", "-qm", "secret")
+	env := ci.Env{Platform: "github", Branch: "main", Scheduled: true}
+	ciRun := func() (string, error) {
+		var out strings.Builder
+		err := runCI(context.Background(), ciOptions{Dir: app, Out: "dist", Offline: true, Env: env}, &out, &out)
+		return out.String(), err
+	}
+	worktrees := func() int {
+		cmd := exec.Command("git", "worktree", "list")
+		cmd.Dir = repo
+		b, _ := cmd.Output()
+		return strings.Count(string(b), "\n")
+	}
+	out, err := ciRun()
+	if err != nil || !strings.Contains(out, "scheduled: audit of v1.0.0") || strings.Contains(out, "== go vet") {
+		t.Errorf("tag v1.0.0: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(app, "dist", "reports", "audit.sarif")); err != nil {
+		t.Errorf("SARIF report: %v", err)
+	}
+	if n := worktrees(); n != 1 {
+		t.Errorf("%d worktrees left", n)
+	}
+	g("tag", "v1.1.0")
+	if out, err := ciRun(); err == nil || !strings.Contains(out, "scheduled: audit of v1.1.0") {
+		t.Errorf("tag v1.1.0 with a secret: %v\n%s", err, out)
+	}
+	if n := worktrees(); n != 1 {
+		t.Errorf("%d worktrees left after a failure", n)
+	}
+	g("tag", "-d", "v1.0.0")
+	g("tag", "-d", "v1.1.0")
+	if out, err := ciRun(); err == nil || !strings.Contains(out, "scheduled: no v* tag, audit of the checkout") {
+		t.Errorf("no tag: %v\n%s", err, out)
+	}
+}
