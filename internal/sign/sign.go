@@ -23,8 +23,16 @@ const (
 	ContextImage = "tenon-image-v1"
 )
 
-// MediaType is the artifact type of a signature pushed as an OCI referrer.
+// MediaType is the media type of a signature: the layer of the OCI
+// referrer that attaches it to an image.
 const MediaType = "application/vnd.tenon.signature.v1+json"
+
+// ArtifactType is the artifactType of that referrer's manifest. Some
+// registries (GitLab's) refuse a manifest whose artifactType they do not
+// know, while accepting any layer type: the signature is JSON. tenon
+// verify also reads referrers whose artifactType is MediaType, as
+// releases before v0.7.0 pushed them; the signature check decides.
+const ArtifactType = "application/json"
 
 const (
 	privateHeader   = "tenon-signing-key v1"

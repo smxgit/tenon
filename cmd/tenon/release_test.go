@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/smxgit/tenon/internal/build"
+	"github.com/smxgit/tenon/internal/oci"
 	"github.com/smxgit/tenon/internal/project"
 	"github.com/smxgit/tenon/internal/sign"
 )
@@ -564,5 +565,37 @@ func TestReleaseVulns(t *testing.T) {
 	}
 	if got, err := verify("--key", filepath.Join(dir, "tenon.pub"), dist); err != nil {
 		t.Errorf("verify: %v\n%s", err, got)
+	}
+}
+
+// TestReferrerTypesKnownToGitLab: GitLab's registry refuses a manifest
+// whose media type, artifactType or config type it does not know (its
+// layers may have any type). The referrers a release pushes use types
+// from its list (gitlab-org/container-registry, media_types migrations).
+func TestReferrerTypesKnownToGitLab(t *testing.T) {
+	known := map[string]bool{
+		oci.MediaTypeManifest: true, oci.MediaTypeEmpty: true,
+		"application/json": true, "application/vnd.cyclonedx+json": true,
+	}
+	subject := oci.NewBlob(oci.MediaTypeManifest, []byte("{}"))
+	for name, r := range map[string]oci.Referrer{
+		"signature": signatureReferrer([]byte(`{"format":"x"}`), subject),
+		"sbom":      sbomReferrer([]byte(`{}`), subject),
+	} {
+		var m struct {
+			MediaType    string `json:"mediaType"`
+			ArtifactType string `json:"artifactType"`
+			Config       struct {
+				MediaType string `json:"mediaType"`
+			} `json:"config"`
+		}
+		if err := json.Unmarshal(r.Manifest.Data, &m, json.RejectUnknownMembers(false)); err != nil {
+			t.Fatal(err)
+		}
+		for _, typ := range []string{m.MediaType, m.ArtifactType, m.Config.MediaType} {
+			if !known[typ] {
+				t.Errorf("%s referrer: GitLab does not know %q", name, typ)
+			}
+		}
 	}
 }

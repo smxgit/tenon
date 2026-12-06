@@ -146,11 +146,12 @@ type Referrer struct {
 	Blobs    []Blob
 }
 
-// NewReferrer returns the OCI 1.1 artifact manifest of artifact, whose
-// media type is artifactType, with subject as its subject.
-func NewReferrer(artifactType string, artifact []byte, subject Blob) Referrer {
+// NewReferrer returns the OCI 1.1 artifact manifest of artifact, with
+// subject as its subject: the manifest declares artifactType, and the
+// artifact is its one layer, of mediaType.
+func NewReferrer(artifactType, mediaType string, artifact []byte, subject Blob) Referrer {
 	empty := NewBlob(MediaTypeEmpty, []byte("{}"))
-	layer := NewBlob(artifactType, artifact)
+	layer := NewBlob(mediaType, artifact)
 	sub := subject.descriptor()
 	m := manifest{SchemaVersion: 2, MediaType: MediaTypeManifest, ArtifactType: artifactType,
 		Config: empty.descriptor(), Layers: []descriptor{layer.descriptor()}, Subject: &sub}

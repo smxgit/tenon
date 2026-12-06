@@ -237,7 +237,7 @@ func TestRealRegistry(t *testing.T) {
 	if err != nil || got.Manifest.Digest != imgs[0].Manifest.Digest {
 		t.Fatalf("pull: %v", err)
 	}
-	sbom := NewReferrer("application/vnd.cyclonedx+json", []byte(`{"bomFormat":"CycloneDX"}`), imgs[0].Manifest)
+	sbom := NewReferrer("application/vnd.cyclonedx+json", "application/vnd.cyclonedx+json", []byte(`{"bomFormat":"CycloneDX"}`), imgs[0].Manifest)
 	if err := c.PushReferrer(context.Background(), ref, sbom, imgs[0].Manifest); err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestCredentialsOnlyForPush(t *testing.T) {
 
 func TestNewReferrer(t *testing.T) {
 	_, imgs := twoImages(t)
-	ref := NewReferrer("application/vnd.cyclonedx+json", []byte(`{"bomFormat":"CycloneDX"}`), imgs[0].Manifest)
+	ref := NewReferrer("application/json", "application/vnd.cyclonedx+json", []byte(`{"bomFormat":"CycloneDX"}`), imgs[0].Manifest)
 	var m struct {
 		MediaType    string `json:"mediaType"`
 		ArtifactType string `json:"artifactType"`
@@ -332,7 +332,7 @@ func TestNewReferrer(t *testing.T) {
 	if err := json.Unmarshal(ref.Manifest.Data, &m); err != nil {
 		t.Fatal(err)
 	}
-	if ref.Manifest.MediaType != MediaTypeManifest || m.MediaType != MediaTypeManifest || m.ArtifactType != "application/vnd.cyclonedx+json" {
+	if ref.Manifest.MediaType != MediaTypeManifest || m.MediaType != MediaTypeManifest || m.ArtifactType != "application/json" || ref.ArtifactType != "application/json" {
 		t.Errorf("types %+v", m)
 	}
 	if m.Config.MediaType != "application/vnd.oci.empty.v1+json" || m.Config.Size != 2 || m.Config.Digest != Digest([]byte("{}")) {
@@ -365,7 +365,7 @@ func TestPushReferrer(t *testing.T) {
 			t.Fatal(err)
 		}
 		subject := imgs[0].Manifest
-		sbom := NewReferrer("application/vnd.cyclonedx+json", []byte(`{"sbom":1}`), subject)
+		sbom := NewReferrer("application/vnd.cyclonedx+json", "application/vnd.cyclonedx+json", []byte(`{"sbom":1}`), subject)
 		for range 2 {
 			if err := c.PushReferrer(context.Background(), ref, sbom, subject); err != nil {
 				t.Fatalf("api %v: %v", api, err)
@@ -404,7 +404,7 @@ func TestPushReferrer(t *testing.T) {
 			t.Errorf("fallback index %+v", ix.Manifests)
 		}
 		// Another referrer of the same subject joins the index.
-		other := NewReferrer("application/spdx+json", []byte(`{"spdx":1}`), subject)
+		other := NewReferrer("application/spdx+json", "application/spdx+json", []byte(`{"spdx":1}`), subject)
 		if err := c.PushReferrer(context.Background(), ref, other, subject); err != nil {
 			t.Fatal(err)
 		}
@@ -427,8 +427,8 @@ func TestReferrersAndIndex(t *testing.T) {
 		if err := c.Push(context.Background(), ref, idx, imgs, []string{"v1"}); err != nil {
 			t.Fatal(err)
 		}
-		sig := NewReferrer("application/vnd.tenon.signature.v1+json", []byte(`{"sig":1}`), idx)
-		sbom := NewReferrer("application/vnd.cyclonedx+json", []byte(`{"sbom":1}`), imgs[1].Manifest)
+		sig := NewReferrer("application/vnd.tenon.signature.v1+json", "application/vnd.tenon.signature.v1+json", []byte(`{"sig":1}`), idx)
+		sbom := NewReferrer("application/vnd.cyclonedx+json", "application/vnd.cyclonedx+json", []byte(`{"sbom":1}`), imgs[1].Manifest)
 		for _, p := range []struct {
 			r Referrer
 			s Blob

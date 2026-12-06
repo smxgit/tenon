@@ -320,8 +320,7 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 			if !ok {
 				continue
 			}
-			ref := oci.NewReferrer(sbom.CycloneDXType, cdx, img.Manifest)
-			if err := client.PushReferrer(ctx, repo, ref, img.Manifest); err != nil {
+			if err := client.PushReferrer(ctx, repo, sbomReferrer(cdx, img.Manifest), img.Manifest); err != nil {
 				return nil, fmt.Errorf("SBOM of %s: %w", img.Platform, err)
 			}
 			fmt.Fprintf(stdout, "pushed sbom %s\n", img.Platform)
@@ -331,7 +330,7 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 			if err != nil {
 				return nil, err
 			}
-			if err := client.PushReferrer(ctx, repo, oci.NewReferrer(sign.MediaType, sig, index), index); err != nil {
+			if err := client.PushReferrer(ctx, repo, signatureReferrer(sig, index), index); err != nil {
 				return nil, fmt.Errorf("image signature: %w", err)
 			}
 			fmt.Fprintf(stdout, "pushed signature %s@%s\n", o.Image.Repository, index.Digest)
@@ -642,4 +641,16 @@ func writeVulnSummaries(ctx context.Context, p *project.Project, bins []build.Re
 		files = append(files, path)
 	}
 	return files, nil
+}
+
+// sbomReferrer is the referrer that attaches a CycloneDX SBOM to the
+// image manifest it describes.
+func sbomReferrer(cdx []byte, manifest oci.Blob) oci.Referrer {
+	return oci.NewReferrer(sbom.CycloneDXType, sbom.CycloneDXType, cdx, manifest)
+}
+
+// signatureReferrer is the referrer that attaches the image signature to
+// the image index.
+func signatureReferrer(sig []byte, index oci.Blob) oci.Referrer {
+	return oci.NewReferrer(sign.ArtifactType, sign.MediaType, sig, index)
 }
