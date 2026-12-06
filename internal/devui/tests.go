@@ -199,6 +199,7 @@ func (u *UI) editorLink(file string, line int) template.URL {
 	if err != nil || !slices.Contains(editorSchemes, strings.ToLower(parsed.Scheme)) {
 		return ""
 	}
+	//tenon:allow raw-html the scheme is checked against editorSchemes above, and the path is escaped
 	return template.URL(s)
 }
 
