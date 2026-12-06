@@ -49,7 +49,7 @@ starting any task, and never change that file unless asked.
   (`smxgit.dev`) instead of Codeberg; tenon itself does not depend on
   the choice, the criterion is "three forges: GitHub, GitLab, a
   self-hosted Forgejo". v0.1.0 to v0.5.1 and v0.6.0-rc.1 are tagged. On every release tag, also tag
-  `starters/{sqlite,pg,mysql}` with the same version.
+  `starters/{argon2,sqlite,pg,mysql}` with the same version.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
 - Every exported identifier has a godoc comment; add `Example` tests for key APIs.
