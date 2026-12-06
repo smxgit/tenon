@@ -248,3 +248,18 @@ func BenchmarkScan(b *testing.B) {
 		}
 	}
 }
+
+// Files the application writes while it runs, such as a SQLite database
+// in the project directory, must not restart it.
+func TestSkipsRuntimeFiles(t *testing.T) {
+	for _, name := range []string{"notes.db", "notes.db-wal", "notes.db-shm", "notes.db-journal", "app.sqlite", "app.sqlite3", "app.sqlite3-wal"} {
+		if !skipFile(name) {
+			t.Errorf("%s is watched", name)
+		}
+	}
+	for _, name := range []string{"main.go", "schema.sql", "db.go", "dbconfig.yaml"} {
+		if skipFile(name) {
+			t.Errorf("%s is skipped", name)
+		}
+	}
+}
