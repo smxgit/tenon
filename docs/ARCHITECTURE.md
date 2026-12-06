@@ -265,7 +265,9 @@ Le mode `acme` est choisi par défaut en prod dès que `server.domains` est rens
 
 ## Données
 
-Le cœur fournit les mécanismes sur `database/sql`, et les starters `pg`, `mysql` et `sqlite` apportent les drivers. Pas d'ORM : le SQL est écrit à la main ou généré par sqlc, utilisé comme outil de build.
+Le cœur fournit les mécanismes sur `database/sql`, et les starters `pg`, `mysql` et `sqlite` apportent les drivers. Pas d'ORM : ni relations, ni chargement paresseux, ni suivi des modifications, ni langage de requête. Le SQL s'écrit à la main, avec `?` pour toutes les bases, ou il est généré par `tenon generate` :
+
+- **Repositories générés.** Une interface marquée `//tenon:repository table` reçoit une implémentation en Go lisible et commitée, comme Spring Data mais sans proxy ni réflexion. `data.CRUD[T, ID]` apporte les opérations de base ; le nom des méthodes décrit les requêtes (`FindByStatusAndDueBefore`, `CountBy…`, `OrderBy…`, pagination avec `data.Page`) ; `//tenon:query` donne le SQL des autres. Une structure correspond à une table ; colonnes `pk`, `created`, `updated` et `version` (verrou optimiste). Voir l'ADR 0012.
 
 - **Transactions.** `data.Tx(ctx, db, func(tx data.Tx) error)` valide ou annule selon l'erreur, et rejoue en cas de conflit de sérialisation.
 - **Migrations.** Fichiers `0001_init.up.sql` / `.down.sql` embarqués avec `embed`, suivis dans une table `tenon_migrations`. Un verrou propre à chaque base (verrou consultatif PostgreSQL, `GET_LOCK` MySQL, transaction exclusive SQLite) empêche deux instances de migrer en même temps.
