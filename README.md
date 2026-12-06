@@ -133,7 +133,20 @@ TENON_PROFILE=dev go run ./examples/crud
 | Server | `server`, `acme` | Timeouts, trusted proxies and PROXY protocol, TLS from files, from an ACME CA (Let's Encrypt, TLS-ALPN-01 or HTTP-01, ARI renewal) or from a local CA |
 | Data | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL on `database/sql` with `?` everywhere, generated repositories (queries from method names, `//tenon:query`, paging, optimistic locking), transactions in the context with retries, embedded migrations with checksums and a lock, SQL sessions |
 | Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez`, `/readyz` and `/openapi.json` on a separate management port |
-| Tooling | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
+| Tooling | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
+
+### Modules
+
+Every feature is switched on with one explicit line in the wiring
+function, and `tenon add` writes it: `tenon add --list` shows the
+catalog (databases, security, web, operations), `tenon add --info sqlite`
+what a module does, its configuration keys with their defaults and an
+example, and `tenon add sqlite` shows the diff (wiring line, imports,
+embedded files, keys commented in `config/application.yaml`), asks, runs
+`go get` for a starter and writes the files. To remove a module, delete
+its line: the application then refuses its leftover keys, and
+`tenon doctor` names the module they belong to. A module of your own
+implements `tenon.Module` and is installed with `a.Install(m)`.
 
 ## Commands
 
@@ -144,6 +157,7 @@ The CLI is declared in each project with the `tool` directive of
 | Command | What it does |
 | --- | --- |
 | `new app <dir> [--db sqlite\|pg\|mysql]` | Create an application: pages, JSON API, tests, configuration per profile |
+| `add [--yes] <module>...`, `add --list`, `add --info <module>` | Add a module (database, security, …) to the application after showing the diff; list the catalog; describe a module, its keys and an example |
 | `dev` | Run the application with rebuild, restart and browser reload |
 | `generate [--check] [dir ...]` | Write `Bind`, `Validate`, JSON codecs and schemas from the types; `--check` fails if they are out of date |
 | `gen resource <Name> <field:type>...` | Add a table: migrations for each database, entity and repository, JSON API, pages, tests |
@@ -153,7 +167,7 @@ The CLI is declared in each project with the `tool` directive of
 | `migrate up\|down\|status` | Apply, revert or list the database migrations |
 | `cert install\|uninstall\|path` | Manage the local development CA (`server.tls.mode: local`) |
 | `audit [--offline] [--format text\|sarif] [--binary f]` | Check the application before it ships: `go.mod`, Tenon's security rules, govulncheck, front-end assets against OSV, committed secrets, licences, `doctor`; `--binary` re-audits a shipped binary or its `.vulns` summary |
-| `doctor [--profile prod]` | Check the configuration a deployment uses: Go version, TLS, trusted proxies, CSRF, log level; required values left unset are listed as provided at deploy time |
+| `doctor [--profile prod]` | Check the configuration a deployment uses: Go version, TLS, trusted proxies, CSRF, log level; required values left unset are listed as provided at deploy time; unknown keys name the module they belong to |
 | `build [--target os/arch] [--size-report]` | Write a static, stripped, reproducible binary to `dist/` and check the size budget |
 | `release [--push] [--release-url u] [--key f]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, SBOMs, provenance and govulncheck summaries, OCI image, packages, installer and deployment manifests; signed when `release.signing` is set |
 | `keys generate\|rotate` | Write the release signing key (`tenon.key`) and the public keyring (`tenon.pub`), or rotate it |
@@ -308,6 +322,7 @@ go build ./... && go vet ./...
 go test -race ./...
 go test -run='^$' -bench=. -benchmem ./...
 go list -m all        # must print only github.com/smxgit/tenon
+go run ./internal/catalog/gen   # after changing a module's config struct, doc or Example
 
 # Starters and the example are modules of their own:
 for m in starters/* examples/crud; do (cd $m && go vet ./... && go test -race ./...); done

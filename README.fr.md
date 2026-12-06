@@ -138,7 +138,22 @@ TENON_PROFILE=dev go run ./examples/crud
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
 | Données | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL sur `database/sql` avec `?` partout, repositories générés (requêtes déduites du nom des méthodes, `//tenon:query`, pagination, verrou optimiste), transactions portées par le contexte avec rejeu, migrations embarquées avec empreintes et verrou, sessions en SQL |
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
-| Outils | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
+| Outils | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
+
+### Modules
+
+Chaque fonctionnalité s'active par une ligne explicite dans la fonction
+de câblage, et `tenon add` l'écrit : `tenon add --list` montre le
+catalogue (bases de données, sécurité, web, exploitation),
+`tenon add --info sqlite` ce que fait un module, ses clés de
+configuration avec leurs valeurs par défaut et un exemple, et
+`tenon add sqlite` montre le diff (ligne de câblage, imports, fichiers
+embarqués, clés commentées dans `config/application.yaml`), demande
+confirmation, lance `go get` pour un starter et écrit les fichiers. Pour
+retirer un module, supprimez sa ligne : l'application refuse alors les
+clés restantes, et `tenon doctor` indique à quel module elles
+appartiennent. Un module à vous implémente `tenon.Module` et s'installe
+avec `a.Install(m)`.
 
 ## Commandes
 
@@ -149,6 +164,7 @@ La CLI est déclarée dans chaque projet par la directive `tool` du
 | Commande | Rôle |
 | --- | --- |
 | `new app <dir> [--db sqlite\|pg\|mysql]` | Crée une application : pages, API JSON, tests, configuration par profil |
+| `add [--yes] <module>...`, `add --list`, `add --info <module>` | Ajoute un module (base de données, sécurité…) à l'application après avoir montré le diff ; liste le catalogue ; décrit un module, ses clés et un exemple |
 | `dev` | Lance l'application avec recompilation, redémarrage et rechargement du navigateur |
 | `generate [--check] [dir ...]` | Écrit `Bind`, `Validate`, les codecs JSON et les schémas à partir des types ; `--check` échoue s'ils ne sont pas à jour |
 | `gen resource <Name> <champ:type>...` | Ajoute une table : migrations pour chaque base, entité et repository, API JSON, pages, tests |
@@ -158,7 +174,7 @@ La CLI est déclarée dans chaque projet par la directive `tool` du
 | `migrate up\|down\|status` | Applique, annule ou liste les migrations de la base |
 | `cert install\|uninstall\|path` | Gère la CA locale de développement (`server.tls.mode: local`) |
 | `audit [--offline] [--format text\|sarif] [--binary f]` | Contrôle l'application avant sa livraison : `go.mod`, règles de sécurité de Tenon, govulncheck, assets front-end auprès d'OSV, secrets commités, licences, `doctor` ; `--binary` audite de nouveau un binaire livré ou son résumé `.vulns` |
-| `doctor [--profile prod]` | Contrôle la configuration d'un déploiement : version de Go, TLS, proxys de confiance, CSRF, niveau de log ; les valeurs requises absentes sont listées comme fournies au déploiement |
+| `doctor [--profile prod]` | Contrôle la configuration d'un déploiement : version de Go, TLS, proxys de confiance, CSRF, niveau de log ; les valeurs requises absentes sont listées comme fournies au déploiement ; une clé inconnue indique le module auquel elle appartient |
 | `build [--target os/arch] [--size-report]` | Écrit un binaire statique, dépouillé et reproductible dans `dist/` et contrôle le budget de taille |
 | `release [--push] [--release-url u] [--key f]` | Construit toutes les cibles de `tenon.yaml` : archives, `SHA256SUMS`, SBOM, provenance et résumés govulncheck, image OCI, paquets, manifestes d'installation et de déploiement ; signée quand `release.signing` est défini |
 | `keys generate\|rotate` | Écrit la clé de signature des releases (`tenon.key`) et le trousseau public (`tenon.pub`), ou la renouvelle |
@@ -323,6 +339,7 @@ go build ./... && go vet ./...
 go test -race ./...
 go test -run='^$' -bench=. -benchmem ./...
 go list -m all        # ne doit afficher que github.com/smxgit/tenon
+go run ./internal/catalog/gen   # après un changement de la config, de la doc ou de l'Example d'un module
 
 # Les starters et l'exemple sont des modules à part :
 for m in starters/* examples/crud; do (cd $m && go vet ./... && go test -race ./...); done
