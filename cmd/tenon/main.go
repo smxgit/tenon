@@ -53,6 +53,7 @@ const usage = `Usage: tenon <command> [arguments]
 Commands:
   build     write a minimal, reproducible binary (tenon.yaml)
   cert      install the local CA for server.tls.mode local
+  ci        run the CI pipeline: checks, tests, build; on a tag, release and publish
   config    print the resolved configuration and where each value comes from
   dev       run the application with rebuild and browser reload
   gen       gen resource: add a table with its repository, API, pages and tests
@@ -76,6 +77,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	switch args[0] {
 	case "build":
 		return buildCmd(ctx, args[1:], stdout, stderr)
+	case "ci":
+		return ciCmd(ctx, args[1:], stdout, stderr)
 	case "cert":
 		return certCmd(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "dev":
