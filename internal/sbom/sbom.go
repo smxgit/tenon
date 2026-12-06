@@ -54,8 +54,10 @@ type Document struct {
 	// Archive is the name of the archive that carries the binary, "" when
 	// none does.
 	Archive string
-	Main    Component
-	Go      Component
+	// Tool is the version of Tenon that writes the document.
+	Tool string
+	Main Component
+	Go   Component
 	// Deps are the Go modules and assets, sorted by PURL.
 	Deps []Component
 	// Settings are the build settings, in the binary's order.
