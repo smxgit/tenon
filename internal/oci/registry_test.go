@@ -68,7 +68,35 @@ func (r *fakeRegistry) serve(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	kind, ref, _ := strings.Cut(rest, "/")
+	if strings.HasPrefix(rest, "referrers/") || name2 == "referrers" {
+		kind, ref = "referrers", strings.TrimPrefix(rest, "referrers/")
+		if name2 == "referrers" {
+			name, ref = strings.TrimSuffix(name, "/referrers"), rest2
+		}
+	}
 	switch {
+	case kind == "referrers":
+		if !r.referrers {
+			http.Error(w, "404 page not found", 404)
+			return
+		}
+		var found []map[string]any
+		for d, m := range r.manifests {
+			if !strings.HasPrefix(d, "sha256:") {
+				continue
+			}
+			var mf struct {
+				ArtifactType string `json:"artifactType"`
+				Subject      *struct {
+					Digest string `json:"digest"`
+				} `json:"subject"`
+			}
+			if json.Unmarshal([]byte(m[1]), &mf) == nil && mf.Subject != nil && mf.Subject.Digest == ref {
+				found = append(found, map[string]any{"mediaType": m[0], "digest": d, "size": len(m[1]), "artifactType": mf.ArtifactType})
+			}
+		}
+		w.Header().Set("Content-Type", MediaTypeIndex)
+		json.MarshalWrite(w, map[string]any{"schemaVersion": 2, "mediaType": MediaTypeIndex, "manifests": found})
 	case kind == "blobs" && ref == "uploads/" && req.Method == "POST":
 		r.uploads++
 		w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/u%d?state=x", name, r.uploads))
@@ -383,6 +411,53 @@ func TestPushReferrer(t *testing.T) {
 		json.Unmarshal([]byte(reg.manifests[tag][1]), &ix)
 		if len(ix.Manifests) != 2 {
 			t.Errorf("index after a second referrer %+v", ix.Manifests)
+		}
+	}
+}
+
+func TestReferrersAndIndex(t *testing.T) {
+	for _, api := range []bool{true, false} {
+		reg := newFakeRegistry(t)
+		reg.referrers = api
+		ref, _ := ParseRef(strings.TrimPrefix(reg.srv.URL, "http://") + "/acme/shop")
+		t.Setenv("OCI_USERNAME", "user")
+		t.Setenv("OCI_PASSWORD", "secret")
+		c := NewPushClient(ref.Registry)
+		idx, imgs := twoImages(t)
+		if err := c.Push(context.Background(), ref, idx, imgs, []string{"v1"}); err != nil {
+			t.Fatal(err)
+		}
+		sig := NewReferrer("application/vnd.tenon.signature.v1+json", []byte(`{"sig":1}`), idx)
+		sbom := NewReferrer("application/vnd.cyclonedx+json", []byte(`{"sbom":1}`), imgs[1].Manifest)
+		for _, p := range []struct {
+			r Referrer
+			s Blob
+		}{{sig, idx}, {sbom, imgs[1].Manifest}} {
+			if err := c.PushReferrer(context.Background(), ref, p.r, p.s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tagged := ref
+		tagged.Tag = "v1"
+		gotIdx, manifests, err := c.Index(context.Background(), tagged)
+		if err != nil || gotIdx.Digest != idx.Digest || len(manifests) != 2 || manifests[1].Digest != imgs[1].Manifest.Digest ||
+			manifests[1].Platform == nil || *manifests[1].Platform != imgs[1].Platform {
+			t.Fatalf("api %v: index %v %s %+v", api, err, gotIdx.Digest, manifests)
+		}
+		refs, err := c.Referrers(context.Background(), ref, idx.Digest)
+		if err != nil || len(refs) != 1 || refs[0].Digest != sig.Manifest.Digest || refs[0].ArtifactType != "application/vnd.tenon.signature.v1+json" {
+			t.Fatalf("api %v: referrers %v %+v", api, err, refs)
+		}
+		art, err := c.Artifact(context.Background(), ref, refs[0].Digest)
+		if err != nil || string(art) != `{"sig":1}` {
+			t.Errorf("api %v: artifact %v %s", api, err, art)
+		}
+		if refs, err := c.Referrers(context.Background(), ref, imgs[0].Manifest.Digest); err != nil || len(refs) != 0 {
+			t.Errorf("api %v: no referrers %v %+v", api, err, refs)
+		}
+		reg.blobs[Digest([]byte(`{"sig":1}`))] = []byte("tampered")
+		if _, err := c.Artifact(context.Background(), ref, refs[0].Digest); err == nil {
+			t.Errorf("api %v: tampered artifact accepted", api)
 		}
 	}
 }

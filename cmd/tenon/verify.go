@@ -20,7 +20,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/smxgit/tenon/internal/oci"
 	"github.com/smxgit/tenon/internal/project"
+	"github.com/smxgit/tenon/internal/sbom"
 	"github.com/smxgit/tenon/internal/sign"
 )
 
@@ -57,6 +59,9 @@ Options:
 	v := &verifier{w: stdout, ring: ring}
 	if fs.NArg() == 1 {
 		v.dir(fs.Arg(0))
+	}
+	if *image != "" {
+		v.image(ctx, *image)
 	}
 	return v.result()
 }
@@ -366,4 +371,153 @@ func hashIs(r io.Reader, want string) (bool, error) {
 		return false, err
 	}
 	return hex.EncodeToString(h.Sum(nil)) == want, nil
+}
+
+// image verifies an image: the signature of its index for its repository,
+// and for each platform a CycloneDX SBOM naming a binary of the image.
+func (v *verifier) image(ctx context.Context, image string) {
+	ref, err := oci.ParseRef(image)
+	if err != nil {
+		v.fail("image: %v", err)
+		return
+	}
+	client := oci.NewClient(ref.Registry)
+	idx, manifests, err := client.Index(ctx, ref)
+	if err != nil {
+		v.fail("image %s: %v", image, err)
+		return
+	}
+	repo := ref
+	repo.Tag, repo.Digest = "", ""
+	what := "signature of " + repoName(image) + "@" + idx.Digest
+	var released time.Time
+	type platformImage struct {
+		target *oci.Descriptor
+		img    *oci.Image
+	}
+	var images []platformImage
+	for i, d := range manifests {
+		if d.Platform == nil {
+			continue
+		}
+		at := repo
+		at.Digest = idx.Digest
+		img, err := client.Pull(ctx, at, *d.Platform)
+		if err != nil {
+			v.fail("image for %s: %v", d.Platform, err)
+			continue
+		}
+		if img.Manifest.Digest != d.Digest {
+			v.fail("image for %s: manifest %s, the index names %s", d.Platform, img.Manifest.Digest, d.Digest)
+			continue
+		}
+		if t := createdOf(img.Config.Data); !t.IsZero() {
+			released = t
+		}
+		images = append(images, platformImage{&manifests[i], img})
+	}
+	v.imageSignature(ctx, client, repo, idx.Digest, what, released)
+	for _, pi := range images {
+		v.imageSBOM(ctx, client, repo, pi.target, pi.img)
+	}
+}
+
+// repoName is an image reference without its tag and digest.
+func repoName(image string) string {
+	name, _, _ := strings.Cut(image, "@")
+	if i := strings.LastIndexByte(name, ':'); i > strings.LastIndexByte(name, '/') {
+		name = name[:i]
+	}
+	return name
+}
+
+// createdOf reads the org.opencontainers.image.created label of an image
+// config: the commit time of the release.
+func createdOf(config []byte) time.Time {
+	var c struct {
+		Config struct {
+			Labels map[string]string `json:"Labels"`
+		} `json:"config"`
+	}
+	if json.Unmarshal(config, &c, json.RejectUnknownMembers(false)) != nil {
+		return time.Time{}
+	}
+	t, _ := time.Parse(time.RFC3339, c.Config.Labels["org.opencontainers.image.created"])
+	return t
+}
+
+func (v *verifier) imageSignature(ctx context.Context, client *oci.Client, repo oci.Ref, digest, what string, released time.Time) {
+	refs, err := client.Referrers(ctx, repo, digest)
+	if err != nil {
+		v.fail("%s: %v", what, err)
+		return
+	}
+	why := "no signature referrer"
+	for _, d := range refs {
+		if d.ArtifactType != sign.MediaType {
+			continue
+		}
+		b, err := client.Artifact(ctx, repo, d.Digest)
+		if err != nil {
+			why = err.Error()
+			continue
+		}
+		var sig sign.Signature
+		if err := json.Unmarshal(b, &sig); err != nil {
+			why = err.Error()
+			continue
+		}
+		// The payload names the repository it was signed for: the same
+		// registry and repository, and this index.
+		lines := strings.Split(sig.Payload, "\n")
+		if len(lines) != 3 || lines[0] != "tenon-image-signature v1" || lines[2] != "" {
+			why = "unexpected payload"
+			continue
+		}
+		signed, err := oci.ParseRef(lines[1])
+		if err != nil || signed.Registry != repo.Registry || signed.Repository != repo.Repository || signed.Digest != digest {
+			why = fmt.Sprintf("signed for %s", lines[1])
+			continue
+		}
+		if _, err := v.ring.Verify(sign.ContextImage, []byte(sig.Payload), sig); err != nil {
+			why = err.Error()
+			continue
+		}
+		v.verifySignature(what, sign.ContextImage, []byte(sig.Payload), sig, released)
+		return
+	}
+	v.fail("%s: %s", what, why)
+}
+
+func (v *verifier) imageSBOM(ctx context.Context, client *oci.Client, repo oci.Ref, d *oci.Descriptor, img *oci.Image) {
+	what := "SBOM of " + d.Platform.String()
+	refs, err := client.Referrers(ctx, repo, d.Digest)
+	if err != nil {
+		v.fail("%s: %v", what, err)
+		return
+	}
+	for _, r := range refs {
+		if r.ArtifactType != sbom.CycloneDXType {
+			continue
+		}
+		b, err := client.Artifact(ctx, repo, r.Digest)
+		if err != nil {
+			v.fail("%s: %v", what, err)
+			return
+		}
+		var doc cdxDoc
+		if err := json.Unmarshal(b, &doc); err != nil || doc.binary() == "" {
+			v.fail("%s: no SHA-256 of the binary", what)
+			return
+		}
+		for _, l := range img.Layers {
+			if ok, err := archiveHas("layer.tar.gz", l.Data, doc.binary()); err == nil && ok {
+				v.ok("%s: binary in the image", what)
+				return
+			}
+		}
+		v.fail("%s: no file of the image has the binary's SHA-256 %s", what, doc.binary())
+		return
+	}
+	v.fail("%s: no SBOM referrer", what)
 }

@@ -163,3 +163,37 @@ func TestVerifyUsage(t *testing.T) {
 		t.Errorf("no key and no project: %v", err)
 	}
 }
+
+func TestVerifyImage(t *testing.T) {
+	host := os.Getenv("TENON_TEST_REGISTRY")
+	if host == "" {
+		t.Skip("TENON_TEST_REGISTRY is not set")
+	}
+	repo := host + "/tenon-test/verify"
+	dir, key := signedApp(t, repo)
+	t.Setenv("RELEASE_SIGNING_KEY", string(key))
+	var out strings.Builder
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--push", "--offline", "--skip-audit"}, &out, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	ring := filepath.Join(dir, "tenon.pub")
+	got, err := verify("--key", ring, "--image", repo+":v1.0.0")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	for _, want := range []string{"ok   signature of " + repo + "@sha256:", "ok   SBOM of linux/amd64: binary in the image", "ok   SBOM of linux/arm64: binary in the image"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+	// Both together, as a user checks a whole release.
+	if got, err := verify("--key", ring, "--image", repo+":v1.0.0", filepath.Join(dir, "dist")); err != nil {
+		t.Errorf("dir and image: %v\n%s", err, got)
+	}
+	other, _ := sign.Generate()
+	foreign := filepath.Join(t.TempDir(), "tenon.pub")
+	os.WriteFile(foreign, sign.Ring{other.Public()}.Marshal(), 0o644)
+	if got, err := verify("--key", foreign, "--image", repo+":v1.0.0"); err == nil || !strings.Contains(got, "FAIL signature of") {
+		t.Errorf("foreign ring: %v\n%s", err, got)
+	}
+}
