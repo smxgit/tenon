@@ -145,7 +145,16 @@ TENON_PROFILE=dev go run ./examples/crud
 Pendant que `tenon dev` tourne, `http://localhost:8080/_tenon/` montre
 l'application en cours : ses routes, sa configuration avec l'origine de
 chaque valeur (secrets masqués), ses migrations avec un bouton qui applique
-celles en attente, ses modules et leurs clés, et l'audit. La barre du haut
+celles en attente, ses tests, ses modules et leurs clés, et l'audit.
+
+Après chaque modification mise en ligne, `tenon dev` lance les tests des
+paquets qu'elle peut toucher (tous au démarrage et avec Run all), et montre
+le résultat dans la console, la barre du haut et la page Tests : chaque
+paquet avec sa couverture, jusqu'aux lignes qu'aucun test n'exécute, et
+chaque échec avec sa sortie et un lien qui ouvre le fichier à la ligne.
+`TENON_EDITOR` règle ce lien, une URL avec `{file}` et `{line}` (par
+exemple `idea://open?file={file}&line={line}` ; VS Code par défaut).
+`--test-race` ajoute le détecteur de courses, `--no-tests` coupe les tests. La barre du haut
 indique si la dernière compilation a réussi. Quand l'application ne
 compile pas, les pages gardent leurs dernières données.
 

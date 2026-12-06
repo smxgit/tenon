@@ -46,8 +46,11 @@ const ProfileVar = "TENON_PROFILE"
 const InspectVar = "TENON_INSPECT"
 
 // reservedVar reports a TENON_ variable that is not a configuration key:
-// TENON_MIGRATE is read by tenon, for package data.
-func reservedVar(k string) bool { return k == ProfileVar || k == InspectVar || k == "TENON_MIGRATE" }
+// TENON_MIGRATE is read by tenon, for package data, and TENON_EDITOR by
+// tenon dev, for the links of the Dev UI.
+func reservedVar(k string) bool {
+	return k == ProfileVar || k == InspectVar || k == "TENON_MIGRATE" || k == "TENON_EDITOR"
+}
 
 // EnvPrefix starts every environment variable that sets a configuration key.
 const EnvPrefix = "TENON_"

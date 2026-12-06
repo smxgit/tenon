@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/smxgit/tenon/internal/devtest"
 )
 
 //go:embed templates static
@@ -36,6 +38,14 @@ type Options struct {
 	App App
 	// Audit runs the audit and returns its report; nil when unavailable.
 	Audit func(ctx context.Context) (string, error)
+	// RunAll starts a run of every test; nil: no Run all button.
+	RunAll func()
+	// Editor is the URL that opens a file in the editor, with {file} (an
+	// absolute path) and {line}; "" means VS Code.
+	Editor string
+	// Module is the module path, which maps the files of coverage
+	// profiles to the project directory.
+	Module string
 }
 
 // BuildState is the result of the last build and restart.
@@ -62,6 +72,9 @@ type UI struct {
 	mu      sync.Mutex
 	build   *BuildState
 	clients map[chan struct{}]struct{}
+	tests   TestState
+	known   map[string]devtest.Package // latest result of each package
+	lastRun *devtest.Result
 
 	auditMu sync.Mutex
 	audit   auditRun
@@ -108,8 +121,15 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // SetBuild records the state of the last build and tells open pages.
 func (u *UI) SetBuild(s BuildState) {
 	u.mu.Lock()
-	defer u.mu.Unlock()
 	u.build = &s
+	u.mu.Unlock()
+	u.notify()
+}
+
+// notify tells open pages that the state changed.
+func (u *UI) notify() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	for c := range u.clients {
 		select {
 		case c <- struct{}{}:

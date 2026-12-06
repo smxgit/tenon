@@ -140,7 +140,16 @@ TENON_PROFILE=dev go run ./examples/crud
 While `tenon dev` runs, `http://localhost:8080/_tenon/` shows the running
 application: its routes, its configuration with where each value comes
 from (secrets masked), its migrations with a button that applies the
-pending ones, its modules and their keys, and the audit. The top bar
+pending ones, its tests, its modules and their keys, and the audit.
+
+After each change that goes live, `tenon dev` runs the tests of the
+packages it can affect (every package at start and with Run all), and
+shows the result in the console, the top bar and the Tests page: each
+package with its coverage, down to the lines no test runs, and each
+failure with its output and a link that opens the file at the line.
+`TENON_EDITOR` sets that link, as a URL with `{file}` and `{line}` (such
+as `idea://open?file={file}&line={line}`; VS Code by default).
+`--test-race` adds the race detector, `--no-tests` turns tests off. The top bar
 shows whether the last build passed. When the application does not
 compile, the pages keep the last data they had.
 

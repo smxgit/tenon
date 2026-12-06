@@ -12,7 +12,7 @@ import (
 )
 
 // pageNames are the pages, each templates/<name>.html in the layout.
-var pageNames = []string{"overview", "routes", "config", "database", "modules", "module", "audit"}
+var pageNames = []string{"overview", "routes", "config", "database", "modules", "module", "audit", "tests", "cover"}
 
 func parsePages() map[string]*template.Template {
 	funcs := template.FuncMap{"badge": badge}
@@ -44,6 +44,9 @@ func (u *UI) routes() *http.ServeMux {
 	mux.HandleFunc("GET /_tenon/config", u.configPage)
 	mux.HandleFunc("GET /_tenon/database", u.databasePage)
 	mux.HandleFunc("POST /_tenon/database/migrate", u.migrate)
+	mux.HandleFunc("GET /_tenon/tests", u.testsPage)
+	mux.HandleFunc("POST /_tenon/tests/run", u.runAll)
+	mux.HandleFunc("GET /_tenon/tests/cover", u.coverPage)
 	mux.HandleFunc("GET /_tenon/modules", u.modulesPage)
 	mux.HandleFunc("GET /_tenon/modules/{name}", u.modulePage)
 	mux.HandleFunc("GET /_tenon/audit", u.auditPage)
@@ -62,7 +65,9 @@ type view struct {
 	Profile string
 	Addr    string // where the proxy answers, localhost:port
 	Build   *BuildState
-	Token   string
+	// TestsBadge and TestsClass are the tests badge, "" for none.
+	TestsBadge, TestsClass string
+	Token                  string
 	// Stale is set when the application did not answer and the page shows
 	// older data, from StaleAt; Down when there is nothing to show.
 	Stale   bool
@@ -74,7 +79,8 @@ type view struct {
 }
 
 func (u *UI) view(nav, title string) *view {
-	return &view{Title: title, Nav: nav, Name: u.o.Name, Profile: u.o.Profile, Addr: "localhost:" + u.port, Build: u.buildState(), Token: u.token}
+	badge, class := u.testBadge()
+	return &view{TestsBadge: badge, TestsClass: class, Title: title, Nav: nav, Name: u.o.Name, Profile: u.o.Profile, Addr: "localhost:" + u.port, Build: u.buildState(), Token: u.token}
 }
 
 // use decodes f into v and records on the view how fresh it is. It
@@ -153,6 +159,7 @@ func (u *UI) overview(w http.ResponseWriter, r *http.Request) {
 		Routes, Keys, Pending int
 		NoDatabase            bool
 		Modules               []string
+		Tests                 string // summary, "" when unknown or off
 	}
 	okR := v.use(u.cache.get(r.Context(), "routes"), &routes)
 	okC := v.use(u.cache.get(r.Context(), "config"), &entries)
@@ -160,6 +167,9 @@ func (u *UI) overview(w http.ResponseWriter, r *http.Request) {
 		o := overview{Routes: len(routes), Keys: len(entries)}
 		_, o.Pending, o.NoDatabase = u.migrations(r, v)
 		o.Modules, _ = u.installed()
+		if res, s := u.merged(); !s.Off && len(res.Packages) > 0 {
+			o.Tests = res.Summary()
+		}
 		v.Data = o
 	}
 	u.render(w, "overview", v)

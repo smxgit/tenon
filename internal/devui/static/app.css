@@ -55,3 +55,16 @@ form { margin: 12px 0; }
 .banner.ok { background: var(--ok-soft); color: var(--ok); }
 .top .addr { font-family: var(--mono); color: #C9CCD1; font-size: 13px; }
 .filter { margin-bottom: 12px; padding: 6px 10px; width: min(320px, 100%); border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.row form, .row p { margin: 0; }
+a.badge { text-decoration: none; }
+.st-fail, .st-build-error { background: var(--fail-soft); color: var(--fail); }
+.st-pass { background: var(--ok-soft); color: var(--ok); }
+.failure { margin-top: 24px; }
+.failure h2 { font-family: var(--mono); font-size: 15px; }
+.source { white-space: pre; padding: 0; tab-size: 4; }
+.source > span:empty::after, .source > span > .ln:only-child::after { content: " "; }
+.source > span { display: block; padding: 0 12px; }
+.source .ln { display: inline-block; width: 4em; color: var(--muted); user-select: none; }
+.hit { background: var(--ok-soft); }
+.miss { background: var(--fail-soft); }

@@ -1,0 +1,20 @@
+{{define "content"}}
+{{with .Data}}
+<p><a href="/_tenon/tests">← Tests</a></p>
+{{if .Pkg}}
+<table>
+<thead><tr><th>File</th><th>Coverage</th><th>Statements</th></tr></thead>
+<tbody>
+{{range .Files}}<tr>
+  <td class="code"><a href="/_tenon/tests/cover?file={{.Name}}">{{.Rel}}</a></td>
+  <td>{{or .Pct "—"}}</td>
+  <td>{{.Covered}} of {{.Total}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{else}}
+{{with .Pct}}<p>Coverage {{.}}: <span class="hit">covered</span> <span class="miss">not covered</span></p>{{end}}
+<pre class="source">{{range .Lines}}<span class="{{.Class}}"><span class="ln">{{.N}}</span>{{.Text}}</span>{{end}}</pre>
+{{end}}
+{{end}}
+{{end}}
