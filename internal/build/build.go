@@ -80,7 +80,8 @@ func FileName(name string, t project.Target) string {
 	return name
 }
 
-// Binary builds the project for t into outDir/<os_arch>/<name>. outDir
+// Binary builds the project for t into outDir/<os_arch>/<name>, and
+// refuses a binary that holds dev mode code (CheckNoDevmode). outDir
 // gets a .gitignore that ignores it: otherwise git sees the first binary
 // as a change, and the next build is stamped +dirty.
 func Binary(ctx context.Context, p *project.Project, t project.Target, outDir string) (Result, error) {
@@ -89,6 +90,10 @@ func Binary(ctx context.Context, p *project.Project, t project.Target, outDir st
 	}
 	out := filepath.Join(outDir, t.Dir(), FileName(p.Name, t))
 	if err := run(ctx, p, t, out, true); err != nil {
+		return Result{}, err
+	}
+	if err := CheckNoDevmode(out); err != nil {
+		os.Remove(out)
 		return Result{}, err
 	}
 	fi, err := os.Stat(out)
