@@ -135,6 +135,29 @@ TENON_PROFILE=dev go run ./examples/crud
 | Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez`, `/readyz` and `/openapi.json` on a separate management port |
 | Tooling | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
 
+## Commands
+
+The CLI is declared in each project with the `tool` directive of
+`go.mod`: run it as `go tool tenon <command>`, and
+`go tool tenon <command> -h` for its options.
+
+| Command | What it does |
+| --- | --- |
+| `new app <dir> [--db sqlite\|pg\|mysql]` | Create an application: pages, JSON API, tests, configuration per profile |
+| `dev` | Run the application with rebuild, restart and browser reload |
+| `generate [--check] [dir ...]` | Write `Bind`, `Validate`, JSON codecs and schemas from the types; `--check` fails if they are out of date |
+| `gen resource <Name> <field:type>...` | Add a table: migrations for each database, entity and repository, JSON API, pages, tests |
+| `routes` | List the routes: method, pattern, access rule, input and output |
+| `openapi` | Print the OpenAPI document of the JSON routes |
+| `config [--profile p]` | Print the resolved configuration and where each value comes from, secrets masked |
+| `migrate up\|down\|status` | Apply, revert or list the database migrations |
+| `cert install\|uninstall\|path` | Manage the local development CA (`server.tls.mode: local`) |
+| `build [--target os/arch] [--size-report]` | Write a static, stripped, reproducible binary to `dist/` and check the size budget |
+| `release [--push] [--release-url u]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, OCI image, packages, installer and deployment manifests |
+| `ci` | Run the pipeline: generation check, vet, tests with reports, build; on a CI tag, release and publish |
+| `ci init --platform <name>` | Write the CI file of a platform (github, gitlab, forgejo, bitbucket, azure, jenkins, circleci, woodpecker, shell) |
+| `version` | Print the version |
+
 ## Deployment
 
 `tenon build` writes a static, stripped, reproducible binary to

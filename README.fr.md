@@ -140,6 +140,29 @@ TENON_PROFILE=dev go run ./examples/crud
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
 | Outils | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
 
+## Commandes
+
+La CLI est déclarée dans chaque projet par la directive `tool` du
+`go.mod` : on la lance avec `go tool tenon <commande>`, et
+`go tool tenon <commande> -h` donne ses options.
+
+| Commande | Rôle |
+| --- | --- |
+| `new app <dir> [--db sqlite\|pg\|mysql]` | Crée une application : pages, API JSON, tests, configuration par profil |
+| `dev` | Lance l'application avec recompilation, redémarrage et rechargement du navigateur |
+| `generate [--check] [dir ...]` | Écrit `Bind`, `Validate`, les codecs JSON et les schémas à partir des types ; `--check` échoue s'ils ne sont pas à jour |
+| `gen resource <Name> <champ:type>...` | Ajoute une table : migrations pour chaque base, entité et repository, API JSON, pages, tests |
+| `routes` | Liste les routes : méthode, motif, règle d'accès, entrée et sortie |
+| `openapi` | Affiche le document OpenAPI des routes JSON |
+| `config [--profile p]` | Affiche la configuration résolue et la source de chaque valeur, secrets masqués |
+| `migrate up\|down\|status` | Applique, annule ou liste les migrations de la base |
+| `cert install\|uninstall\|path` | Gère la CA locale de développement (`server.tls.mode: local`) |
+| `build [--target os/arch] [--size-report]` | Écrit un binaire statique, dépouillé et reproductible dans `dist/` et contrôle le budget de taille |
+| `release [--push] [--release-url u]` | Construit toutes les cibles de `tenon.yaml` : archives, `SHA256SUMS`, image OCI, paquets, manifestes d'installation et de déploiement |
+| `ci` | Lance le pipeline : contrôle de la génération, vet, tests avec rapports, build ; sur un tag en CI, release et publication |
+| `ci init --platform <nom>` | Écrit le fichier de CI d'une plateforme (github, gitlab, forgejo, bitbucket, azure, jenkins, circleci, woodpecker, shell) |
+| `version` | Affiche la version |
+
 ## Déploiement
 
 `tenon build` écrit dans `dist/<os>_<arch>/` un binaire statique,
