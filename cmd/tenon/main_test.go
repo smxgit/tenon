@@ -114,3 +114,20 @@ func TestCertCommand(t *testing.T) {
 		t.Fatalf("path = %q %v", out.String(), err)
 	}
 }
+
+func TestGenerateCheck(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/x\n\ngo 1.27\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "in.go"), []byte("package x\n\ntype In struct {\n\tID int `path:\"id\"`\n}\n"), 0o644)
+	var out strings.Builder
+	err := run(context.Background(), []string{"generate", "--check", dir}, &out, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "out of date") || !strings.Contains(out.String(), "stale") {
+		t.Errorf("err %v, out %q", err, out.String())
+	}
+	if err := run(context.Background(), []string{"generate", dir}, &strings.Builder{}, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(context.Background(), []string{"generate", "--check", dir}, &out, &strings.Builder{}); err != nil {
+		t.Errorf("after generate: %v", err)
+	}
+}
