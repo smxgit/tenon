@@ -269,7 +269,7 @@ Le cœur fournit les mécanismes sur `database/sql`, et les starters `pg`, `mysq
 
 - **Repositories générés.** Une interface marquée `//tenon:repository table` reçoit une implémentation en Go lisible et commitée, comme Spring Data mais sans proxy ni réflexion. `data.CRUD[T, ID]` apporte les opérations de base ; le nom des méthodes décrit les requêtes (`FindByStatusAndDueBefore`, `CountBy…`, `OrderBy…`, pagination avec `data.Page`) ; `//tenon:query` donne le SQL des autres. Une structure correspond à une table ; colonnes `pk`, `created`, `updated` et `version` (verrou optimiste). Voir l'ADR 0012.
 
-- **Transactions.** `data.Tx(ctx, db, func(tx data.Tx) error)` valide ou annule selon l'erreur, et rejoue en cas de conflit de sérialisation.
+- **Transactions.** `db.Tx(ctx, func(ctx context.Context) error)` valide ou annule selon l'erreur, et rejoue en cas de conflit de sérialisation ou d'interblocage. La transaction voyage dans le contexte : les requêtes et les repositories appelés avec ce contexte en font partie.
 - **Migrations.** Fichiers `0001_init.up.sql` / `.down.sql` embarqués avec `embed`, suivis dans une table `tenon_migrations`. Un verrou propre à chaque base (verrou consultatif PostgreSQL, `GET_LOCK` MySQL, transaction exclusive SQLite) empêche deux instances de migrer en même temps.
 - **Exécution des migrations.** `tenon migrate up` en commande séparée, ou au démarrage si `data.migrate-on-start` est activé. La commande s'intègre à tout déploiement : Job ou initContainer Kubernetes, service ponctuel Compose, `ExecStartPre` systemd.
 - **Identifiants.** UUID v7 avec le nouveau package `uuid` de Go 1.27 : triables dans le temps, donc efficaces dans les index.
@@ -448,7 +448,7 @@ La CLI est écrite en stdlib et déclarée dans chaque projet avec la directive 
 | `tenon new app --with pg,templ,auth` | Squelette : code, `tenon.yaml`, configuration par profil, CI de la plateforme choisie |
 | `tenon dev` | Mode dev avec rechargement, Dev UI et tests continus |
 | `tenon generate` | Génération des routes, binders, validateurs et spec OpenAPI |
-| `tenon gen resource Article title:string body:text` | Migration, store, service, contrôleur et vues, comme Phoenix ou Rails |
+| `tenon gen resource Article title:string body:text` | Migration pour chaque base, entité et repository, API JSON, pages et tests, comme Phoenix ou Rails |
 | `tenon routes` | Table des routes avec méthode, motif et règle d'accès |
 | `tenon config --profile prod` | Configuration résolue, source de chaque clé, secrets masqués |
 | `tenon migrate up` / `down` / `status` | Gestion des migrations |
