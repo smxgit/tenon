@@ -1,0 +1,11 @@
+-- [[.Title]], written by tenon gen resource for [[if eq .Dialect "pg"]]PostgreSQL[[else if eq .Dialect "mysql"]]MySQL[[else]]SQLite[[end]]: each database has
+-- its own file because the column types differ.
+CREATE TABLE [[.Table]] (
+	id [[if eq .Dialect "pg"]]UUID[[else]]VARCHAR(36)[[end]] NOT NULL PRIMARY KEY,
+[[- range .Fields]]
+	[[.Column]] [[if eq $.Dialect "pg"]][[.PG]][[else if eq $.Dialect "mysql"]][[.MySQL]][[else]][[.SQLite]][[end]],
+[[- end]]
+	created_at [[if eq .Dialect "pg"]]TIMESTAMPTZ[[else if eq .Dialect "mysql"]]DATETIME(6)[[else]]DATETIME[[end]] NOT NULL,
+	updated_at [[if eq .Dialect "pg"]]TIMESTAMPTZ[[else if eq .Dialect "mysql"]]DATETIME(6)[[else]]DATETIME[[end]] NOT NULL
+);
+CREATE INDEX [[.Table]]_created ON [[.Table]] (created_at);

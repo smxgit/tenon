@@ -2,3 +2,7 @@
 /[[.Name]].exe
 .env
 .env.*
+[[- if eq .DB "sqlite"]]
+/[[.Name]].db
+/[[.Name]].db-*
+[[- end]]

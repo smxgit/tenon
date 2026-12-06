@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -42,8 +43,8 @@ var migrationFile = regexp.MustCompile(`^(\d+)_([a-z0-9_]+)(?:\.([a-z]+))?\.(up|
 // Migrations reads the migrations of fsys for the dialect named dialect:
 // files 0001_create_notes.up.sql and 0001_create_notes.down.sql, in the
 // root of fsys. A file 0001_create_notes.pg.up.sql replaces the common one
-// for PostgreSQL only. Other files are refused, so that a misnamed
-// migration is not skipped in silence.
+// for PostgreSQL only. A .sql file named otherwise is refused, so that a
+// misnamed migration is not skipped in silence; other files are ignored.
 func Migrations(fsys fs.FS, dialect string) ([]Migration, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
@@ -59,8 +60,8 @@ func Migrations(fsys fs.FS, dialect string) ([]Migration, error) {
 	byVersion := map[int64]*Migration{}
 	files := map[key]file{}
 	for _, e := range entries {
-		if e.IsDir() {
-			continue
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+			continue // a README, a .keep: only SQL files are migrations
 		}
 		m := migrationFile.FindStringSubmatch(e.Name())
 		if m == nil {

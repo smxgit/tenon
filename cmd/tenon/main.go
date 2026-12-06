@@ -51,6 +51,7 @@ Commands:
   cert      install the local CA for server.tls.mode local
   config    print the resolved configuration and where each value comes from
   dev       run the application with rebuild and browser reload
+  gen       gen resource: add a table with its repository, API, pages and tests
   generate  write Bind, Validate, JSON codecs and schemas from the types
   migrate   apply, revert or list the database migrations (up, down, status)
   new app   create a new application
@@ -76,6 +77,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return newCmd(ctx, args[1:], stdout, stderr)
 	case "generate":
 		return generateCmd(args[1:], stdout, stderr)
+	case "gen":
+		return genCmd(args[1:], stdout, stderr)
 	case "migrate":
 		return migrateCmd(ctx, args[1:], stdout, stderr)
 	case "routes", "openapi", "config":
@@ -175,6 +178,7 @@ func newCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	fs.SetOutput(stderr)
 	module := fs.String("module", "", "module path (default: the directory name)")
 	with := fs.String("with", "", "comma-separated options: templ (templ views instead of html/template)")
+	db := fs.String("db", "", "the database the application opens: sqlite, pg or mysql (default: none)")
 	tenonRef := fs.String("tenon", "", "Tenon version to require, or a local Tenon checkout to use through a replace directive\n(default: the version of this command)")
 	noDeps := fs.Bool("no-deps", false, "write the files only; skip go mod tidy and code generation")
 	fs.Usage = func() {
@@ -193,7 +197,7 @@ func newCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		fs.Usage()
 		return errors.New("tenon new app: give one directory")
 	}
-	o := scaffold.Options{Dir: pos[0], Module: *module}
+	o := scaffold.Options{Dir: pos[0], Module: *module, DB: *db}
 	if o.Module == "" {
 		abs, err := filepath.Abs(o.Dir)
 		if err != nil {
@@ -268,4 +272,52 @@ func parseInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
 // pseudo-version, not a development build or a dirty tree.
 func releasable(v string) bool {
 	return strings.HasPrefix(v, "v") && !strings.Contains(v, "+")
+}
+
+func genCmd(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("tenon gen resource", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", ".", "the directory of the application's main package")
+	table := fs.String("table", "", "the table name (default: the snake_case plural of the name)")
+	fs.Usage = func() {
+		fmt.Fprint(stderr, `Usage: tenon gen resource <Name> <field:type>... [options]
+
+Adds a resource to the application: the migration of its table for each
+database, the entity and its repository, a JSON API under /api/<table>,
+HTML pages under /<table> (html/template applications), and tests.
+
+Types: string, text, int, float, bool, time, uuid; name:type:null makes a
+field nullable (due:time:null). Every row has id, created_at and updated_at.
+
+Example:
+  tenon gen resource Article title:string body:text published:bool due:time:null
+
+Options:
+`)
+		fs.PrintDefaults()
+	}
+	if len(args) == 0 || args[0] != "resource" {
+		fs.Usage()
+		return errors.New(`tenon gen: the only kind is "resource"`)
+	}
+	pos, err := parseInterspersed(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	if len(pos) < 2 {
+		fs.Usage()
+		return errors.New("tenon gen resource: give a name and fields")
+	}
+	r := scaffold.Resource{Dir: *dir, Name: pos[0], Fields: pos[1:], Table: *table}
+	files, err := scaffold.WriteResource(r)
+	for _, f := range files {
+		fmt.Fprintln(stdout, "  "+path.Join(filepath.ToSlash(*dir), f))
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "\nMount it in wire (main.go), after a.Database:\n\n\t%s\n\n"+
+		"The migration runs at the next start with data.migrate-on-start (the dev\n"+
+		"profile of tenon new), or with: go tool tenon migrate up\n", scaffold.MountLine(r.Name))
+	return nil
 }

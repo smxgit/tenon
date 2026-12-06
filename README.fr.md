@@ -108,6 +108,17 @@ tenon new app myapp           # --with templ pour des vues templ
 cd myapp && tenon dev         # recompile, relance et recharge le navigateur à chaque sauvegarde
 ```
 
+Avec une base de données, `tenon gen resource` écrit la migration d'une
+table, son entité, son repository, son API JSON, ses pages HTML et ses
+tests, puis affiche la ligne qui les monte :
+
+```sh
+tenon new app blog --db sqlite   # ou pg, mysql
+cd blog
+go tool tenon gen resource Post title:string body:text published:bool due:time:null
+# ajoutez mountPosts(a, db) à wire dans main.go
+```
+
 Ou lancez l'exemple depuis un clone de ce dépôt :
 
 ```sh
@@ -127,7 +138,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
 | Données | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL sur `database/sql` avec `?` partout, repositories générés (requêtes déduites du nom des méthodes, `//tenon:query`, pagination, verrou optimiste), transactions portées par le contexte avec rejeu, migrations embarquées avec empreintes et verrou, sessions en SQL |
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
-| Outils | `cmd/tenon` | `new`, `dev`, `generate`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
+| Outils | `cmd/tenon` | `new`, `dev`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
 
 ## Déploiement
 

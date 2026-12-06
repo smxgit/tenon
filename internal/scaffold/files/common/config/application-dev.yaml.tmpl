@@ -3,3 +3,25 @@
 log:
   format: text
   level: debug
+[[- if eq .DB "sqlite"]]
+
+# A local SQLite file; the migrations are applied at start.
+datasource:
+  url: sqlite:[[.Name]].db
+data:
+  migrate-on-start: true
+[[- else if eq .DB "pg"]]
+
+# A local PostgreSQL; DATABASE_URL overrides it. Migrations run at start.
+datasource:
+  url: "${DATABASE_URL:postgres://app:app@localhost:5432/app?sslmode=disable}"
+data:
+  migrate-on-start: true
+[[- else if eq .DB "mysql"]]
+
+# A local MySQL; DATABASE_URL overrides it. Migrations run at start.
+datasource:
+  url: "${DATABASE_URL:mysql://app:app@localhost:3306/app}"
+data:
+  migrate-on-start: true
+[[- end]]

@@ -7,17 +7,38 @@
 //
 // config/ and static/ are embedded in the binary; environment variables
 // (TENON_...) and --key=value arguments override the configuration.
+[[- if .DB]]
+//
+// The database comes from datasource.url. Add a table and its pages with
+//
+//	go tool tenon gen resource Article title:string body:text
+//
+// and run the migrations with TENON_MIGRATE=up (or data.migrate-on-start).
+[[- end]]
 package main
 
 import (
 	"embed"
+[[- if .DB]]
+	"io/fs"
+[[- end]]
 
 	"github.com/smxgit/tenon"
+[[- if .DB]]
+	"github.com/smxgit/tenon/starters/[[.DB]]"
+[[- end]]
 	"github.com/smxgit/tenon/web"
 )
 
 //go:embed config static
 var files embed.FS
+[[- if .DB]]
+
+// migrations are the SQL migrations, applied in order: see their README.
+//
+//go:embed migrations
+var migrations embed.FS
+[[- end]]
 
 func main() {
 	tenon.Run(wire, tenon.Embed(files))
@@ -28,6 +49,17 @@ func wire(a *tenon.App) error {
 	// Every route is public unless it says otherwise.
 	a.Access(web.Public())
 	a.Layout(layout)
+
+[[- if .DB]]
+
+	db := a.Database([[.DB]].Driver())
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		return err
+	}
+	a.Migrations(sub)
+	_ = db // tenon gen resource prints the line that mounts a resource on db
+[[- end]]
 
 	a.Page("/", home())
 	a.GET("/greet", greet)

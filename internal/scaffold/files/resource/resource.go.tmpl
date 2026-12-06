@@ -1,0 +1,118 @@
+package main
+
+// [[.Title]]: written by tenon gen resource, yours to change.
+
+import (
+	"context"
+[[- if .Time]]
+	"time"
+[[- end]]
+	"uuid"
+
+	"github.com/smxgit/tenon"
+	"github.com/smxgit/tenon/data"
+	"github.com/smxgit/tenon/web"
+)
+
+// [[.Name]] is a row of table [[.Table]], and the JSON of the API.
+type [[.Name]] struct {
+	ID        uuid.UUID `json:"id" db:",pk"`
+[[- range .Fields]]
+	[[.Name]] [[.GoType]] `json:"[[.Column]]"`
+[[- end]]
+	CreatedAt time.Time `json:"created_at" db:",created"`
+	UpdatedAt time.Time `json:"updated_at" db:",updated"`
+}
+
+// [[.Name]]Repo is table [[.Table]]. tenon generate writes New[[.Name]]Repo;
+// add methods such as FindBy…(ctx, …) and their queries follow their names.
+//
+//tenon:repository [[.Table]]
+type [[.Name]]Repo interface {
+	data.CRUD[[ "[" ]][[.Name]], uuid.UUID]
+	FindAllByOrderByCreatedAtDescIDDesc(ctx context.Context, p data.Page) (data.Slice[[ "[" ]][[.Name]]], error)
+}
+
+// mount[[.Plural]] adds the [[.HumanPlural]] API[[if .Pages]] and pages[[end]] to the application; wire calls it.
+func mount[[.Plural]](a *tenon.App, db *data.DB) {
+	repo := New[[.Name]]Repo(db)
+	a.Mount(&[[.Name]]API{repo: repo})
+[[- if .Pages]]
+	a.Mount(&[[.Name]]Pages{repo: repo})
+[[- end]]
+}
+
+// [[.Name]]ID is the id in the path.
+type [[.Name]]ID struct {
+	ID uuid.UUID `path:"id"`
+}
+
+// [[.Name]]Input is the JSON body of create and update requests, with the
+// id when the route has one. tenon generate writes its Bind and Validate.
+type [[.Name]]Input struct {
+	ID uuid.UUID `path:"id"`
+[[- range .Fields]]
+	[[.Name]] [[.GoType]] `json:"[[.Column]]"[[if .Validate]] validate:"[[.Validate]]"[[end]]`
+[[- end]]
+}
+
+// apply copies the input into an entity.
+func (in *[[.Name]]Input) apply(e *[[.Name]]) {
+[[- range .Fields]]
+	e.[[.Name]] = in.[[.Name]]
+[[- end]]
+}
+
+// [[.Name]]PageInput chooses a page of a list.
+type [[.Name]]PageInput struct {
+	Page int `query:"page" validate:"min=0"`
+	Size int `query:"size" default:"20" validate:"min=1,max=100"`
+}
+
+// [[.Name]]API is the JSON API of [[.HumanPlural]]. A missing row answers 404.
+//
+//tenon:controller /api[[.Path]]
+type [[.Name]]API struct{ repo [[.Name]]Repo }
+
+// List returns a page of [[.HumanPlural]], newest first.
+//
+//tenon:get /
+func (c *[[.Name]]API) List(ctx context.Context, in [[.Name]]PageInput) (data.Slice[[ "[" ]][[.Name]]], error) {
+	return c.repo.FindAllByOrderByCreatedAtDescIDDesc(ctx, data.Page{Number: in.Page, Size: in.Size})
+}
+
+// Get returns one [[.Human]].
+//
+//tenon:get /{id}
+func (c *[[.Name]]API) Get(ctx context.Context, in [[.Name]]ID) ([[.Name]], error) {
+	return c.repo.FindByID(ctx, in.ID)
+}
+
+// Create adds a [[.Human]] and answers 201.
+//
+//tenon:post /
+func (c *[[.Name]]API) Create(ctx context.Context, in [[.Name]]Input) (web.Created[[ "[" ]][[.Name]]], error) {
+	var e [[.Name]]
+	in.apply(&e)
+	err := c.repo.Insert(ctx, &e)
+	return web.Created[[ "[" ]][[.Name]]]{Value: e}, err
+}
+
+// Update replaces a [[.Human]].
+//
+//tenon:put /{id}
+func (c *[[.Name]]API) Update(ctx context.Context, in [[.Name]]Input) ([[.Name]], error) {
+	e, err := c.repo.FindByID(ctx, in.ID)
+	if err != nil {
+		return [[.Name]]{}, err
+	}
+	in.apply(&e)
+	return e, c.repo.Update(ctx, &e)
+}
+
+// Delete removes a [[.Human]] and answers 204.
+//
+//tenon:delete /{id}
+func (c *[[.Name]]API) Delete(ctx context.Context, in [[.Name]]ID) (web.NoContent, error) {
+	return web.NoContent{}, c.repo.DeleteByID(ctx, in.ID)
+}

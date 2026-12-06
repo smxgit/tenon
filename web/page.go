@@ -63,6 +63,19 @@ func Retarget(ctx context.Context, selector string) {
 	SetHeader(ctx, "HX-Retarget", selector)
 }
 
+// WithStatus returns v answered with status instead of 200, such as 422
+// for a form shown again with its errors.
+//
+//	return web.WithStatus(web.Template(templates, "form", data), http.StatusUnprocessableEntity), nil
+func WithStatus(v View, status int) View { return statusView{v, status} }
+
+type statusView struct {
+	View
+	status int
+}
+
+func (s statusView) StatusCode() int { return s.status }
+
 // redirect is the view returned by [Redirect].
 type redirect struct{ url string }
 

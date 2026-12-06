@@ -30,12 +30,14 @@ starting any task, and never change that file unless asked.
   (`for m in starters/* examples/crud; do (cd $m && go test -race ./...); done`).
 - SQL tests: `compose.yaml` (the user starts it), then `TENON_TEST_PG_URL` and
   `TENON_TEST_MYSQL_URL`; the example takes `TENON_TEST_DB=sqlite|pg|mysql`.
+  Unset them for `cmd/tenon` and `internal/devrun`: the apps they run refuse
+  unknown `TENON_` variables. `internal/scaffold` uses them for `gen resource`.
 - Vulnerabilities: `go run golang.org/x/vuln/cmd/govulncheck@latest ./...`
 
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **v0.5 Data** (ADR 0011, 0012): 5a data package, starters,
+  Current phase: **v0.5 Data** (ADR 0011, 0012, 0013): 5a data package, starters,
   migrations, example on SQL; 5b generated repositories; 5c
   `tenon gen resource`.
   v0.1.0 to v0.4.0 are tagged.
