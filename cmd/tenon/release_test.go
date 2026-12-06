@@ -416,6 +416,9 @@ func TestReleaseSigned(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dist, "tenon.pub")); !bytes.Equal(b, pub) {
 		t.Error("dist/tenon.pub missing or different")
 	}
+	if os.Getenv("RELEASE_SIGNING_KEY") != "" {
+		t.Error("the release left RELEASE_SIGNING_KEY in the environment of its subprocesses")
+	}
 	if strings.Contains(string(sums), "SHA256SUMS.sig") || strings.Contains(string(sums), "tenon.pub") {
 		t.Errorf("SHA256SUMS lists the signature or the keyring:\n%s", sums)
 	}
@@ -506,6 +509,7 @@ func TestReleaseSigstore(t *testing.T) {
 	script := "#!/bin/sh\necho \"$@\" >> " + log + "\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --bundle ]; then echo '{\"bundle\":1}' > \"$2\"; fi\n  shift\ndone\n"
 	os.WriteFile(filepath.Join(fake, "cosign"), []byte(script), 0o755)
 	t.Setenv("PATH", strings.Join(append([]string{fake}, path...), string(os.PathListSeparator)))
+	t.Setenv("RELEASE_SIGNING_KEY", string(key)) // the first run took it out of the environment
 	var out, errb strings.Builder
 	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline", "--skip-audit"}, &out, &errb); err != nil {
 		t.Fatalf("%v\n%s", err, errb.String())

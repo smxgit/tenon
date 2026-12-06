@@ -16,8 +16,8 @@ func TestTestHidesSigningKey(t *testing.T) {
 	}
 	dir := t.TempDir()
 	for name, content := range map[string]string{
-		"go.mod":     "module example.com/k\n\ngo 1.27\n",
-		"k_test.go":  "package k\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestKey(t *testing.T) {\n\tif os.Getenv(\"RELEASE_SIGNING_KEY\") != \"\" {\n\t\tt.Fatal(\"the signing key is visible\")\n\t}\n}\n",
+		"go.mod":    "module example.com/k\n\ngo 1.27\n",
+		"k_test.go": "package k\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestKey(t *testing.T) {\n\tif os.Getenv(\"RELEASE_SIGNING_KEY\") != \"\" {\n\t\tt.Fatal(\"the signing key is visible\")\n\t}\n}\n",
 	} {
 		os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
 	}

@@ -125,13 +125,14 @@ func ParsePrivate(b []byte) (*PrivateKey, error) {
 		return nil, fmt.Errorf("signing key: %w", err)
 	}
 	f := map[string]string{}
-	for _, l := range ls {
+	for i, l := range ls {
 		if l == "" {
 			continue
 		}
 		k, v := field(l)
 		if _, dup := f[k]; dup || (k != "id" && k != "ed25519" && k != "ml-dsa-65") {
-			return nil, fmt.Errorf("signing key: unexpected line %q", k)
+			// The line is not quoted: it may hold a seed.
+			return nil, fmt.Errorf("signing key: line %d: want id, ed25519 or ml-dsa-65, each once", i+2)
 		}
 		f[k] = v
 	}

@@ -123,6 +123,24 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+// TestParseErrorHidesSecret: a malformed key never shows its seeds in an
+// error, which CI logs would keep.
+func TestParseErrorHidesSecret(t *testing.T) {
+	k, _ := Generate()
+	text := string(k.Marshal())
+	seed := strings.Fields(strings.Split(text, "\n")[3])[1]
+	for _, bad := range []string{
+		strings.Replace(text, "ml-dsa-65 ", "ml-dsa-65\t", 1),
+		strings.Replace(text, "ml-dsa-65 ", "ml-dsa-65:", 1),
+		strings.Replace(text, "ml-dsa-65 ", "", 1),
+	} {
+		_, err := ParsePrivate([]byte(bad))
+		if err == nil || strings.Contains(err.Error(), seed[:12]) {
+			t.Errorf("error %v", err)
+		}
+	}
+}
+
 func slicesFilter(lines []string, prefix string) []string {
 	var out []string
 	for _, l := range lines {

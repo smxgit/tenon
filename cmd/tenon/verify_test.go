@@ -221,13 +221,14 @@ func TestVerifyImage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
-	for _, want := range []string{"ok   signature of " + repo + "@sha256:", "ok   SBOM of linux/amd64: binary in the image"} {
+	for _, want := range []string{"ok   signature of " + repo + "@sha256:", "ok   SBOM of linux/amd64: binary in the image (unsigned SBOM)"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output lacks %q:\n%s", want, got)
 		}
 	}
 	// Both together, as a user checks a whole release.
-	if got, err := verify("--key", ring, "--image", repo+":v1.0.0", filepath.Join(dir, "dist")); err != nil {
+	if got, err := verify("--key", ring, "--image", repo+":v1.0.0", filepath.Join(dir, "dist")); err != nil ||
+		!strings.Contains(got, "ok   SBOM of linux/amd64: binary in the image, same as the signed app_1.0.0_linux_amd64.cdx.json") {
 		t.Errorf("dir and image: %v\n%s", err, got)
 	}
 	other, _ := sign.Generate()
@@ -235,5 +236,51 @@ func TestVerifyImage(t *testing.T) {
 	os.WriteFile(foreign, sign.Ring{other.Public()}.Marshal(), 0o644)
 	if got, err := verify("--key", foreign, "--image", repo+":v1.0.0"); err == nil || !strings.Contains(got, "FAIL signature of") {
 		t.Errorf("foreign ring: %v\n%s", err, got)
+	}
+}
+
+// TestVerifyUnlisted: a file nobody signed fails the verification, as do
+// a link and a name that leaves the directory.
+func TestVerifyUnlisted(t *testing.T) {
+	dir, dist := signedRelease(t)
+	ring := filepath.Join(dir, "tenon.pub")
+	d := copyDist(t, dist)
+	os.WriteFile(filepath.Join(d, "app_1.0.0_darwin_arm64.tar.gz"), []byte("planted"), 0o644)
+	out, err := verify("--key", ring, d)
+	if err == nil || !strings.Contains(out, "FAIL app_1.0.0_darwin_arm64.tar.gz: not in SHA256SUMS") {
+		t.Errorf("planted file: %v\n%s", err, out)
+	}
+	d = copyDist(t, dist)
+	os.Symlink("/etc/hosts", filepath.Join(d, "notes.txt"))
+	if out, err := verify("--key", ring, d); err == nil || !strings.Contains(out, "FAIL notes.txt") {
+		t.Errorf("link: %v\n%s", err, out)
+	}
+	d = copyDist(t, dist)
+	sums, _ := os.ReadFile(filepath.Join(d, "SHA256SUMS"))
+	os.WriteFile(filepath.Join(d, "SHA256SUMS"), append(sums, []byte(strings.Repeat("0", 64)+"  ../../outside\n")...), 0o644)
+	if out, err := verify("--key", ring, d); err == nil || !strings.Contains(out, "FAIL ../../outside: not a plain file name") {
+		t.Errorf("traversal: %v\n%s", err, out)
+	}
+}
+
+// TestVerifyKeyFromRelease: without --key, a keyring found inside the
+// directory being verified is never trusted.
+func TestVerifyKeyFromRelease(t *testing.T) {
+	dir, dist := signedRelease(t)
+	d := copyDist(t, dist)
+	for name, content := range map[string]string{
+		"go.mod":     "module example.com/evil\n\ngo 1.27\n",
+		"tenon.yaml": "release: { signing: { public-key: tenon.pub } }\n",
+	} {
+		os.WriteFile(filepath.Join(d, name), []byte(content), 0o644)
+	}
+	t.Chdir(d)
+	if out, err := verify("."); err == nil || !strings.Contains(err.Error(), "--key") {
+		t.Errorf("ring from the release: %v\n%s", err, out)
+	}
+	// The project's own keyring, outside the release, names its path.
+	t.Chdir(dir)
+	if out, err := verify("dist"); err != nil || !strings.Contains(out, "keyring ") || !strings.Contains(out, "tenon.pub: keys ") {
+		t.Errorf("project ring: %v\n%s", err, out)
 	}
 }

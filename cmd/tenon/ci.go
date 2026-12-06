@@ -75,6 +75,8 @@ type ciOptions struct {
 
 // runCI runs the steps of tenon ci.
 func runCI(ctx context.Context, o ciOptions, stdout, stderr io.Writer) error {
+	// Taken first: the project's code runs in the next steps.
+	keyText := takeSigningKey()
 	p, err := project.Load(o.Dir)
 	if err != nil {
 		return err
@@ -172,7 +174,7 @@ func runCI(ctx context.Context, o ciOptions, stdout, stderr io.Writer) error {
 	res, err := runRelease(ctx, releaseOptions{
 		Dir: p.Dir, Out: outDir, ReleaseURL: ciReleaseURL(p, o.Env), Version: o.Env.Tag,
 		Push: p.Build.Outputs.Image != nil, PushClient: ciPushClient(o.Env),
-		SkipAudit: "ran in the audit step", Offline: o.Offline, Env: o.Env,
+		SkipAudit: "ran in the audit step", Offline: o.Offline, Env: o.Env, KeyText: keyText,
 	}, stdout, stderr)
 	if werr := writeTree(reports, saved); err == nil {
 		err = werr

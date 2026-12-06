@@ -52,11 +52,20 @@ Options:
 		fs.Usage()
 		return errors.New("tenon verify: give a release directory, --image, or both")
 	}
-	ring, err := verifyRing(*keyFlag)
+	var inspected []string
+	if fs.NArg() == 1 {
+		inspected = append(inspected, fs.Arg(0))
+	}
+	ring, ringPath, err := verifyRing(*keyFlag, inspected)
 	if err != nil {
 		return err
 	}
-	v := &verifier{w: stdout, ring: ring}
+	v := &verifier{w: stdout, ring: ring, signed: map[string]signedSBOM{}}
+	ids := make([]string, len(ring))
+	for i, k := range ring {
+		ids[i] = k.ID
+	}
+	v.line("info", "keyring %s: keys %s", ringPath, strings.Join(ids, ", "))
 	if fs.NArg() == 1 {
 		v.dir(fs.Arg(0))
 	}
@@ -67,20 +76,46 @@ Options:
 }
 
 // verifyRing reads the keyring to trust: keyFile, else the one the project
-// in the current directory names.
-func verifyRing(keyFile string) (sign.Ring, error) {
+// in the current directory names, unless that project is inside one of
+// the directories being verified: a release could ship its own.
+func verifyRing(keyFile string, inspected []string) (sign.Ring, string, error) {
 	if keyFile == "" {
 		p, err := project.Load(".")
 		if err != nil || p.Signing.PublicKey == "" {
-			return nil, errors.New("tenon verify: give the project's keyring with --key tenon.pub (no release.signing.public-key in a project here)")
+			return nil, "", errors.New("tenon verify: give the project's keyring with --key tenon.pub (no release.signing.public-key in a project here)")
+		}
+		proj := realPath(p.Dir)
+		for _, d := range inspected {
+			if rel, err := filepath.Rel(realPath(d), proj); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+				return nil, "", fmt.Errorf("tenon verify: the project here is inside %s, the release being verified, whose keyring is not trusted: give the project's keyring with --key", d)
+			}
 		}
 		keyFile = filepath.Join(p.Dir, filepath.FromSlash(p.Signing.PublicKey))
 	}
 	b, err := os.ReadFile(keyFile)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return sign.ParseRing(b)
+	ring, err := sign.ParseRing(b)
+	return ring, keyFile, err
+}
+
+// realPath is the absolute path of p with its links resolved.
+func realPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
+	}
+	return p
+}
+
+// signedSBOM is a CycloneDX SBOM of a release directory, signed through
+// SHA256SUMS.
+type signedSBOM struct {
+	name string
+	data []byte
 }
 
 // verifier prints one line per check and counts the failures.
@@ -88,6 +123,9 @@ type verifier struct {
 	w              io.Writer
 	ring           sign.Ring
 	passed, failed int
+	// signed are the signed SBOMs of the release directory, by target:
+	// the SBOM referrers of an image are compared with them.
+	signed map[string]signedSBOM
 }
 
 func (v *verifier) ok(format string, a ...any) {
@@ -119,11 +157,11 @@ func sha256Hex(b []byte) string {
 
 // verifySignature checks sig over msg for context and weighs the key's
 // retirement against the release time (zero when unknown).
-func (v *verifier) verifySignature(what, context string, msg []byte, sig sign.Signature, released time.Time) {
+func (v *verifier) verifySignature(what, context string, msg []byte, sig sign.Signature, released time.Time) bool {
 	k, err := v.ring.Verify(context, msg, sig)
 	if err != nil {
 		v.fail("%s: %v", what, err)
-		return
+		return false
 	}
 	switch {
 	case k.Retired.IsZero():
@@ -133,6 +171,7 @@ func (v *verifier) verifySignature(what, context string, msg []byte, sig sign.Si
 		v.line("warn", "%s: key %s was retired on %s, before the release (%s)", what, k.ID, k.Retired.Format(time.DateOnly), released.Format(time.DateOnly))
 	}
 	v.ok("%s (key %s)", what, k.ID)
+	return true
 }
 
 // cdxDoc is what verify reads of a CycloneDX SBOM.
@@ -172,8 +211,13 @@ func (d cdxDoc) property(name string) string {
 
 // dir verifies a downloaded release.
 func (v *verifier) dir(dir string) {
+	// read reads a regular file of dir: a link or a device is not read.
 	read := func(name string) ([]byte, bool) {
-		b, err := os.ReadFile(filepath.Join(dir, name))
+		path := filepath.Join(dir, name)
+		if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() {
+			return nil, false
+		}
+		b, err := os.ReadFile(path)
 		return b, err == nil
 	}
 	sums, ok := read("SHA256SUMS")
@@ -187,6 +231,10 @@ func (v *verifier) dir(dir string) {
 		sum, name, ok := strings.Cut(l, "  ")
 		if !ok || len(sum) != 64 {
 			v.fail("SHA256SUMS: malformed line %q", l)
+			continue
+		}
+		if !plainName(name) {
+			v.fail("%s: not a plain file name", name)
 			continue
 		}
 		listed[name] = sum
@@ -218,7 +266,14 @@ func (v *verifier) dir(dir string) {
 		if err := json.Unmarshal(sigb, &sig); err != nil {
 			v.fail("signature of SHA256SUMS: %v", err)
 		} else {
-			v.verifySignature("signature of SHA256SUMS", sign.ContextSums, sums, sig, released)
+			if v.verifySignature("signature of SHA256SUMS", sign.ContextSums, sums, sig, released) {
+				for _, name := range slices.Sorted(maps.Keys(sboms)) {
+					if t := sboms[name].property("tenon:target"); t != "" {
+						b, _ := read(name)
+						v.signed[t] = signedSBOM{name, b}
+					}
+				}
+			}
 		}
 	}
 	for _, name := range names {
@@ -240,6 +295,8 @@ func (v *verifier) dir(dir string) {
 			v.fail("SBOM %s: no SHA-256 of the binary", name)
 		case archive == "":
 			v.line("skip", "SBOM %s: no archive carries the binary (packages are checked through SHA256SUMS)", name)
+		case !plainName(archive) || listed[archive] == "":
+			v.fail("SBOM %s: archive %q is not a file of SHA256SUMS", name, archive)
 		default:
 			b, ok := read(archive)
 			if !ok {
@@ -262,19 +319,32 @@ func (v *verifier) dir(dir string) {
 		}
 	}
 	v.provenance(read, listed, names)
+	// Every other file fails: nobody signed it.
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		n := e.Name()
-		if strings.HasSuffix(n, ".cosign.bundle") {
+		switch {
+		case e.IsDir():
+			v.line("info", "%s/: a directory, not checked", n)
+		case !e.Type().IsRegular():
+			v.fail("%s: a link or special file, not checked", n)
+		case listed[n] != "" || n == "SHA256SUMS" || n == "SHA256SUMS.sig" || n == ringFile:
+		case n == "SHA256SUMS.cosign.bundle":
 			v.line("info", "%s: present, not checked (tenon trusts only the project key)", n)
-			continue
+		case strings.HasSuffix(n, "_image.sig"):
+			v.line("info", "%s: the image's signature, checked by --image from the registry", n)
+		case strings.HasPrefix(n, "."):
+			v.line("info", "%s: hidden file, not checked", n)
+		default:
+			v.fail("%s: not in SHA256SUMS", n)
 		}
-		if !e.Type().IsRegular() || listed[n] != "" || strings.HasPrefix(n, "SHA256SUMS") || strings.HasPrefix(n, ".") || n == ringFile ||
-			strings.HasSuffix(n, ".sig") || strings.HasSuffix(n, ".bundle") {
-			continue
-		}
-		v.line("warn", "%s: not in SHA256SUMS, not checked", n)
 	}
+}
+
+// plainName reports whether name is a file name of the release
+// directory, not a path that leaves it.
+func plainName(name string) bool {
+	return filepath.IsLocal(name) && !strings.ContainsAny(name, `/\`)
 }
 
 // provenance checks that the provenance's subjects are the files of
@@ -516,7 +586,14 @@ func (v *verifier) imageSBOM(ctx context.Context, client *oci.Client, repo oci.R
 		}
 		for _, l := range img.Layers {
 			if ok, err := archiveHas("layer.tar.gz", l.Data, doc.binary()); err == nil && ok {
-				v.ok("%s: binary in the image", what)
+				switch s, ok := v.signed[d.Platform.String()]; {
+				case !ok:
+					v.ok("%s: binary in the image (unsigned SBOM)", what)
+				case bytes.Equal(s.data, b):
+					v.ok("%s: binary in the image, same as the signed %s", what, s.name)
+				default:
+					v.fail("%s: differs from the signed %s", what, s.name)
+				}
 				return
 			}
 		}

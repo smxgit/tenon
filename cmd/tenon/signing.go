@@ -25,11 +25,20 @@ type signer struct {
 	cosign string
 }
 
+// takeSigningKey reads RELEASE_SIGNING_KEY and removes it from the
+// environment, so that no command tenon runs sees it: go run of the
+// application for tenon doctor, go vet, go test, govulncheck, cosign.
+func takeSigningKey() string {
+	v := os.Getenv(ci.SigningKeyVar)
+	os.Unsetenv(ci.SigningKeyVar)
+	return v
+}
+
 // signingKey reads the key of a project that signs its releases: from
-// keyFile, else from RELEASE_SIGNING_KEY. nil when the project does not
-// sign. The key must be in the ring of release.signing.public-key, and
-// not retired.
-func signingKey(p *project.Project, keyFile string) (*signer, error) {
+// keyFile, else keyText, the content of RELEASE_SIGNING_KEY. nil when the
+// project does not sign. The key must be in the ring of
+// release.signing.public-key, and not retired.
+func signingKey(p *project.Project, keyFile, keyText string) (*signer, error) {
 	if p.Signing.PublicKey == "" {
 		return nil, nil
 	}
@@ -48,8 +57,8 @@ func signingKey(p *project.Project, keyFile string) (*signer, error) {
 		if text, err = os.ReadFile(keyFile); err != nil {
 			return nil, fmt.Errorf("--key: %w", err)
 		}
-	case os.Getenv(ci.SigningKeyVar) != "":
-		text = []byte(os.Getenv(ci.SigningKeyVar))
+	case keyText != "":
+		text = []byte(keyText)
 	default:
 		return nil, fmt.Errorf("%s: releases are signed (release.signing): give the key with --key <file> or the %s variable", project.FileName, ci.SigningKeyVar)
 	}

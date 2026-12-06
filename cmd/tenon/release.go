@@ -90,8 +90,11 @@ type releaseOptions struct {
 	Offline   bool
 	// Env is the CI environment the provenance records; empty outside CI.
 	Env ci.Env
-	// Key is the signing key file; "" reads RELEASE_SIGNING_KEY.
+	// Key is the signing key file; "" uses KeyText.
 	Key string
+	// KeyText is the content of the signing key; "" reads, and removes
+	// from the environment, RELEASE_SIGNING_KEY.
+	KeyText string
 }
 
 // releaseResult is what a release wrote.
@@ -106,6 +109,9 @@ type releaseResult struct {
 // runRelease builds the release of the project in opts.Dir into its output
 // directory and, with opts.Push, pushes the image.
 func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writer) (*releaseResult, error) {
+	if opts.KeyText == "" {
+		opts.KeyText = takeSigningKey()
+	}
 	p, err := project.Load(opts.Dir)
 	if err != nil {
 		return nil, err
@@ -147,7 +153,7 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 	if !build.Owns(outDir) {
 		return nil, fmt.Errorf("%s was not written by tenon build: move its files, or choose another --out", outDir)
 	}
-	signer, err := signingKey(p, opts.Key)
+	signer, err := signingKey(p, opts.Key, opts.KeyText)
 	if err != nil {
 		return nil, err
 	}
