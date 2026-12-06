@@ -60,6 +60,7 @@ Commands:
   doctor    check the production configuration before deployment
   gen       gen resource: add a table with its repository, API, pages and tests
   generate  write Bind, Validate, JSON codecs and schemas from the types
+  keys      generate or rotate the release signing key (tenon.key, tenon.pub)
   migrate   apply, revert or list the database migrations (up, down, status)
   new app   create a new application
   openapi   print the OpenAPI document of the JSON routes
@@ -85,6 +86,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return ciCmd(ctx, args[1:], stdout, stderr)
 	case "cert":
 		return certCmd(ctx, args[1:], os.Stdin, stdout, stderr)
+	case "keys":
+		return keysCmd(args[1:], stdout, stderr)
 	case "doctor":
 		return doctorCmd(ctx, args[1:], stdout, stderr)
 	case "dev":
