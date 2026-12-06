@@ -203,6 +203,10 @@ func TestLoadPackages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// tenon ci fills release.url from the forge: installers load without it.
+	if _, err := load("", "    archives:\n    installers: [homebrew]\n"); err != nil {
+		t.Errorf("installers without release.url: %v", err)
+	}
 	if p.ReleaseURL != "https://x/dl/{{version}}" || len(p.Build.Outputs.Installers) != 3 || len(p.Build.Outputs.Deploy) != 5 {
 		t.Errorf("release %q, installers %q, deploy %q", p.ReleaseURL, p.Build.Outputs.Installers, p.Build.Outputs.Deploy)
 	}
@@ -211,7 +215,6 @@ func TestLoadPackages(t *testing.T) {
 		{"", "    packages: { maintainer: m, formats: [msi] }\n", `"msi"`},
 		{"", "    packages: { maintainer: m, formats: [deb, deb] }\n", "twice"},
 		{"", "    packages: { maintainer: m, service: maybe }\n", "service"},
-		{"", "    archives:\n    installers: [homebrew]\n", "installers need release.url"},
 		{"release: { url: u }\n", "    installers: [homebrew]\n", "homebrew needs build.outputs.archives"},
 		{"release: { url: u }\n", "    archives: { formats: [zip] }\n    installers: [homebrew]\n", "homebrew needs"},
 		{"release: { url: u }\n", "    archives: { formats: [tar.gz] }\n    installers: [scoop]\n", "scoop needs"},

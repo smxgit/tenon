@@ -405,9 +405,6 @@ func (p *Project) readOutputs(n *yaml.Node) error {
 		if out.Installers, err = names(pr, "homebrew", "scoop", "winget"); err != nil {
 			return err
 		}
-		if p.ReleaseURL == "" {
-			return errAt(pr.Line, "installers need release.url in tenon.yaml, such as https://github.com/acme/shop/releases/download/{{version}}")
-		}
 		for _, k := range out.Installers {
 			if err := p.archiveFor(k); err != nil {
 				return errAt(pr.Line, "%v", err)

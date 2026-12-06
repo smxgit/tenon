@@ -7,8 +7,8 @@ or templ) and JSON APIs. Its core imports the Go standard library only,
 and it runs the same way as a single binary, in a container or on
 Kubernetes, behind a proxy or directly on the Internet.
 
-> **Status:** pre-1.0, the API still moves. v0.4.0 is tagged; v0.5
-> (data) is in progress. See the [roadmap](#roadmap).
+> **Status:** pre-1.0, the API still moves. v0.5.1 is tagged; v0.6
+> (build and distribution) is in progress. See the [roadmap](#roadmap).
 
 ## Principles
 
@@ -167,6 +167,15 @@ build:
     deploy: [kustomize, helm, compose, systemd, launchd]
 ```
 
+`tenon ci` is the pipeline, the same on a laptop and in CI: generation
+check, `go vet`, tests with JUnit and Cobertura reports, build with the
+size budget. On a tag in GitHub Actions, GitLab CI or Forgejo/Gitea
+Actions, it releases, pushes the image to the forge's registry and
+publishes the release with its assets; `release.url` then defaults to
+the forge. `tenon ci init --platform github` (or `gitlab`, `forgejo`,
+`bitbucket`, `azure`, `jenkins`, `circleci`, `woodpecker`, `shell`)
+writes a CI file that only runs `go tool tenon ci`.
+
 The configuration picks the TLS mode in `server.tls.mode`:
 
 - `acme`: certificates from Let's Encrypt (the default outside dev when
@@ -230,8 +239,8 @@ design is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (in French).
 2. v0.2 Dev mode — done
 3. v0.3 Security and HTTPS — done
 4. v0.4 Generation: OpenAPI, `tenon routes` — done
-5. v0.5 Data: migrations, transactions, SQL starters, `tenon gen resource` — in progress
-6. v0.6 Build and distribution: minimal builds, OCI images, packages
+5. v0.5 Data: migrations, transactions, SQL starters, `tenon gen resource` — done
+6. v0.6 Build and distribution: minimal builds, OCI images, packages, `tenon ci` — in progress
 7. v0.7 Audit and supply chain: `tenon audit`, SBOM, signatures
 8. v0.8 Dev UI, continuous tests, cross-cutting features
 

@@ -53,6 +53,7 @@ const usage = `Usage: tenon <command> [arguments]
 Commands:
   build     write a minimal, reproducible binary (tenon.yaml)
   cert      install the local CA for server.tls.mode local
+  ci        run the CI pipeline: checks, tests, build; on a tag, release and publish
   config    print the resolved configuration and where each value comes from
   dev       run the application with rebuild and browser reload
   gen       gen resource: add a table with its repository, API, pages and tests
@@ -76,6 +77,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	switch args[0] {
 	case "build":
 		return buildCmd(ctx, args[1:], stdout, stderr)
+	case "ci":
+		return ciCmd(ctx, args[1:], stdout, stderr)
 	case "cert":
 		return certCmd(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "dev":
@@ -107,13 +110,15 @@ func generateCmd(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("tenon generate", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprint(stderr, "Usage: tenon generate [dir ...]\n\n"+
+		fmt.Fprint(stderr, "Usage: tenon generate [--check] [dir ...]\n\n"+
 			"Writes zz_tenon_gen.go in each package under the directories (default .):\n"+
 			"Bind and Validate methods for input structs declared with tags\n"+
 			"(path, query, form, header, cookie, json, default, validate), JSON\n"+
 			"codecs for the types handlers return, and their JSON Schemas for the\n"+
-			"OpenAPI document. tenon dev runs it on save. Commit the generated files.\n")
+			"OpenAPI document. tenon dev runs it on save. Commit the generated files.\n"+
+			"With --check, it writes nothing and fails if one is out of date.\n")
 	}
+	check := fs.Bool("check", false, "write nothing; fail if a generated file is out of date")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -121,14 +126,30 @@ func generateCmd(args []string, stdout, stderr io.Writer) error {
 	if len(dirs) == 0 {
 		dirs = []string{"."}
 	}
+	var stale []string
 	for _, d := range dirs {
-		changed, err := gen.Tree(strings.TrimSuffix(d, "/..."))
+		d = strings.TrimSuffix(d, "/...")
+		if *check {
+			files, err := gen.Check(d)
+			if err != nil {
+				return err
+			}
+			stale = append(stale, files...)
+			continue
+		}
+		changed, err := gen.Tree(d)
 		for _, f := range changed {
 			fmt.Fprintln(stdout, "wrote", f)
 		}
 		if err != nil {
 			return err
 		}
+	}
+	for _, f := range stale {
+		fmt.Fprintln(stdout, "stale", f)
+	}
+	if len(stale) > 0 {
+		return errors.New("generated files are out of date: run go tool tenon generate and commit them")
 	}
 	return nil
 }

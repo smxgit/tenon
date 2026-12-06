@@ -42,7 +42,9 @@ starting any task, and never change that file unless asked.
   Current phase: **v0.6 Build and distribution** (design in
   `docs/superpowers/specs/2026-12-06-v0.6-build-distribution-design.md`,
   ADR 0014): PR 1 `tenon.yaml` and `tenon build`; PR 2 archives and OCI
-  image; PR 3 packages and manifests; PR 4 `tenon ci` and publishing.
+  image; PR 3 packages and manifests; PR 4 `tenon ci` and publishing
+  (ADR 0016). Then the exit criterion: a demo repository released by
+  `tenon ci` from GitHub, GitLab and Codeberg, before tagging v0.6.0.
   v0.1.0 to v0.5.1 are tagged. On every release tag, also tag
   `starters/{sqlite,pg,mysql}` with the same version.
 - Small increments: one package at a time, each with tests.

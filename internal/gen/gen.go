@@ -32,7 +32,11 @@ var sourceKeys = []string{"path", "query", "form", "header", "cookie"}
 // Dir generates the code of the package in dir. It writes FileName only if
 // its content changes, removes a stale one, and reports whether the file
 // changed.
-func Dir(dir string) (bool, error) {
+func Dir(dir string) (bool, error) { return dirChange(dir, true) }
+
+// dirChange computes the generated file of dir and reports whether it
+// differs from the one on disk; with write, it writes or removes it.
+func dirChange(dir string, write bool) (bool, error) {
 	src, err := Generate(dir)
 	if err != nil {
 		return false, err
@@ -41,6 +45,9 @@ func Dir(dir string) (bool, error) {
 	old, readErr := os.ReadFile(out)
 	if src == nil {
 		if readErr == nil && bytes.HasPrefix(old, []byte(header)) {
+			if !write {
+				return true, nil
+			}
 			return true, os.Remove(out)
 		}
 		return false, nil
@@ -50,6 +57,9 @@ func Dir(dir string) (bool, error) {
 	}
 	if readErr == nil && !bytes.HasPrefix(old, []byte(header)) {
 		return false, fmt.Errorf("%s exists and was not written by tenon generate", out)
+	}
+	if !write {
+		return true, nil
 	}
 	return true, os.WriteFile(out, src, 0o644)
 }
@@ -962,7 +972,14 @@ func (g *generator) writeRule(f field, r rule) {
 
 // Tree generates every package under root, skipping hidden directories,
 // testdata, vendor and node_modules. It returns the files that changed.
-func Tree(root string) ([]string, error) {
+func Tree(root string) ([]string, error) { return tree(root, true) }
+
+// Check reports the generated files under root that tenon generate would
+// write, change or remove, and writes nothing: a CI check that they are
+// committed up to date.
+func Check(root string) ([]string, error) { return tree(root, false) }
+
+func tree(root string, write bool) ([]string, error) {
 	var changed []string
 	var errs []error
 	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
@@ -982,7 +999,7 @@ func Tree(root string) ([]string, error) {
 				return filepath.SkipDir // another module
 			}
 		}
-		ok, err := Dir(p)
+		ok, err := dirChange(p, write)
 		if err != nil {
 			errs = append(errs, err)
 		} else if ok {

@@ -160,3 +160,27 @@ func TestNothingToGenerate(t *testing.T) {
 		t.Fatalf("Generate = %q, %v", src, err)
 	}
 }
+
+func TestCheck(t *testing.T) {
+	dir := moduleDir(t)
+	copyDir(t, "testdata/notes", dir)
+	out := filepath.Join(dir, FileName)
+	stale, err := Check(dir)
+	if err != nil || len(stale) != 1 || stale[0] != out {
+		t.Fatalf("Check before generation = %q, %v", stale, err)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatal("Check wrote the file")
+	}
+	if _, err := Tree(dir); err != nil {
+		t.Fatal(err)
+	}
+	if stale, err := Check(dir); err != nil || len(stale) != 0 {
+		t.Fatalf("Check after generation = %q, %v", stale, err)
+	}
+	b, _ := os.ReadFile(out)
+	os.WriteFile(out, append(b, []byte("// edited\n")...), 0o644)
+	if stale, err := Check(dir); err != nil || len(stale) != 1 {
+		t.Fatalf("Check of an edited file = %q, %v", stale, err)
+	}
+}
