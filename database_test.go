@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 
 	"github.com/smxgit/tenon/data"
 )
@@ -94,5 +95,19 @@ func TestDatabaseErrors(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", tc.env, err)
 		}
+	}
+}
+
+// A missing datasource.url is the error, not the Migrations call that
+// follows Database in every generated application.
+func TestDatabaseMissingURLWithMigrations(t *testing.T) {
+	var n atomic.Int32
+	err := RunContext(t.Context(), func(a *App) error {
+		a.Database(fakeDriver(&n, &n))
+		a.Migrations(fstest.MapFS{})
+		return nil
+	}, WithConfig(testConfig(baseYAML)), WithLogOutput(io.Discard))
+	if err == nil || !strings.Contains(err.Error(), "datasource.url") || strings.Contains(err.Error(), "call Database first") {
+		t.Errorf("err = %v", err)
 	}
 }
