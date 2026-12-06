@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -120,7 +121,46 @@ func Licenses(ctx context.Context, dir string, deny []string) ([]Finding, error)
 	return checkLicenses(mods, deny), nil
 }
 
+// licenseID returns the classifier's identifier for an SPDX identifier:
+// GPL-3.0-only, GPL-3.0-or-later and GPL-3.0+ are GPL-3.0; case is
+// ignored. ok is false for a licence the classifier does not know.
+func licenseID(id string) (string, bool) {
+	base := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(id, "+"), "-only"), "-or-later")
+	for _, s := range licenseSigs {
+		if strings.EqualFold(s.id, base) {
+			return s.id, true
+		}
+	}
+	return "", false
+}
+
+// CheckDeny reports the identifiers of audit.licenses.deny the
+// classifier does not know: denying them would silently do nothing.
+func CheckDeny(deny []string) error {
+	var unknown []string
+	for _, id := range deny {
+		if _, ok := licenseID(id); !ok {
+			unknown = append(unknown, strconv.Quote(id))
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	known := make([]string, len(licenseSigs))
+	for i, s := range licenseSigs {
+		known[i] = s.id
+	}
+	return fmt.Errorf("audit.licenses.deny: unknown licence %s; tenon audit recognizes %s (with -only, -or-later)", strings.Join(unknown, ", "), strings.Join(known, ", "))
+}
+
 func checkLicenses(mods []modDir, deny []string) []Finding {
+	var denied []string
+	for _, id := range deny {
+		if base, ok := licenseID(id); ok {
+			denied = append(denied, base)
+		}
+	}
+	deny = denied
 	var out []Finding
 	for _, m := range mods {
 		name := strings.TrimSpace(m.Path + " " + m.Version)

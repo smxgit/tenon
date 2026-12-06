@@ -44,7 +44,8 @@ func TestInitFiles(t *testing.T) {
 	}
 	_, ghFile, _ := InitFile("github")
 	for _, want := range []string{"contents: write", "packages: write", "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "go-version-file: go.mod",
-		"security-events: write", "github/codeql-action/upload-sarif@v4", "dist/reports/audit.sarif"} {
+		"security-events: write", "github/codeql-action/upload-sarif@v4", "dist/reports/audit.sarif",
+		"continue-on-error: true"} {
 		if !strings.Contains(string(ghFile), want) {
 			t.Errorf("github workflow lacks %q", want)
 		}

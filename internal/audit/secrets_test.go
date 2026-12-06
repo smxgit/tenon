@@ -49,6 +49,11 @@ func TestScanSecrets(t *testing.T) {
 	if len(fs) != 2 || fs[0].Allowed != "fixture for the docs" || fs[1].Allowed != "" {
 		t.Errorf("exceptions: %+v", fs)
 	}
+	// A trailing exception covers its own line, not the next one.
+	fs = ScanSecrets("a.yaml", []byte("a: "+s+" # tenon:allow secret documented sample\nb: "+s+"\n"))
+	if len(fs) != 2 || fs[0].Allowed != "documented sample" || fs[1].Allowed != "" {
+		t.Errorf("trailing exception: %+v", fs)
+	}
 }
 
 func TestSecretsSkips(t *testing.T) {
@@ -115,5 +120,37 @@ func TestScanBinary(t *testing.T) {
 	}
 	if fs := ScanBinary("app", []byte("\x00ghp_tooshort\x00AKIA\x00")); len(fs) != 0 {
 		t.Errorf("false positives: %+v", fs)
+	}
+}
+
+// TestSecretsLinksAndErrors: a tracked symbolic link is not followed; a
+// tracked file that cannot be read blocks with its error.
+func TestSecretsLinksAndErrors(t *testing.T) {
+	dir, outside := t.TempDir(), t.TempDir()
+	git := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	os.WriteFile(filepath.Join(outside, "creds.env"), []byte("KEY="+samples()["AWS access key"]+"\n"), 0o644)
+	if err := os.Symlink(filepath.Join(outside, "creds.env"), filepath.Join(dir, "link.env")); err != nil {
+		t.Skip(err)
+	}
+	os.WriteFile(filepath.Join(dir, "locked.env"), []byte("x\n"), 0o644)
+	git("add", "link.env", "locked.env")
+	os.Chmod(filepath.Join(dir, "locked.env"), 0)
+	t.Cleanup(func() { os.Chmod(filepath.Join(dir, "locked.env"), 0o644) })
+	fs, _, err := Secrets(context.Background(), dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any file")
+	}
+	if len(fs) != 1 || fs[0].File != "locked.env" || !fs[0].Blocking || !strings.Contains(fs[0].Message, "permission denied") {
+		t.Errorf("%+v", fs)
 	}
 }

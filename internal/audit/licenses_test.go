@@ -88,3 +88,20 @@ func TestLicensesLocalReplace(t *testing.T) {
 		t.Errorf("%+v %v", fs, err)
 	}
 }
+
+// TestDenyIDs: current SPDX identifiers (-only, -or-later) name the same
+// licence as the classifier's; an unknown identifier is an error.
+func TestDenyIDs(t *testing.T) {
+	mods := []modDir{{Path: "example.com/agpl", Version: "v1.0.0", Dir: "testdata/mods/agpl"}}
+	for _, deny := range [][]string{{"AGPL-3.0-only"}, {"AGPL-3.0-or-later"}, {"agpl-3.0"}} {
+		if fs := checkLicenses(mods, deny); len(fs) != 1 || !fs[0].Blocking {
+			t.Errorf("deny %v: %+v", deny, fs)
+		}
+	}
+	if err := CheckDeny([]string{"MIT", "GPL-3.0-or-later"}); err != nil {
+		t.Error(err)
+	}
+	if err := CheckDeny([]string{"AGPL3"}); err == nil || !strings.Contains(err.Error(), `"AGPL3"`) || !strings.Contains(err.Error(), "AGPL-3.0") {
+		t.Errorf("unknown id: %v", err)
+	}
+}

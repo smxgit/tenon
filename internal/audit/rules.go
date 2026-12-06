@@ -31,6 +31,7 @@ func Rules(pkgs []*Package) []Finding {
 	var out []Finding
 	for _, p := range pkgs {
 		r := ruler{p: p}
+		r.prepare()
 		for _, f := range p.Files {
 			ast.PreorderStack(f, nil, func(n ast.Node, stack []ast.Node) bool {
 				r.node(n, stack)
@@ -45,6 +46,82 @@ func Rules(pkgs []*Package) []Finding {
 type ruler struct {
 	p   *Package
 	out []Finding
+	// inits are the initial values of the package's variables; mutated
+	// those assigned again, incremented or whose address is taken.
+	inits   map[*types.Var]ast.Expr
+	mutated map[*types.Var]bool
+	// checking guards isConst against variables initialized from
+	// themselves.
+	checking map[*types.Var]bool
+}
+
+// prepare records how the package's variables are initialized and
+// whether they change, so that a variable holding a constant counts as
+// one.
+func (r *ruler) prepare() {
+	r.inits, r.mutated, r.checking = map[*types.Var]ast.Expr{}, map[*types.Var]bool{}, map[*types.Var]bool{}
+	use := func(e ast.Expr) *types.Var {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		if !ok {
+			return nil
+		}
+		v, _ := r.p.Info.Uses[id].(*types.Var)
+		return v
+	}
+	def := func(id *ast.Ident, init ast.Expr) {
+		if v, ok := r.p.Info.Defs[id].(*types.Var); ok {
+			if _, seen := r.inits[v]; seen || init == nil {
+				r.mutated[v] = true
+				return
+			}
+			r.inits[v] = init
+		}
+	}
+	for _, f := range r.p.Files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ValueSpec:
+				for i, id := range n.Names {
+					var init ast.Expr
+					if len(n.Values) == len(n.Names) {
+						init = n.Values[i]
+					}
+					def(id, init)
+				}
+			case *ast.AssignStmt:
+				for i, lhs := range n.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok && n.Tok == token.DEFINE && r.p.Info.Defs[id] != nil {
+						var init ast.Expr
+						if len(n.Rhs) == len(n.Lhs) {
+							init = n.Rhs[i]
+						}
+						def(id, init)
+					} else if v := use(lhs); v != nil {
+						r.mutated[v] = true
+					}
+				}
+			case *ast.IncDecStmt:
+				if v := use(n.X); v != nil {
+					r.mutated[v] = true
+				}
+			case *ast.UnaryExpr:
+				if v := use(n.X); n.Op == token.AND && v != nil {
+					r.mutated[v] = true
+				}
+			case *ast.RangeStmt:
+				for _, e := range []ast.Expr{n.Key, n.Value} {
+					if id, ok := e.(*ast.Ident); ok {
+						if v, ok := r.p.Info.Defs[id].(*types.Var); ok {
+							r.mutated[v] = true
+						} else if v := use(id); v != nil {
+							r.mutated[v] = true
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
 }
 
 func (r *ruler) report(n ast.Node, rule, format string, args ...any) {
@@ -88,6 +165,16 @@ func (r *ruler) isConst(e ast.Expr) bool {
 		return true
 	}
 	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		// A variable of this package that keeps a constant initial value.
+		v, ok := r.p.Info.Uses[e].(*types.Var)
+		init, known := r.inits[v]
+		if !ok || !known || r.mutated[v] || r.checking[v] {
+			return false
+		}
+		r.checking[v] = true
+		defer delete(r.checking, v)
+		return r.isConst(init)
 	case *ast.BinaryExpr:
 		return e.Op == token.ADD && r.isConst(e.X) && r.isConst(e.Y)
 	case *ast.CallExpr:
@@ -220,28 +307,20 @@ func secretTarget(stack []ast.Node) string {
 					return name
 				}
 			}
-			return ""
+			return match(funcName(stack[:i]))
 		case *ast.ValueSpec:
 			for _, id := range n.Names {
 				if name := match(id.Name); name != "" {
 					return name
 				}
 			}
-			return ""
+			return match(funcName(stack[:i]))
 		case *ast.KeyValueExpr:
 			if name := match(exprName(n.Key)); name != "" {
 				return name
 			}
 		case *ast.ReturnStmt:
-			for j := i - 1; j >= 0; j-- {
-				switch f := stack[j].(type) {
-				case *ast.FuncDecl:
-					return match(f.Name.Name)
-				case *ast.FuncLit:
-					return ""
-				}
-			}
-			return ""
+			return match(funcName(stack[:i]))
 		case ast.Stmt:
 			return ""
 		}
@@ -249,12 +328,36 @@ func secretTarget(stack []ast.Node) string {
 	return ""
 }
 
+// exprName returns the name a value is stored under: b for b[i], *b,
+// b[:n] and (b).
 func exprName(e ast.Expr) string {
 	switch e := e.(type) {
 	case *ast.Ident:
 		return e.Name
 	case *ast.SelectorExpr:
 		return e.Sel.Name
+	case *ast.IndexExpr:
+		return exprName(e.X)
+	case *ast.SliceExpr:
+		return exprName(e.X)
+	case *ast.StarExpr:
+		return exprName(e.X)
+	case *ast.ParenExpr:
+		return exprName(e.X)
+	}
+	return ""
+}
+
+// funcName returns the name of the innermost function declaration in
+// stack, "" inside a function literal.
+func funcName(stack []ast.Node) string {
+	for j := len(stack) - 1; j >= 0; j-- {
+		switch f := stack[j].(type) {
+		case *ast.FuncDecl:
+			return f.Name.Name
+		case *ast.FuncLit:
+			return ""
+		}
 	}
 	return ""
 }

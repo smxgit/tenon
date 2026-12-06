@@ -74,8 +74,10 @@ func ScanSecrets(name string, b []byte) []Finding {
 			seen[k.kind] = true
 			f := Finding{Check: "secrets", Rule: "secret", File: name, Line: i + 1, Blocking: true,
 				Message: k.kind + " committed: revoke it, then remove it from the repository and its history"}
-			for _, l := range [][]byte{line, prev(lines, i)} {
-				if _, reason, ok := strings.Cut(string(l), allowSecret); ok && strings.TrimSpace(reason) != "" {
+			for j, l := range [][]byte{line, prev(lines, i)} {
+				before, reason, ok := strings.Cut(string(l), allowSecret)
+				// Only an exception alone on the line above covers this one.
+				if ok && strings.TrimSpace(reason) != "" && (j == 0 || strings.Trim(before, " \t#/-;*<!") == "") {
 					f.Allowed = strings.TrimSpace(reason)
 					break
 				}
@@ -117,7 +119,9 @@ func Secrets(ctx context.Context, dir string, ignore []string) ([]Finding, int, 
 		}
 		b, ok, err := readText(filepath.Join(dir, filepath.FromSlash(name)))
 		if err != nil {
-			return nil, 0, err
+			findings = append(findings, Finding{Check: "secrets", Rule: "unreadable", File: name, Blocking: true,
+				Message: "cannot be scanned: " + err.Error()})
+			continue
 		}
 		if !ok {
 			skipped++
@@ -129,26 +133,27 @@ func Secrets(ctx context.Context, dir string, ignore []string) ([]Finding, int, 
 }
 
 // readText reads a file unless it is too large or binary; a tracked file
-// deleted from the working tree reads as empty.
+// deleted from the working tree reads as empty, and a symbolic link, a
+// submodule or a device is not read.
 func readText(file string) ([]byte, bool, error) {
-	f, err := os.Open(file)
+	st, err := os.Lstat(file)
 	if os.IsNotExist(err) {
 		return nil, true, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, false, err
-	}
 	if !st.Mode().IsRegular() {
-		return nil, true, nil // a symbolic link or a submodule
+		return nil, true, nil
 	}
 	if st.Size() > maxScan {
 		return nil, false, nil
 	}
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
 	b, err := io.ReadAll(f)
 	if err != nil {
 		return nil, false, err

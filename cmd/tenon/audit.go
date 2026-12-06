@@ -76,6 +76,9 @@ func runAudit(ctx context.Context, o auditOptions, w io.Writer) ([]audit.Finding
 	if err != nil {
 		return nil, err
 	}
+	if err := audit.CheckDeny(p.Audit.Deny); err != nil {
+		return nil, fmt.Errorf("%s: %w", project.FileName, err)
+	}
 	dir := p.Dir
 	var all []audit.Finding
 	add := func(fs ...audit.Finding) { all = append(all, fs...) }
@@ -140,7 +143,7 @@ func runAudit(ctx context.Context, o auditOptions, w io.Writer) ([]audit.Finding
 	heading("secrets")
 	secrets, skipped, err := audit.Secrets(ctx, dir, p.Audit.Ignore)
 	if err != nil {
-		add(audit.Finding{Check: "secrets", Rule: "skipped", Message: "not a git repository, or git failed: tracked files cannot be listed, secrets not scanned"})
+		add(audit.Finding{Check: "secrets", Rule: "skipped", Message: "secrets not scanned, tracked files cannot be listed: " + oneLine(err.Error())})
 	} else {
 		add(secrets...)
 		if skipped > 0 {

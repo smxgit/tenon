@@ -36,6 +36,41 @@ func queries(ctx context.Context, db *sql.DB, tx *sql.Tx, tdb *data.DB, name str
 	data.All(ctx, tdb, scan, "SELECT n FROM t WHERE name = ?", name)
 }
 
+// localQueries keeps constant queries in variables.
+func localQueries(ctx context.Context, db *sql.DB, name string, id int) {
+	query := "SELECT * FROM t WHERE id = ?"
+	db.Query(query, id)
+	var q2 = "SELECT 1"
+	db.Query(q2)
+	q3 := "SELECT * FROM t"
+	q3 += " WHERE name = '" + name + "'"
+	db.Query(q3) // want sql-concat
+	q4 := "SELECT 1"
+	p := &q4
+	*p = name
+	db.Query(q4) // want sql-concat
+	db.Query(pkgQuery, id)
+}
+
+var pkgQuery = "SELECT * FROM t WHERE id = ?"
+
+const letters = "abcdefghijklmnopqrstuvwxyz"
+
+func randomToken(n int) string {
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = letters[rand.IntN(len(letters))] // want weak-rand
+	}
+	return string(b)
+}
+
+func shuffle(xs []int) {
+	for i := range xs {
+		j := rand.IntN(i + 1)
+		xs[i], xs[j] = xs[j], xs[i]
+	}
+}
+
 // exists forwards its query: callers are not checked, so it is reported.
 func exists(ctx context.Context, tdb *data.DB, q string) error {
 	return tdb.QueryRow(ctx, q).Scan() // want sql-concat

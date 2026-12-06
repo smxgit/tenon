@@ -8,12 +8,14 @@ import (
 	"strings"
 )
 
-// Allow is an exception: //tenon:allow <rule> <reason>, on the line of a
-// finding or the line above.
+// Allow is an exception: //tenon:allow <rule> <reason>. After code, it
+// covers its own line; alone on its line, it covers the next one.
 type Allow struct {
 	Rule, Reason string
 	File         string
 	Line         int
+	// Alone is true when no code precedes the comment on its line.
+	Alone bool
 }
 
 const allowPrefix = "//tenon:allow"
@@ -24,6 +26,7 @@ func Allows(fset *token.FileSet, files []*ast.File, known []string, root string)
 	var allows []Allow
 	var findings []Finding
 	for _, f := range files {
+		code := codeColumns(fset, f)
 		for _, g := range f.Comments {
 			for _, c := range g.List {
 				rest, ok := strings.CutPrefix(c.Text, allowPrefix)
@@ -44,7 +47,9 @@ func Allows(fset *token.FileSet, files []*ast.File, known []string, root string)
 				case len(fields) == 1:
 					bad("%s %s needs a reason", allowPrefix, fields[0])
 				default:
-					allows = append(allows, Allow{Rule: fields[0], Reason: strings.Join(fields[1:], " "), File: file, Line: line})
+					p := fset.Position(c.Pos())
+					col, ok := code[p.Line]
+					allows = append(allows, Allow{Rule: fields[0], Reason: strings.Join(fields[1:], " "), File: file, Line: line, Alone: !ok || col > p.Column})
 				}
 			}
 		}
@@ -52,13 +57,39 @@ func Allows(fset *token.FileSet, files []*ast.File, known []string, root string)
 	return allows, findings
 }
 
+// codeColumns returns, per line, the leftmost column where code of f
+// starts or ends.
+func codeColumns(fset *token.FileSet, f *ast.File) map[int]int {
+	cols := map[int]int{}
+	mark := func(pos token.Pos) {
+		if !pos.IsValid() {
+			return
+		}
+		p := fset.Position(pos)
+		if c, ok := cols[p.Line]; !ok || p.Column < c {
+			cols[p.Line] = p.Column
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n.(type) {
+		case nil, *ast.Comment, *ast.CommentGroup:
+			return false
+		}
+		mark(n.Pos())
+		mark(n.End() - 1)
+		return true
+	})
+	return cols
+}
+
 // Apply marks the findings an exception covers: same file and rule, on
-// the finding's line or the line above.
+// the exception's line, or the next one when the exception is alone on
+// its line.
 func Apply(fs []Finding, allows []Allow) []Finding {
 	out := slices.Clone(fs)
 	for i, f := range out {
 		for _, a := range allows {
-			if a.Rule == f.Rule && a.File == f.File && (a.Line == f.Line || a.Line == f.Line-1) {
+			if a.Rule == f.Rule && a.File == f.File && (a.Line == f.Line || a.Alone && a.Line == f.Line-1) {
 				out[i].Allowed = a.Reason
 				break
 			}

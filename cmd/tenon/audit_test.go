@@ -148,3 +148,25 @@ func TestAuditFormatSARIF(t *testing.T) {
 		t.Error("--format xml accepted")
 	}
 }
+
+func TestAuditUnknownDeny(t *testing.T) {
+	dir := auditApp(t, map[string]string{
+		"go.mod":     "module example.com/d\n\ngo 1.27\n",
+		"main.go":    "package main\n\nfunc main() {}\n",
+		"tenon.yaml": "audit:\n  licenses: { deny: [AGPL3] }\n",
+	}, false)
+	_, err := runAudit(context.Background(), auditOptions{Dir: dir, Offline: true}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "audit.licenses.deny") {
+		t.Errorf("err %v", err)
+	}
+}
+
+// TestAuditSecretsError: the error of the secret scan is shown.
+func TestAuditSecretsError(t *testing.T) {
+	dir := auditApp(t, map[string]string{"go.mod": "module example.com/e\n\ngo 1.27\n", "main.go": "package main\n\nfunc main() {}\n"}, false)
+	var out strings.Builder
+	runAudit(context.Background(), auditOptions{Dir: dir, Offline: true}, &out)
+	if !strings.Contains(out.String(), "warn  secrets") || !strings.Contains(out.String(), "fatal: not a git repository") {
+		t.Errorf("%s", out.String())
+	}
+}
