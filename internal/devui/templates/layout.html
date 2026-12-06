@@ -12,8 +12,9 @@
   <a class="brand" href="/_tenon/">tenon <span>dev</span></a>
   <span class="app">{{.Name}}</span>
   {{with .Profile}}<span class="chip">profile {{.}}</span>{{end}}
+  <span class="addr">{{.Addr}}</span>
   <span class="badge {{if not .Build}}wait{{else if .Build.OK}}ok{{else}}fail{{end}}">{{badge .Build}}</span>
-  <a class="open" href="/" target="_blank" rel="noopener">Open the app ↗</a>
+  <a class="open" href="/" target="_blank" rel="noopener noreferrer">Open the app ↗</a>
 </header>
 <div class="frame">
 <nav class="side">

@@ -60,7 +60,7 @@ func TestCheckNoDevmode(t *testing.T) {
 func TestCheckNoDevmodeAcrossChunks(t *testing.T) {
 	for _, at := range []int{0, chunk - 5, chunk - 1, chunk, 3*chunk - 7} {
 		b := make([]byte, 4*chunk)
-		copy(b[at:], marker)
+		copy(b[at:], marker())
 		f := filepath.Join(t.TempDir(), "bin")
 		if err := os.WriteFile(f, b, 0o644); err != nil {
 			t.Fatal(err)
@@ -81,5 +81,18 @@ func TestBinaryRefusesDevmode(t *testing.T) {
 	_, err = Binary(t.Context(), p, project.Target{OS: runtime.GOOS, Arch: runtime.GOARCH}, filepath.Join(t.TempDir(), "dist"))
 	if err == nil || !strings.Contains(err.Error(), "built with the tenondev tag") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// The tenon command links this package: it must not hold the marker, or
+// tenon release could not release it.
+func TestTenonCommandHasNoMarker(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "tenon")
+	cmd := exec.Command("go", "build", "-o", bin, "github.com/smxgit/tenon/cmd/tenon")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if err := CheckNoDevmode(bin); err != nil {
+		t.Error(err)
 	}
 }

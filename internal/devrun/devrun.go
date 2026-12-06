@@ -385,6 +385,7 @@ func (r *runner) exited(in *instance) {
 		msg += ": " + in.waitErr.Error()
 	}
 	r.log.Error("tenon dev: " + msg)
+	r.setBuild(devui.BuildState{Title: "Application exited", At: time.Now()})
 	r.proxy.SetProblem(&devproxy.Problem{Title: "Application exited", Step: "run", Output: in.tail.String()}, nil)
 }
 

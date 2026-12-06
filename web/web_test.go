@@ -256,6 +256,12 @@ func TestRegistrationPanics(t *testing.T) {
 			do(r, "GET", "/", "")
 			r.Group("/", Public()).GET("/late", func(context.Context, NoInput) (View, error) { return nil, nil })
 		}, "after the router started serving"},
+		{"dev UI path", func(r *Router) {
+			r.Group("/_tenon", Public()).GET("/x", func(context.Context, NoInput) (int, error) { return 0, nil })
+		}, "reserved for the Dev UI"},
+		{"dev UI root", func(r *Router) {
+			r.Group("/", Public()).GET("/_tenon", func(context.Context, NoInput) (int, error) { return 0, nil })
+		}, "reserved for the Dev UI"},
 		{"use after serving", func(r *Router) {
 			do(r, "GET", "/", "")
 			r.Use(observe.RequestID)

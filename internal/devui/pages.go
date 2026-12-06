@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -59,6 +60,7 @@ type view struct {
 	Nav     string
 	Name    string
 	Profile string
+	Addr    string // where the proxy answers, localhost:port
 	Build   *BuildState
 	Token   string
 	// Stale is set when the application did not answer and the page shows
@@ -72,7 +74,7 @@ type view struct {
 }
 
 func (u *UI) view(nav, title string) *view {
-	return &view{Title: title, Nav: nav, Name: u.o.Name, Profile: u.o.Profile, Build: u.buildState(), Token: u.token}
+	return &view{Title: title, Nav: nav, Name: u.o.Name, Profile: u.o.Profile, Addr: "localhost:" + u.port, Build: u.buildState(), Token: u.token}
 }
 
 // use decodes f into v and records on the view how fresh it is. It
@@ -86,10 +88,7 @@ func (pv *view) use(f fetched, v any) bool {
 		pv.Stale, pv.StaleAt = true, f.At.Format(time.TimeOnly)
 	}
 	if f.Err != nil {
-		var se *StatusError
-		if !errors.As(f.Err, &se) {
-			pv.Problem = f.Err.Error()
-		}
+		pv.Problem = describe(f.Err)
 		return false
 	}
 	if err := json.Unmarshal(f.Body, v); err != nil {
@@ -97,6 +96,25 @@ func (pv *view) use(f fetched, v any) bool {
 		return false
 	}
 	return true
+}
+
+// describe says what went wrong when reading the dev API.
+func describe(err error) string {
+	se, ok := errors.AsType[*StatusError](err)
+	switch {
+	case !ok:
+		return err.Error()
+	case se.Code == http.StatusNotFound && !isNoDatabase(se):
+		return "The application has no dev API: its version of Tenon is older than this tenon command. Update github.com/smxgit/tenon in go.mod."
+	default:
+		return fmt.Sprintf("The application answered %d: %s", se.Code, strings.TrimSpace(se.Body))
+	}
+}
+
+// isNoDatabase reports the dev API's answer for an application without
+// database.
+func isNoDatabase(se *StatusError) bool {
+	return se.Code == http.StatusNotFound && strings.Contains(se.Body, `"no database"`)
 }
 
 func (u *UI) render(w http.ResponseWriter, page string, v *view) {
@@ -131,11 +149,18 @@ func (u *UI) overview(w http.ResponseWriter, r *http.Request) {
 	v := u.view("overview", "Overview")
 	var routes []Route
 	var entries []Entry
-	type overview struct{ Routes, Keys int }
+	type overview struct {
+		Routes, Keys, Pending int
+		NoDatabase            bool
+		Modules               []string
+	}
 	okR := v.use(u.cache.get(r.Context(), "routes"), &routes)
 	okC := v.use(u.cache.get(r.Context(), "config"), &entries)
 	if okR || okC {
-		v.Data = overview{len(routes), len(entries)}
+		o := overview{Routes: len(routes), Keys: len(entries)}
+		_, o.Pending, o.NoDatabase = u.migrations(r, v)
+		o.Modules, _ = u.installed()
+		v.Data = o
 	}
 	u.render(w, "overview", v)
 }

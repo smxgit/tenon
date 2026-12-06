@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/smxgit/tenon/internal/devproxy"
+	"github.com/smxgit/tenon/internal/devui"
 )
 
 const mainTmpl = `package main
@@ -303,5 +307,21 @@ func TestDevUI(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("Run = %v", err)
+	}
+}
+
+func TestExitedShowsInUI(t *testing.T) {
+	r := &runner{log: slog.New(slog.DiscardHandler), proxy: devproxy.New(slog.New(slog.DiscardHandler))}
+	r.ui = devui.New(devui.Options{Name: "n", Addr: "localhost:8080", App: devui.SocketApp(func() string { return "" })})
+	in := &instance{tail: &tailBuffer{}}
+	r.current = in
+	r.setBuild(devui.BuildState{OK: true})
+	r.exited(in)
+	req := httptest.NewRequest("GET", "http://localhost:8080/_tenon/", nil)
+	req.RemoteAddr = "127.0.0.1:1"
+	w := httptest.NewRecorder()
+	r.ui.ServeHTTP(w, req)
+	if !strings.Contains(w.Body.String(), "Application exited") {
+		t.Errorf("top bar does not say the application exited")
 	}
 }

@@ -53,3 +53,5 @@ form { margin: 12px 0; }
 }
 .gap { margin-top: 24px; }
 .banner.ok { background: var(--ok-soft); color: var(--ok); }
+.top .addr { font-family: var(--mono); color: #C9CCD1; font-size: 13px; }
+.filter { margin-bottom: 12px; padding: 6px 10px; width: min(320px, 100%); border: 1px solid var(--line); border-radius: 6px; font: inherit; }

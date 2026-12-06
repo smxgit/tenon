@@ -3,6 +3,7 @@
 {{if .NoDatabase}}
 <p>This application has no database. <a href="/_tenon/modules">Add one</a> with <code class="code">tenon add sqlite</code>, <code class="code">pg</code> or <code class="code">mysql</code>.</p>
 {{else}}
+{{with .DataSource}}<p>Data source: <code class="code">{{.Key}}</code> = <code class="code">{{.Value}}</code> <span class="origin">from {{.Origin}}</span></p>{{end}}
 {{if .Applied}}<p class="banner ok">Applied {{.Applied}} migration{{if ne .Applied 1}}s{{end}}.</p>{{end}}
 {{if .Migrations}}
 <p>{{if .Pending}}{{.Pending}} pending{{else}}The database is up to date.{{end}}</p>
@@ -21,7 +22,7 @@
 </tr>{{end}}
 </tbody>
 </table>
-{{else if not $.Down}}
+{{else if not (or $.Down $.Problem)}}
 <p>No migrations yet. Add files such as <code class="code">migrations/0001_create_notes.up.sql</code>; <code class="code">tenon gen resource</code> writes them for you.</p>
 {{end}}
 {{end}}

@@ -9,7 +9,7 @@ import (
 )
 
 func TestMarkerMatches(t *testing.T) {
-	if marker != devmode.Marker {
-		t.Errorf("marker %q, devmode.Marker %q", marker, devmode.Marker)
+	if string(marker()) != devmode.Marker {
+		t.Errorf("marker %q, devmode.Marker %q", marker(), devmode.Marker)
 	}
 }

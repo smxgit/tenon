@@ -1,6 +1,7 @@
 package devui
 
 import (
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
@@ -22,6 +23,7 @@ type Migration struct {
 
 type databaseData struct {
 	NoDatabase bool
+	DataSource *Entry // datasource.url, masked when secret
 	Migrations []Migration
 	Pending    int
 	Applied    int // from ?applied=N after a run
@@ -38,18 +40,39 @@ func (u *UI) databasePage(w http.ResponseWriter, r *http.Request) {
 func (u *UI) database(r *http.Request) *view {
 	v := u.view("database", "Database")
 	d := &databaseData{}
-	f := u.cache.get(r.Context(), "migrations")
-	if se, ok := errors.AsType[*StatusError](f.Err); ok && se.Code == http.StatusNotFound {
-		d.NoDatabase = true
-	} else if v.use(f, &d.Migrations) {
-		for _, m := range d.Migrations {
-			if !m.Applied {
-				d.Pending++
+	d.Migrations, d.Pending, d.NoDatabase = u.migrations(r, v)
+	if !d.NoDatabase {
+		var entries []Entry
+		if f := u.cache.get(r.Context(), "config"); f.Err == nil && json.Unmarshal(f.Body, &entries) == nil {
+			for _, e := range entries {
+				if e.Key == "datasource.url" {
+					if e.Secret {
+						e.Value = "******"
+					}
+					d.DataSource = &e
+				}
 			}
 		}
 	}
 	v.Data = d
 	return v
+}
+
+// migrations reads the migrations into v; noDB reports an application
+// without database.
+func (u *UI) migrations(r *http.Request, v *view) (ms []Migration, pending int, noDB bool) {
+	f := u.cache.get(r.Context(), "migrations")
+	if se, ok := errors.AsType[*StatusError](f.Err); ok && isNoDatabase(se) {
+		return nil, 0, true
+	}
+	if v.use(f, &ms) {
+		for _, m := range ms {
+			if !m.Applied {
+				pending++
+			}
+		}
+	}
+	return ms, pending, false
 }
 
 // migrate applies the pending migrations, then shows the page again.
@@ -182,7 +205,11 @@ func (u *UI) runAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	u.audit.Running = true
 	u.auditMu.Unlock()
-	report, err := u.o.Audit(r.Context())
+	// The page's live reload may abandon the request: the audit finishes
+	// anyway and the next visit shows it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Minute)
+	defer cancel()
+	report, err := u.o.Audit(ctx)
 	run := auditRun{Report: report, At: time.Now()}
 	if err != nil {
 		run.Err = err.Error()

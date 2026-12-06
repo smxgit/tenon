@@ -175,8 +175,12 @@ func (r *Router) recoverer(next http.Handler) http.Handler {
 }
 
 // register adds a route. It panics on a missing access rule, an invalid
-// pattern or a registration after serving started.
+// pattern, a path under /_tenon (the Dev UI's) or a registration after
+// serving started.
 func (r *Router) register(method, pattern string, cfg routeConfig, h http.Handler, kind routeKind) {
+	if pattern == "/_tenon" || strings.HasPrefix(pattern, "/_tenon/") {
+		panic(fmt.Sprintf("web: route %s %s: /_tenon is reserved for the Dev UI of tenon dev", method, pattern))
+	}
 	if !cfg.accessSet {
 		panic(fmt.Sprintf("web: route %s %s declares no access rule: add web.Public() or web.Require(rule)", method, pattern))
 	}

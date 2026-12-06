@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
-// marker is devmode.Marker, spelled in two parts so that this package,
-// linked into tenon itself, does not hold it.
-const marker = "tenon-devmode-" + "3f9c2b7e"
+// marker returns devmode.Marker. It is joined at run time: a constant,
+// even split in two, would be folded into the tenon command's binary,
+// which links this package.
+func marker() []byte {
+	return []byte(strings.Join([]string{"tenon-devmode-", "3f9c2b7e"}, ""))
+}
 
 // chunk is how much of the binary CheckNoDevmode reads at a time.
 const chunk = 1 << 20
@@ -22,7 +26,7 @@ func CheckNoDevmode(bin string) error {
 		return err
 	}
 	defer f.Close()
-	m := []byte(marker)
+	m := marker()
 	buf := make([]byte, chunk+len(m)-1)
 	keep := 0 // bytes carried over from the previous chunk
 	for {
