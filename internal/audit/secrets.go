@@ -29,6 +29,9 @@ var secretKinds = []secretKind{
 	{"Slack token", regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`)},
 	{"Stripe live key", regexp.MustCompile(`\b[sr]k_live_[A-Za-z0-9]{24,}`)},
 	{"Google API key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`)},
+	// The ML-DSA seed line of a tenon.key; tenon.pub has the same prefix
+	// with a 2604-character public key.
+	{"Tenon signing key", regexp.MustCompile(`\bml-dsa-65 [A-Za-z0-9+/]{43}=(?:[^A-Za-z0-9+/=]|$)`)},
 }
 
 // binaryKinds are secretKinds without word boundaries: a binary stores

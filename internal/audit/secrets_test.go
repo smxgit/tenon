@@ -23,6 +23,7 @@ func samples() map[string]string {
 		"Stripe live key":     "sk" + "_live_" + r("A", 24),
 		"Google API key":      "AIza" + r("b", 35),
 		"GitHub fine-grained": "github" + "_pat_" + r("c", 22) + "_" + r("d", 59),
+		"Tenon signing key":   "ml-dsa" + "-65 " + r("A", 43) + "=",
 	}
 }
 
