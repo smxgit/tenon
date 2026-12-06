@@ -199,6 +199,9 @@ func (p *Project) read(root *yaml.Node) error {
 		if p.Name, err = scalar(pr); err != nil {
 			return err
 		}
+		if !validName(p.Name) {
+			return errAt(pr.Line, "name %q: want letters, digits, '.', '_' or '-', starting with a letter or digit: it names files", p.Name)
+		}
 	}
 	pr, ok := top["build"]
 	if !ok {
@@ -211,7 +214,9 @@ func (p *Project) read(root *yaml.Node) error {
 	for key, pr := range b {
 		switch key {
 		case "main":
-			p.Build.Main, err = scalar(pr)
+			if p.Build.Main, err = scalar(pr); err == nil {
+				p.Build.Main = relativeMain(p.Build.Main)
+			}
 		case "max-size":
 			var s string
 			if s, err = scalar(pr); err == nil {
@@ -260,4 +265,28 @@ func (p *Project) read(root *yaml.Node) error {
 		}
 	}
 	return nil
+}
+
+// validName reports whether a project name can name files: the binary,
+// archives, packages.
+func validName(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	for i, c := range []byte(s) {
+		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+		if !alnum && (i == 0 || c != '.' && c != '_' && c != '-') {
+			return false
+		}
+	}
+	return true
+}
+
+// relativeMain makes build.main a path: go reads cmd/srv as a package of
+// the standard library, ./cmd/srv as a directory of the module.
+func relativeMain(s string) string {
+	if s == "." || s == ".." || strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") || strings.HasPrefix(s, "/") {
+		return s
+	}
+	return "./" + s
 }

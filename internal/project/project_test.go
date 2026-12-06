@@ -81,3 +81,21 @@ func TestLoadErrors(t *testing.T) {
 		t.Errorf("no go.mod: %v", err)
 	}
 }
+
+func TestLoadMainRelative(t *testing.T) {
+	for in, want := range map[string]string{"cmd/srv": "./cmd/srv", "./cmd/srv": "./cmd/srv", ".": ".", "../x": "../x"} {
+		p, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "build:\n  main: " + in + "\n"}))
+		if err != nil || p.Build.Main != want {
+			t.Errorf("main %q: %q, %v; want %q", in, p.Build.Main, err, want)
+		}
+	}
+}
+
+func TestLoadBadName(t *testing.T) {
+	for _, name := range []string{"../../evil", "a/b", `""`, ".hidden", "sp ace"} {
+		_, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "name: " + name + "\n"}))
+		if err == nil || !strings.Contains(err.Error(), "tenon.yaml:1: name") {
+			t.Errorf("name %s: err = %v", name, err)
+		}
+	}
+}

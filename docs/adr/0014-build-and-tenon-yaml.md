@@ -29,6 +29,15 @@ section in `tenon.yaml`.
     leaves it out.
   - Targets may carry a variant: `linux/arm/v7` sets `GOARM`,
     `linux/amd64/v3` `GOAMD64`, `linux/arm64/v8.2` `GOARM64`.
+  - The module alone decides the bytes: the build clears `GOARM`,
+    `GOAMD64` and `GOARM64` (the target's variant sets them), `GOFLAGS` and
+    `GOEXPERIMENT`, and ignores `go.work` files (`GOWORK=off`). A project
+    that needs build tags lists them in `build.tags`.
+  - The output directory gets a `.gitignore` that ignores everything in
+    it: otherwise git counts the first binary as a change and stamps the
+    next build `+dirty`. It cannot be the module itself or contain it.
+  - `build.main` is a directory of the module: `cmd/app` is read as
+    `./cmd/app`. `name` must be a plain file name.
 - **The version comes from the VCS**, not from `-X main.version`: since
   Go 1.24 `go build` writes the module version from the git tag (a
   pseudo-version between tags, `+dirty` for modified files) into the

@@ -6,6 +6,7 @@ import (
 	"debug/elf"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -108,5 +109,61 @@ func TestBinaryCompileError(t *testing.T) {
 	var ce *CommandError
 	if !errors.As(err, &ce) || !strings.Contains(err.Error(), "main.go:") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// last is the value a process sees for key in env: the last one wins.
+func last(env []string, key string) (string, bool) {
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], key+"="); ok {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+func TestEnvIgnoresUserSettings(t *testing.T) {
+	t.Setenv("GOAMD64", "v3")
+	t.Setenv("GOARM", "5")
+	t.Setenv("GOFLAGS", "-race")
+	t.Setenv("GOEXPERIMENT", "arenas")
+	t.Setenv("GOWORK", "/somewhere/go.work")
+	env := Env(project.Target{OS: "linux", Arch: "amd64"})
+	for key, want := range map[string]string{"GOAMD64": "", "GOARM": "", "GOARM64": "", "GOFLAGS": "", "GOEXPERIMENT": "", "GOWORK": "off"} {
+		if v, ok := last(env, key); !ok || v != want {
+			t.Errorf("%s = %q (set %v), want %q", key, v, ok, want)
+		}
+	}
+}
+
+func TestBinaryReproducibleInGit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds binaries")
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	p := app(t)
+	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}, {"-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "init"}, {"tag", "v1.0.0"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = p.Dir
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, b)
+		}
+	}
+	var outs [][]byte
+	for range 2 {
+		r, err := Binary(context.Background(), p, project.Target{OS: "linux", Arch: "amd64"}, filepath.Join(p.Dir, "dist"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(r.Path)
+		outs = append(outs, b)
+	}
+	if !bytes.Equal(outs[0], outs[1]) || !bytes.Contains(outs[1], []byte("v1.0.0")) || bytes.Contains(outs[1], []byte("+dirty")) {
+		t.Fatal("the second build differs or is +dirty: dist/ must not count as a change")
+	}
+	if _, err := Binary(context.Background(), p, project.Target{OS: "linux", Arch: "amd64"}, p.Dir); err == nil {
+		t.Error("an output directory that is the module itself was accepted")
 	}
 }
