@@ -41,7 +41,11 @@ starting any task, and never change that file unless asked.
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
   Current phase: **v0.7 Audit and supply chain** (`tenon audit`, SBOM,
   provenance, signatures, `tenon verify`); exit criterion: a release
-  verifiable end-to-end with `tenon verify`. v0.6.0 is tagged and
+  verifiable end-to-end with `tenon verify`. Design:
+  `docs/superpowers/specs/2026-12-06-v0.7-audit-supply-chain-design.md`;
+  PR 1 (`tenon audit`, `tenon doctor`, ADR 0017) is written. Tenon's own
+  code passes its audit rules (`TestRulesOnTenon`): a legitimate case gets
+  `//tenon:allow <rule> <reason>`. v0.6.0 is tagged and
   published (design in
   `docs/superpowers/specs/2026-12-06-v0.6-build-distribution-design.md`,
   ADRs 0014–0016). On every release tag, also tag
