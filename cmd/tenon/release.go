@@ -69,6 +69,18 @@ Options:
 	if !filepath.IsAbs(outDir) {
 		outDir = filepath.Join(p.Dir, outDir)
 	}
+	if err := build.CheckOut(p, outDir); err != nil {
+		return err
+	}
+	if o.Image != nil {
+		ref, err := oci.ParseRef(o.Image.Repository)
+		if err != nil {
+			return fmt.Errorf("%s: build.outputs.image.repository: %w", project.FileName, err)
+		}
+		if ref.Tag != "" || ref.Digest != "" {
+			return fmt.Errorf("%s: build.outputs.image.repository %q: leave the tag out, image.tags names them", project.FileName, o.Image.Repository)
+		}
+	}
 	if !build.Owns(outDir) {
 		return fmt.Errorf("%s was not written by tenon build: move its files, or choose another --out", outDir)
 	}
@@ -144,7 +156,7 @@ Options:
 		for _, t := range o.Image.Tags {
 			tags = append(tags, strings.ReplaceAll(t, "{{version}}", version))
 		}
-		if err := oci.NewClient(ref.Registry).Push(ctx, ref, index, images, tags); err != nil {
+		if err := oci.NewPushClient(ref.Registry).Push(ctx, ref, index, images, tags); err != nil {
 			return err
 		}
 		for _, t := range tags {
@@ -156,6 +168,11 @@ Options:
 
 // buildAll builds the targets in parallel, in the order of tenon.yaml.
 func buildAll(ctx context.Context, p *project.Project, outDir string) ([]build.Result, error) {
+	// Once, before the builds run in parallel: each would see the others'
+	// files in a directory not yet marked as theirs.
+	if err := build.Prepare(p, outDir); err != nil {
+		return nil, err
+	}
 	targets := p.Build.Targets
 	results := make([]build.Result, len(targets))
 	errs := make([]error, len(targets))
@@ -188,7 +205,7 @@ func buildAll(ctx context.Context, p *project.Project, outDir string) ([]build.R
 // on scratch or on the base image of tenon.yaml.
 func buildImage(ctx context.Context, p *project.Project, bins []build.Result, version string, mtime time.Time) ([]oci.Image, oci.Blob, error) {
 	im := p.Build.Outputs.Image
-	spec := oci.Spec{Name: p.Name, Version: version, Revision: release.RevisionOf(bins[0].Path), Created: mtime}
+	spec := oci.Spec{Name: p.Name, Version: version, Revision: release.RevisionOf(bins[0].Path), Source: release.SourceOf(p.Module), Created: mtime}
 	var baseRef oci.Ref
 	var client *oci.Client
 	if im.Base == "scratch" {
@@ -242,6 +259,10 @@ func writeDockerfile(ctx context.Context, p *project.Project, outDir string) err
 	}
 	root := filepath.Join(outDir, "rootfs")
 	for _, f := range oci.ScratchFiles(ca) {
+		if f.Name == "data" {
+			// Copied apart, with its owner: dist/data.
+			continue
+		}
 		path := filepath.Join(root, filepath.FromSlash(f.Name))
 		if f.Mode.IsDir() {
 			if err := os.MkdirAll(path, 0o755); err != nil {
@@ -259,6 +280,10 @@ func writeDockerfile(ctx context.Context, p *project.Project, outDir string) err
 			return err
 		}
 	}
-	// docker copies an empty directory only with something in it.
-	return os.WriteFile(filepath.Join(root, "data", ".keep"), nil, 0o644)
+	// /data is copied with --chown; docker copies a directory only with
+	// something in it.
+	if err := os.MkdirAll(filepath.Join(outDir, "data"), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(outDir, "data", ".keep"), nil, 0o644)
 }

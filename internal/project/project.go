@@ -334,9 +334,15 @@ func (p *Project) readOutputs(n *yaml.Node) error {
 			if out.Archives.Formats, err = list(pr); err != nil {
 				return err
 			}
-			for _, f := range out.Archives.Formats {
+			if len(out.Archives.Formats) == 0 {
+				return errAt(pr.Line, "formats: want tar.gz, zip or both")
+			}
+			for i, f := range out.Archives.Formats {
 				if f != "tar.gz" && f != "zip" {
 					return errAt(pr.Line, "formats: %q: want tar.gz or zip", f)
+				}
+				if slices.Contains(out.Archives.Formats[:i], f) {
+					return errAt(pr.Line, "formats: %s is listed twice", f)
 				}
 			}
 		}
@@ -355,6 +361,9 @@ func (p *Project) readOutputs(n *yaml.Node) error {
 			return errAt(pr.Line, "dockerfile: want true or false, not %q", s)
 		}
 		out.Dockerfile = s == "true"
+		if out.Dockerfile && out.Image == nil {
+			return errAt(pr.Line, "dockerfile: it builds the image: add build.outputs.image")
+		}
 	}
 	out.Packages, out.Installers, out.Deploy = node(o, "packages"), node(o, "installers"), node(o, "deploy")
 	return nil
@@ -380,6 +389,12 @@ func (p *Project) readImage(pr yaml.Pair) (*Image, error) {
 			}
 		}
 	}
+	if im.Base != "scratch" && !strings.Contains(im.Base, "@sha256:") {
+		return nil, errAt(pr.Line, "image: base %q: pin it by digest, such as %s@sha256:<digest>, so that releases stay reproducible", im.Base, im.Base)
+	}
+	if c := im.CACertificates; c != "" && c != "none" && !filepath.IsAbs(c) {
+		im.CACertificates = filepath.Join(p.Dir, c)
+	}
 	if im.Repository == "" {
 		return nil, errAt(pr.Line, "image: repository is required, such as ghcr.io/acme/%s", p.Name)
 	}
@@ -403,6 +418,9 @@ func (p *Project) readImage(pr yaml.Pair) (*Image, error) {
 	names, err := list(pr2)
 	if err != nil {
 		return nil, err
+	}
+	if len(names) == 0 {
+		return nil, errAt(pr2.Line, "platforms: list at least one linux target, or leave it out")
 	}
 	for _, s := range names {
 		t, err := ParseTarget(s)

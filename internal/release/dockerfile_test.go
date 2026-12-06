@@ -14,7 +14,7 @@ func TestDockerfile(t *testing.T) {
 		"FROM scratch\n",
 		"ARG TARGETOS TARGETARCH TARGETVARIANT\n",
 		"COPY rootfs/ /\n",
-		"COPY --chown=65532:65532 rootfs/data/ /data/\n",
+		"COPY --chown=65532:65532 data/ /data/\n",
 		"COPY ${TARGETOS}_${TARGETARCH}${TARGETVARIANT:+_${TARGETVARIANT}}/shop /app/shop\n",
 		"USER 65532:65532\n",
 		"ENV TENON_PROFILE=prod\n",

@@ -43,12 +43,9 @@ func parseChallenge(h string) (string, map[string]string, error) {
 	return strings.ToLower(scheme), params, nil
 }
 
-// credentials for a registry: OCI_USERNAME and OCI_PASSWORD, else the
-// auths of the docker configuration ($DOCKER_CONFIG or ~/.docker).
+// credentials for a registry, from the auths of the docker configuration
+// ($DOCKER_CONFIG or ~/.docker).
 func credentials(registry string) (string, string) {
-	if u := os.Getenv("OCI_USERNAME"); u != "" {
-		return u, os.Getenv("OCI_PASSWORD")
-	}
 	dir := os.Getenv("DOCKER_CONFIG")
 	if dir == "" {
 		home, err := os.UserHomeDir()

@@ -32,16 +32,19 @@ none. The architecture also decided that images are built without Docker.
     image runs as; `/tmp`; and `/data`, writable, the working directory
     (a SQLite file goes there);
   - time zones are in the binary (`timetzdata`, ADR 0014).
-  `image.base` puts the binary on another image instead, pulled by digest
-  from its registry.
+  `image.base` puts the binary on another image instead. It must be pinned
+  by digest (`name@sha256:…`), so that a release stays reproducible; the
+  base image must match each platform, its os and architecture are checked.
 - **Outputs.** An OCI layout in `dist/image`, and per platform a tar that
   `docker load` and `podman load` read (OCI layout plus `manifest.json`).
   `--push` sends blobs the registry lacks, the manifests, then the index
   under each tag of `image.tags` (`{{version}}` and `latest` by default).
 - **Registry access**: Basic or Bearer token authentication from the
-  `WWW-Authenticate` challenge; credentials from `OCI_USERNAME` and
-  `OCI_PASSWORD`, else the `auths` of the Docker configuration (no
-  credential helpers). Not `TENON_*`: applications refuse unknown `TENON_`
+  `WWW-Authenticate` challenge. `OCI_USERNAME` and `OCI_PASSWORD` go to
+  the registry of `image.repository` only, never to the registry of a base
+  image; otherwise the `auths` of the Docker configuration for that host
+  (no credential helpers). A pull whose credentials are refused retries
+  anonymously. A token realm must be HTTPS. Not `TENON_*`: applications refuse unknown `TENON_`
   variables, and CI runs their tests in the same environment. Plain HTTP
   only for loopback registries.
 - **A Dockerfile** (`dockerfile: true`) builds the same image with Docker

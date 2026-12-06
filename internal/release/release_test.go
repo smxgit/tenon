@@ -162,3 +162,17 @@ func TestWriteSums(t *testing.T) {
 		t.Errorf("SHA256SUMS:\n%s\nwant\n%s", b, want)
 	}
 }
+
+func TestSourceOf(t *testing.T) {
+	for in, want := range map[string]string{
+		"github.com/smxgit/tenon":    "https://github.com/smxgit/tenon",
+		"codeberg.org/a/shop/v2":     "https://codeberg.org/a/shop",
+		"gitlab.com/g/sub/app/cmd/x": "https://gitlab.com/g/sub/app/cmd/x",
+		"shop":                       "",
+		"example.com/shop":           "https://example.com/shop",
+	} {
+		if got := SourceOf(in); got != want {
+			t.Errorf("SourceOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

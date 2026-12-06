@@ -167,3 +167,25 @@ func TestBinaryReproducibleInGit(t *testing.T) {
 		t.Error("an output directory that is the module itself was accepted")
 	}
 }
+
+func TestBinaryKeepsForeignDirectories(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds binaries")
+	}
+	p := app(t)
+	mine := t.TempDir()
+	os.WriteFile(filepath.Join(mine, "tool"), []byte("mine"), 0o755)
+	if _, err := Binary(context.Background(), p, project.Target{OS: "linux", Arch: "amd64"}, mine); err == nil {
+		t.Fatal("built into a directory with files of its own")
+	}
+	if Owns(mine) {
+		t.Error("a directory with files of its own was marked as an output directory")
+	}
+	empty := t.TempDir()
+	if _, err := Binary(context.Background(), p, project.Target{OS: "linux", Arch: "amd64"}, empty); err != nil || !Owns(empty) {
+		t.Errorf("empty directory: %v, owned %v", err, Owns(empty))
+	}
+	if err := CheckOut(p, filepath.Dir(p.Dir)); err == nil {
+		t.Error("CheckOut accepted a directory that contains the module")
+	}
+}

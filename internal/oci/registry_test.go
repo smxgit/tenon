@@ -23,6 +23,9 @@ type fakeRegistry struct {
 	manifests map[string][2]string // ref or digest -> media type, body
 	uploads   int
 	srv       *httptest.Server
+	// anonymous gives a token without credentials, as public registries
+	// do for pulls; wrong credentials still fail.
+	anonymous bool
 }
 
 func newFakeRegistry(t *testing.T) *fakeRegistry {
@@ -36,7 +39,12 @@ func (r *fakeRegistry) serve(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if req.URL.Path == "/token" {
-		if u, p, ok := req.BasicAuth(); !ok || u != "user" || p != "secret" {
+		u, p, ok := req.BasicAuth()
+		if !ok && r.anonymous {
+			fmt.Fprint(w, `{"token":"t0k"}`)
+			return
+		}
+		if !ok || u != "user" || p != "secret" {
 			http.Error(w, "bad credentials", 401)
 			return
 		}
@@ -120,7 +128,7 @@ func TestPushPull(t *testing.T) {
 	}
 	t.Setenv("OCI_USERNAME", "user")
 	t.Setenv("OCI_PASSWORD", "secret")
-	c := NewClient(ref.Registry)
+	c := NewPushClient(ref.Registry)
 	idx, imgs := twoImages(t)
 	if err := c.Push(context.Background(), ref, idx, imgs, []string{"v1.2.0", "latest"}); err != nil {
 		t.Fatal(err)
@@ -187,5 +195,69 @@ func TestRealRegistry(t *testing.T) {
 	got, err := c.Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "amd64"})
 	if err != nil || got.Manifest.Digest != imgs[0].Manifest.Digest {
 		t.Fatalf("pull: %v", err)
+	}
+}
+
+func TestPlatformMatch(t *testing.T) {
+	for _, c := range []struct {
+		index platform
+		want  project.Target
+		ok    bool
+	}{
+		{platform{"amd64", "linux", ""}, project.Target{OS: "linux", Arch: "amd64", Variant: "v3"}, true},
+		{platform{"amd64", "linux", "v3"}, project.Target{OS: "linux", Arch: "amd64", Variant: "v3"}, true},
+		{platform{"amd64", "linux", "v3"}, project.Target{OS: "linux", Arch: "amd64"}, false},
+		{platform{"arm64", "linux", "v8"}, project.Target{OS: "linux", Arch: "arm64"}, true},
+		{platform{"arm64", "linux", ""}, project.Target{OS: "linux", Arch: "arm64", Variant: "v8.2"}, true},
+		{platform{"arm", "linux", "v6"}, project.Target{OS: "linux", Arch: "arm", Variant: "v7"}, false},
+	} {
+		if got := matches(c.index, c.want); got != c.ok {
+			t.Errorf("matches(%+v, %s) = %v", c.index, c.want, got)
+		}
+	}
+}
+
+func TestPullChecksArchitecture(t *testing.T) {
+	reg := newFakeRegistry(t)
+	reg.anonymous = true
+	ref, _ := ParseRef(strings.TrimPrefix(reg.srv.URL, "http://") + "/base")
+	_, imgs := twoImages(t)
+	c := NewClient(ref.Registry)
+	c.Username, c.Password = "user", "secret"
+	if err := c.Push(context.Background(), ref, imgs[0].Manifest, imgs[:1], nil); err != nil {
+		t.Fatal(err)
+	}
+	ref.Digest = imgs[0].Manifest.Digest // a single-platform manifest: linux/amd64
+	if _, err := NewClient(ref.Registry).Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "arm64"}); err == nil || !strings.Contains(err.Error(), "amd64") {
+		t.Errorf("pull of an amd64 base for arm64: %v", err)
+	}
+}
+
+func TestCredentialsOnlyForPush(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DOCKER_CONFIG", "")
+	t.Setenv("OCI_USERNAME", "user")
+	t.Setenv("OCI_PASSWORD", "secret")
+	if c := NewClient("gcr.io"); c.Username != "" {
+		t.Errorf("a pull client got the push credentials: %q", c.Username)
+	}
+	if c := NewPushClient("ghcr.io"); c.Username != "user" {
+		t.Errorf("push client: %q", c.Username)
+	}
+	// Wrong credentials for a public pull: the token is asked again
+	// anonymously.
+	reg := newFakeRegistry(t)
+	reg.anonymous = true
+	ref, _ := ParseRef(strings.TrimPrefix(reg.srv.URL, "http://") + "/base")
+	_, imgs := twoImages(t)
+	push := NewPushClient(ref.Registry)
+	if err := push.Push(context.Background(), ref, imgs[0].Manifest, imgs[:1], []string{"v1"}); err != nil {
+		t.Fatal(err)
+	}
+	pull := NewClient(ref.Registry)
+	pull.Username, pull.Password = "wrong", "creds"
+	ref.Tag = "v1"
+	if _, err := pull.Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "amd64"}); err != nil {
+		t.Errorf("anonymous fallback: %v", err)
 	}
 }

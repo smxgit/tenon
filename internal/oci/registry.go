@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/smxgit/tenon/internal/project"
@@ -32,9 +33,20 @@ type Client struct {
 	token              string
 }
 
-// NewClient returns a client for a registry host, with the credentials
-// of the environment. Loopback registries are reached over plain HTTP,
-// every other one over HTTPS.
+// NewPushClient returns a client for the registry images are pushed to:
+// OCI_USERNAME and OCI_PASSWORD when set, else as NewClient.
+func NewPushClient(registry string) *Client {
+	c := NewClient(registry)
+	if u := os.Getenv("OCI_USERNAME"); u != "" {
+		c.Username, c.Password = u, os.Getenv("OCI_PASSWORD")
+	}
+	return c
+}
+
+// NewClient returns a client for a registry host, with its credentials
+// from the docker configuration, if any: the push credentials of the
+// environment never go to another registry. Loopback registries are
+// reached over plain HTTP, every other one over HTTPS.
 func NewClient(registry string) *Client {
 	c := &Client{HTTP: http.DefaultClient, base: "https://" + registry}
 	host, _, err := net.SplitHostPort(registry)
@@ -110,6 +122,9 @@ func (c *Client) authenticate(ctx context.Context, challenge string) error {
 	if err != nil {
 		return err
 	}
+	if u.Scheme != "https" && !strings.HasPrefix(c.base, "http://") {
+		return fmt.Errorf("registry %s: token realm %s is not HTTPS", c.base, params["realm"])
+	}
 	if c.Username != "" {
 		req.SetBasicAuth(c.Username, c.Password)
 	}
@@ -118,6 +133,19 @@ func (c *Client) authenticate(ctx context.Context, challenge string) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized && c.Username != "" {
+		// Credentials meant for something else: public images are read
+		// anonymously.
+		resp.Body.Close()
+		anon, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+		if err != nil {
+			return err
+		}
+		if resp, err = c.HTTP.Do(anon); err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("registry token from %s: %s (check OCI_USERNAME and OCI_PASSWORD)", u.Host, resp.Status)
 	}
@@ -263,11 +291,9 @@ func (c *Client) Pull(ctx context.Context, r Ref, t project.Target) (*Image, err
 		if err := json.Unmarshal(body, &idx, json.RejectUnknownMembers(false)); err != nil {
 			return nil, fmt.Errorf("index of %s: %w", r, err)
 		}
-		want := platformOf(t)
 		var found *descriptor
 		for i, d := range idx.Manifests {
-			if d.Platform != nil && d.Platform.OS == want.OS && d.Platform.Architecture == want.Architecture &&
-				(d.Platform.Variant == want.Variant || want.Variant == "" && d.Platform.Variant == "v8") {
+			if d.Platform != nil && matches(*d.Platform, t) {
 				found = &idx.Manifests[i]
 				break
 			}
@@ -289,6 +315,17 @@ func (c *Client) Pull(ctx context.Context, r Ref, t project.Target) (*Image, err
 		return nil, err
 	}
 	img.Config = NewBlob(MediaTypeConfig, cfg)
+	var arch platform
+	if err := json.Unmarshal(cfg, &arch, json.RejectUnknownMembers(false)); err != nil {
+		return nil, fmt.Errorf("config of %s: %w", r, err)
+	}
+	if !matches(arch, t) {
+		v := arch.OS + "/" + arch.Architecture
+		if arch.Variant != "" {
+			v += "/" + arch.Variant
+		}
+		return nil, fmt.Errorf("%s is an image for %s, not %s", r, v, t)
+	}
 	for _, l := range m.Layers {
 		if l.MediaType != MediaTypeLayerGzip && l.MediaType != dockerLayer {
 			return nil, fmt.Errorf("%s: layer type %s is not supported", r, l.MediaType)
@@ -304,4 +341,23 @@ func (c *Client) Pull(ctx context.Context, r Ref, t project.Target) (*Image, err
 		img.Manifest.MediaType = dockerManifestType
 	}
 	return img, nil
+}
+
+// matches reports whether an image of platform p runs on target t. An
+// amd64 image without a level runs on every level; arm64 images say v8 or
+// nothing for the same thing.
+func matches(p platform, t project.Target) bool {
+	want := platformOf(t)
+	if p.OS != want.OS || p.Architecture != want.Architecture {
+		return false
+	}
+	switch {
+	case p.Variant == want.Variant:
+		return true
+	case want.Architecture == "amd64":
+		return p.Variant == ""
+	case want.Architecture == "arm64":
+		return (p.Variant == "" || p.Variant == "v8") && (want.Variant == "" || want.Variant == "v8")
+	}
+	return false
 }

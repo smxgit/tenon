@@ -161,3 +161,27 @@ func TestLoadOutputErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadOutputReview(t *testing.T) {
+	for name, c := range map[string]struct{ out, want string }{
+		"empty formats":   {"archives: { formats: [] }", "formats"},
+		"twice":           {"archives: { formats: [zip, zip] }", "twice"},
+		"empty platforms": {"image: { repository: x, platforms: [] }", "platforms"},
+		"base by tag":     {"image: { repository: x, base: alpine:3.21 }", "@sha256:"},
+		"dockerfile only": {"dockerfile: true", "dockerfile"},
+	} {
+		_, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "build:\n" + targets + "  outputs:\n    " + c.out + "\n"}))
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, c.want)
+		}
+	}
+	dir := write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "build:\n" + targets +
+		"  outputs:\n    image: { repository: x, ca-certificates: certs/ca.pem, base: \"gcr.io/d/s@sha256:" + strings.Repeat("a", 64) + "\" }\n"})
+	p, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "certs", "ca.pem"); p.Build.Outputs.Image.CACertificates != want {
+		t.Errorf("ca-certificates = %q, want %q", p.Build.Outputs.Image.CACertificates, want)
+	}
+}

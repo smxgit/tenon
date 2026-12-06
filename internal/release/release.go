@@ -137,3 +137,19 @@ func WriteSums(outDir string, files []string) error {
 	slices.SortFunc(lines, func(a, b string) int { return strings.Compare(a[66:], b[66:]) })
 	return os.WriteFile(filepath.Join(outDir, "SHA256SUMS"), []byte(strings.Join(lines, "")), 0o644)
 }
+
+// SourceOf is the repository URL of a module whose path starts with a
+// host, as OCI labels and registries link it: https://<path>, without a
+// major version suffix.
+func SourceOf(module string) string {
+	host, _, ok := strings.Cut(module, "/")
+	if !ok || !strings.Contains(host, ".") {
+		return ""
+	}
+	if i := strings.LastIndexByte(module, '/'); i > 0 {
+		if last := module[i+1:]; len(last) > 1 && last[0] == 'v' && strings.Trim(last[1:], "0123456789") == "" {
+			module = module[:i]
+		}
+	}
+	return "https://" + module
+}

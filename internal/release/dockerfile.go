@@ -25,7 +25,7 @@ func Dockerfile(name string, img project.Image) []byte {
 	scratch := img.Base == "scratch"
 	if scratch {
 		b.WriteString("COPY rootfs/ /\n")
-		b.WriteString("COPY --chown=65532:65532 rootfs/data/ /data/\n")
+		b.WriteString("COPY --chown=65532:65532 data/ /data/\n")
 	}
 	fmt.Fprintf(&b, "COPY ${TARGETOS}_${TARGETARCH}${TARGETVARIANT:+_${TARGETVARIANT}}/%s /app/%s\n", name, name)
 	b.WriteString("USER 65532:65532\n")
