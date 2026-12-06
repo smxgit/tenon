@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{.DNS}}
+spec:
+{{- if .SQLite}}
+  # SQLite is a file of the pod: one replica, replaced, not rolled.
+  replicas: 1
+  strategy: { type: Recreate }
+{{- else}}
+  replicas: 2
+{{- end}}
+  selector:
+    matchLabels: { app.kubernetes.io/name: {{.DNS}} }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: {{.DNS}} }
+    spec:
+      # Longer than server.shutdown: drain-delay (5s) + timeout (25s).
+      terminationGracePeriodSeconds: 35
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: secrets
+          secret: { secretName: {{.DNS}}-secrets, defaultMode: 0440, optional: true }
+        - name: data
+{{- if .SQLite}}
+          persistentVolumeClaim: { claimName: {{.DNS}}-data }
+{{- else}}
+          emptyDir: {}
+{{- end}}
+        - name: tmp
+          emptyDir: {}
+{{- if .Migrations}}
+      # Migrations run before the application, with its own binary; the
+      # database's migration lock makes concurrent pods apply each once.
+      initContainers:
+        - name: migrate
+          image: {{.Image}}
+          env:
+            - { name: TENON_PROFILE, value: prod }
+            - { name: TENON_MIGRATE, value: up }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+{{- end}}
+      containers:
+        - name: app
+          image: {{.Image}}
+          env:
+            - { name: TENON_PROFILE, value: prod }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 9090 }
+          livenessProbe:
+            httpGet: { path: /livez, port: management }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /readyz, port: management }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

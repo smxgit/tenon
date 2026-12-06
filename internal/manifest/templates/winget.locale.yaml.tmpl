@@ -1,0 +1,13 @@
+# Written by tenon release, for winget-pkgs (manifests/...).
+PackageIdentifier: {{.ID}}
+PackageVersion: {{.Plain}}
+PackageLocale: en-US
+Publisher: {{quote .Publisher}}
+PackageName: {{quote .Name}}
+License: {{if .License}}{{quote .License}}{{else}}Proprietary{{end}}
+ShortDescription: {{quote .Summary}}
+{{- if .Homepage}}
+PackageUrl: {{quote .Homepage}}
+{{- end}}
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

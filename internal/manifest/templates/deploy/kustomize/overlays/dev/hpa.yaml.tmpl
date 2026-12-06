@@ -1,0 +1,9 @@
+{{- if not .SQLite -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{.DNS}}
+spec:
+  minReplicas: 1
+  maxReplicas: 1
+{{- end}}

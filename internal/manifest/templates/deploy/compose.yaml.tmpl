@@ -1,0 +1,95 @@
+# Written by tenon release: docker compose -f compose.yaml up -d
+{{- if .Server}}
+# Secrets are files next to this one:
+#   secrets/db.password       the database password
+#   secrets/datasource.url    {{if eq .Database "postgres"}}postgres://{{.DNS}}:PASSWORD@db:5432/{{.DNS}}?sslmode=disable{{else}}mysql://{{.DNS}}:PASSWORD@db:3306/{{.DNS}}{{end}}
+{{- else}}
+# The data volume holds /data (a SQLite database goes there).
+{{- end}}
+name: {{.DNS}}
+services:
+  app:
+    image: {{.Image}}
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["8080:8080"]
+    environment:
+      TENON_PROFILE: prod
+{{- if .SQLite}}
+      TENON_DATASOURCE_URL: sqlite:/data/{{.DNS}}.db
+{{- else if not .Server}}
+      # TENON_DATASOURCE_URL: sqlite:/data/{{.DNS}}.db
+{{- end}}
+    volumes: ["data:/data"]
+{{- if .Server}}
+    secrets: [datasource.url]
+{{- end}}
+{{- if or .Migrations .Server}}
+    depends_on:
+{{- if .Migrations}}
+      migrate: { condition: service_completed_successfully }
+{{- else}}
+      db: { condition: service_healthy }
+{{- end}}
+{{- end}}
+{{- if .Migrations}}
+  migrate:
+    image: {{.Image}}
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      TENON_PROFILE: prod
+      TENON_MIGRATE: up
+{{- if .SQLite}}
+      TENON_DATASOURCE_URL: sqlite:/data/{{.DNS}}.db
+{{- end}}
+    volumes: ["data:/data"]
+{{- if .Server}}
+    secrets: [datasource.url]
+    depends_on:
+      db: { condition: service_healthy }
+{{- end}}
+{{- end}}
+{{- if eq .Database "postgres"}}
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: {{.DNS}}
+      POSTGRES_DB: {{.DNS}}
+      POSTGRES_PASSWORD_FILE: /run/secrets/db.password
+    secrets: [db.password]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "{{.DNS}}"]
+      interval: 5s
+      retries: 10
+{{- else if eq .Database "mysql"}}
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_USER: {{.DNS}}
+      MYSQL_DATABASE: {{.DNS}}
+      MYSQL_PASSWORD_FILE: /run/secrets/db.password
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    secrets: [db.password]
+    volumes: ["db:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 5s
+      retries: 20
+{{- end}}
+{{- if .Server}}
+secrets:
+  datasource.url: { file: ./secrets/datasource.url }
+  db.password: { file: ./secrets/db.password }
+{{- end}}
+volumes:
+  data: {}
+{{- if .Server}}
+  db: {}
+{{- end}}

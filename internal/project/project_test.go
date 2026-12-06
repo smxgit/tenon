@@ -185,3 +185,44 @@ func TestLoadOutputReview(t *testing.T) {
 		t.Errorf("ca-certificates = %q, want %q", p.Build.Outputs.Image.CACertificates, want)
 	}
 }
+
+func TestLoadPackages(t *testing.T) {
+	load := func(top, out string) (*Project, error) {
+		return Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": top + "build:\n" + targets + "  outputs:\n" + out}))
+	}
+	p, err := load("", "    packages: { maintainer: \"A <a@b.c>\" }\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk := p.Build.Outputs.Packages
+	if !slices.Equal(pk.Formats, []string{"deb", "rpm", "apk"}) || !pk.Service || pk.Description != "shop" || pk.Maintainer != "A <a@b.c>" {
+		t.Errorf("defaults: %+v", pk)
+	}
+	p, err = load("release: { url: \"https://x/dl/{{version}}\" }\n",
+		"    archives:\n    image: { repository: x }\n    installers: [homebrew, scoop, winget]\n    deploy: [kustomize, helm, compose, systemd, launchd]\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ReleaseURL != "https://x/dl/{{version}}" || len(p.Build.Outputs.Installers) != 3 || len(p.Build.Outputs.Deploy) != 5 {
+		t.Errorf("release %q, installers %q, deploy %q", p.ReleaseURL, p.Build.Outputs.Installers, p.Build.Outputs.Deploy)
+	}
+	for _, c := range []struct{ top, out, want string }{
+		{"", "    packages: {}\n", "maintainer"},
+		{"", "    packages: { maintainer: m, formats: [msi] }\n", `"msi"`},
+		{"", "    packages: { maintainer: m, formats: [deb, deb] }\n", "twice"},
+		{"", "    packages: { maintainer: m, service: maybe }\n", "service"},
+		{"", "    archives:\n    installers: [homebrew]\n", "installers need release.url"},
+		{"release: { url: u }\n", "    installers: [homebrew]\n", "homebrew needs build.outputs.archives"},
+		{"release: { url: u }\n", "    archives: { formats: [zip] }\n    installers: [homebrew]\n", "homebrew needs"},
+		{"release: { url: u }\n", "    archives: { formats: [tar.gz] }\n    installers: [scoop]\n", "scoop needs"},
+		{"release: { url: u }\n", "    archives:\n    installers: [chocolatey]\n", `"chocolatey"`},
+		{"", "    deploy: [kustomize]\n", "kustomize needs build.outputs.image"},
+		{"", "    deploy: [nomad]\n", `"nomad"`},
+		{"", "    deploy: [systemd, systemd]\n", "twice"},
+		{"release: { site: u }\n", "    archives:\n", `"site"`},
+	} {
+		if _, err := load(c.top, c.out); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s%s: err = %v, want %q", c.top, c.out, err, c.want)
+		}
+	}
+}

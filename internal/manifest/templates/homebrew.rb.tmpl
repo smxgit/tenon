@@ -1,0 +1,40 @@
+# Written by tenon release: install with
+#   brew install --formula ./{{.Name}}.rb
+# or commit it to a tap.
+class {{camel .Name}} < Formula
+  desc {{ruby .Summary}}
+{{- if .Homepage}}
+  homepage {{ruby .Homepage}}
+{{- end}}
+  version {{ruby .Plain}}
+{{- if .License}}
+  license {{ruby .License}}
+{{- end}}
+{{if .Mac}}
+  on_macos do
+{{- range .Mac}}
+    on_{{.Arch}} do
+      url {{ruby .URL}}
+      sha256 {{ruby .SHA256}}
+    end
+{{- end}}
+  end
+{{end}}
+{{- if .Linux}}
+  on_linux do
+{{- range .Linux}}
+    on_{{.Arch}} do
+      url {{ruby .URL}}
+      sha256 {{ruby .SHA256}}
+    end
+{{- end}}
+  end
+{{end}}
+  def install
+    bin.install {{ruby .Name}}
+  end
+
+  test do
+    assert_predicate bin/{{ruby .Name}}, :exist?
+  end
+end

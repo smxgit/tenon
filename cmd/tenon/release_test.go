@@ -11,14 +11,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/smxgit/tenon/internal/build"
+	"github.com/smxgit/tenon/internal/project"
 )
 
-const releaseYAML = `build:
-  targets: [linux/amd64, linux/arm64, windows/amd64]
+const releaseYAML = `release: { url: "https://example.com/dl/{{version}}" }
+build:
+  targets: [linux/amd64, linux/arm64, darwin/arm64, windows/amd64]
   outputs:
     archives:
     image: { repository: REPO, ca-certificates: none }
     dockerfile: true
+    packages: { maintainer: "T <t@example.com>", license: MIT }
+    installers: [homebrew, scoop, winget]
+    deploy: [kustomize, helm, compose, systemd, launchd]
 `
 
 // releaseApp is the test application in a git repository tagged v1.0.0,
@@ -73,6 +81,9 @@ func TestRelease(t *testing.T) {
 		"app_1.0.0_image_linux_amd64.tar", "app_1.0.0_image_linux_arm64.tar",
 		"image/index.json", "image/oci-layout", "Dockerfile", "rootfs/etc/passwd", "SHA256SUMS",
 		"linux_amd64/app", "windows_amd64/app.exe",
+		"app_1.0.0_amd64.deb", "app-1.0.0-1.aarch64.rpm", "app-1.0.0-r0.x86_64.apk",
+		"installers/homebrew/app.rb", "installers/scoop/app.json", "deploy/helm/app/Chart.yaml",
+		"deploy/kustomize/base/deployment.yaml", "deploy/compose.yaml", "deploy/systemd/app.service",
 	} {
 		if _, ok := first[name]; !ok {
 			t.Errorf("dist/%s missing", name)
@@ -80,6 +91,12 @@ func TestRelease(t *testing.T) {
 		if !strings.Contains(out.String(), name) && !strings.Contains(name, "/") && name != "Dockerfile" {
 			t.Errorf("output does not list %s:\n%s", name, out.String())
 		}
+	}
+	if rb := string(first["installers/homebrew/app.rb"]); !strings.Contains(rb, "https://example.com/dl/v1.0.0/app_1.0.0_darwin_arm64.tar.gz") {
+		t.Errorf("formula:\n%s", rb)
+	}
+	if dep := string(first["deploy/kustomize/base/deployment.yaml"]); !strings.Contains(dep, "image: localhost:5000/app:v1.0.0") {
+		t.Errorf("deployment:\n%s", dep)
 	}
 	var listed []string
 	for _, line := range strings.Split(strings.TrimSpace(string(first["SHA256SUMS"])), "\n") {
@@ -90,7 +107,8 @@ func TestRelease(t *testing.T) {
 		}
 		listed = append(listed, name)
 	}
-	if len(listed) != 5 || !slices.IsSorted(listed) {
+	// 4 archives, 2 image tars, 2 linux targets × 3 package formats.
+	if len(listed) != 12 || !slices.IsSorted(listed) {
 		t.Errorf("SHA256SUMS lists %q", listed)
 	}
 	if err := run(context.Background(), []string{"release", "--dir", dir}, &out, &errb); err != nil {
@@ -115,10 +133,15 @@ func TestReleaseRefuses(t *testing.T) {
 		t.Errorf("dirty tree: %v", err)
 	}
 	dir = releaseApp(t, "localhost:5000/app")
-	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(releaseYAML, "REPO", "x", 1)+"    packages: { formats: [deb] }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(strings.Replace(releaseYAML, "REPO", "x", 1), "release:", "x-release:", 1)), 0o644)
 	err = run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
-	if err == nil || !strings.Contains(err.Error(), "arrives in a later v0.6 release") {
-		t.Errorf("packages: %v", err)
+	if err == nil || !strings.Contains(err.Error(), `"x-release"`) {
+		t.Errorf("unknown key: %v", err)
+	}
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte("build:\n  targets: [darwin/arm64]\n  outputs:\n    packages: { maintainer: m }\n"), 0o644)
+	err = run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "no linux target") {
+		t.Errorf("packages without a linux target: %v", err)
 	}
 	dir = t.TempDir()
 	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/x\n"), 0o644)
@@ -147,5 +170,19 @@ func TestReleasePush(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") {
 		t.Errorf("output:\n%s", out.String())
+	}
+}
+
+func TestWritePackagesSkipsApkPseudoVersion(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "app")
+	os.WriteFile(bin, []byte("binary"), 0o755)
+	p := &project.Project{Dir: dir, Name: "app"}
+	p.Build.Outputs.Packages = &project.Packages{Formats: []string{"deb", "rpm", "apk"}, Maintainer: "m", Description: "app"}
+	var stderr strings.Builder
+	paths, err := writePackages(p, []build.Result{{Target: project.Target{OS: "linux", Arch: "amd64"}, Path: bin}},
+		"v0.0.0-20261206083212-5c8df07a0dc8", time.Unix(0, 0), dir, &stderr)
+	if err != nil || len(paths) != 2 || !strings.Contains(stderr.String(), "apk") {
+		t.Errorf("paths %q, err %v, stderr %q", paths, err, stderr.String())
 	}
 }

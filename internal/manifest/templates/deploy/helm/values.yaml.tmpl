@@ -1,0 +1,26 @@
+[[if .SQLite]]# SQLite is a file of the pod: one replica, on a volume.
+replicaCount: 1[[else]]replicaCount: 2[[end]]
+image:
+  repository: [[.Repository]]
+  tag: [[quote .Tag]]
+  pullPolicy: IfNotPresent
+# A secret whose datasource.url key is the database URL, mounted as
+# /run/secrets/datasource.url:
+#   kubectl create secret generic [[.DNS]]-secrets --from-literal=datasource.url='postgres://...'
+existingSecret: [[.DNS]]-secrets
+migrations: [[.Migrations]]
+service:
+  port: 80
+resources:
+  requests: { cpu: 50m, memory: 32Mi }
+  limits: { memory: 128Mi }
+persistence:
+  enabled: [[.SQLite]]
+  size: 1Gi
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+podDisruptionBudget:
+  maxUnavailable: 1

@@ -148,16 +148,23 @@ go tool tenon build --target linux/arm64 --size-report
 `tenon release` builds every target of `tenon.yaml` from a clean checkout
 and writes, byte for byte the same from the same commit: archives and
 `SHA256SUMS`, a multi-architecture `scratch` OCI image (no Docker needed;
-`docker load` archives included, `--push` sends it to a registry), and a
-Dockerfile for teams that keep their own Docker chain.
+`docker load` archives included, `--push` sends it to a registry), a
+Dockerfile for teams that keep their own Docker chain, deb, rpm and apk
+packages with a system user and a hardened systemd unit, Homebrew, Scoop
+and winget manifests, and deployment manifests (Kustomize, Helm, Compose,
+systemd, launchd).
 
 ```yaml
+release: { url: "https://github.com/acme/shop/releases/download/{{version}}" }
 build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, windows/amd64]
   outputs:
     archives:
     image: { repository: ghcr.io/acme/shop }
     dockerfile: true
+    packages: { maintainer: "Acme <ops@acme.example>", license: Apache-2.0 }
+    installers: [homebrew, scoop, winget]
+    deploy: [kustomize, helm, compose, systemd, launchd]
 ```
 
 The configuration picks the TLS mode in `server.tls.mode`:

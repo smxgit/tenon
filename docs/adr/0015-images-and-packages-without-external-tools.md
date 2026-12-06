@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. The packages part arrives with the next v0.6 change.
+Accepted.
 
 ## Context
 
@@ -49,6 +49,28 @@ none. The architecture also decided that images are built without Docker.
   only for loopback registries.
 - **A Dockerfile** (`dockerfile: true`) builds the same image with Docker
   from `dist/`, for teams that keep their own chain.
+
+- **Packages** are written byte by byte: deb (an `ar` of `control.tar.gz`
+  and `data.tar.gz`), rpm v4 (lead, signature header with digests and no
+  GPG signature, header, gzip cpio), apk v2 unsigned (two concatenated gzip
+  tars; `apk add --allow-untrusted`). They install `/usr/bin/<name>`, a
+  system user `<name>`, `/var/lib/<name>` as its working directory and
+  `/etc/<name>/<name>.env`, the service's environment: the application's
+  `config/` is embedded in its binary, so the package configures it with
+  `TENON_` variables. The file is kept on upgrades (deb conffile, rpm
+  `%config(noreplace)`) and readable by root and the group only, since it
+  holds secrets. A hardened systemd unit (an OpenRC script in the apk) is
+  installed, not enabled: it needs its configuration first.
+- **Package versions** keep each format's order: `v1.2.0-rc.1` is
+  `1.2.0~rc.1` for deb and rpm and `1.2.0_rc1` for apk; packages exist for
+  linux amd64, arm64, arm/v7 and 386.
+- **Installer manifests** (Homebrew, Scoop, winget) point at `release.url`
+  in `tenon.yaml` and the archives' digests; they are written to
+  `dist/installers` and committed to a tap, bucket or winget-pkgs by hand.
+- **Deployment manifests** (Kustomize base and overlays, a Helm chart,
+  Compose, systemd, launchd) carry the hardening of the crud example.
+  Migrations run in an init container, as in that example: a Kustomize
+  Job could not be changed from one release to the next.
 
 ## Consequences
 

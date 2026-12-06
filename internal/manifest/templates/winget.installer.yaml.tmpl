@@ -1,0 +1,16 @@
+# Written by tenon release, for winget-pkgs (manifests/...).
+PackageIdentifier: {{.ID}}
+PackageVersion: {{.Plain}}
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: {{.Name}}.exe
+    PortableCommandAlias: {{.Name}}
+Installers:
+{{- range .Assets}}
+  - Architecture: {{.Arch}}
+    InstallerUrl: {{quote .URL}}
+    InstallerSha256: {{upper .SHA256}}
+{{- end}}
+ManifestType: installer
+ManifestVersion: 1.6.0
