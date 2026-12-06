@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,7 +19,9 @@ import (
 	"time"
 
 	"github.com/smxgit/tenon/internal/build"
+	"github.com/smxgit/tenon/internal/manifest"
 	"github.com/smxgit/tenon/internal/oci"
+	"github.com/smxgit/tenon/internal/pkg"
 	"github.com/smxgit/tenon/internal/project"
 	"github.com/smxgit/tenon/internal/release"
 )
@@ -33,7 +37,9 @@ func releaseCmd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 
 Builds every target of tenon.yaml from a clean checkout and writes what
 build.outputs asks for: archives and SHA256SUMS, the OCI image (a layout
-in dist/image and a docker load archive per platform), a Dockerfile.
+in dist/image and a docker load archive per platform), a Dockerfile,
+deb, rpm and apk packages, installer manifests (dist/installers) and
+deployment manifests (dist/deploy).
 With --push, the image goes to its registry (credentials: OCI_USERNAME
 and OCI_PASSWORD, or the docker configuration).
 
@@ -56,10 +62,8 @@ Options:
 		return fmt.Errorf("tenon release reads the targets and outputs of %s: %w", project.FileName, err)
 	}
 	o := p.Build.Outputs
-	for key, set := range map[string]bool{"packages": o.Packages != nil, "installers": o.Installers != nil, "deploy": o.Deploy != nil} {
-		if set {
-			return fmt.Errorf("%s: build.outputs.%s arrives in a later v0.6 release", project.FileName, key)
-		}
+	if o.Packages != nil && !slices.ContainsFunc(p.Build.Targets, func(t project.Target) bool { _, ok := pkg.Arch("deb", t); return ok }) {
+		return fmt.Errorf("%s: build.outputs.packages: no linux target among amd64, arm64, arm/v7 and 386 in build.targets", project.FileName)
 	}
 	if *push && o.Image == nil {
 		return errors.New("tenon release --push: tenon.yaml has no build.outputs.image")
@@ -104,6 +108,14 @@ Options:
 		}
 		shipped = append(shipped, files...)
 	}
+	archives := shipped
+	if o.Packages != nil {
+		files, err := writePackages(p, bins, version, mtime, outDir, stderr)
+		if err != nil {
+			return err
+		}
+		shipped = append(shipped, files...)
+	}
 	var images []oci.Image
 	var index oci.Blob
 	if o.Image != nil {
@@ -133,6 +145,13 @@ Options:
 			}
 			written = append(written, filepath.Join(outDir, "Dockerfile"))
 		}
+	}
+	if len(o.Installers) > 0 || len(o.Deploy) > 0 {
+		dirs, err := writeManifests(p, bins, archives, version, outDir)
+		if err != nil {
+			return err
+		}
+		written = append(written, dirs...)
 	}
 	if err := release.WriteSums(outDir, shipped); err != nil {
 		return err
@@ -285,4 +304,101 @@ func writeDockerfile(ctx context.Context, p *project.Project, outDir string) err
 		return err
 	}
 	return os.WriteFile(filepath.Join(outDir, "data", ".keep"), nil, 0o644)
+}
+
+// writePackages writes a package per format and linux target that the
+// format has packages for, and returns their paths.
+func writePackages(p *project.Project, bins []build.Result, version string, mtime time.Time, outDir string, stderr io.Writer) ([]string, error) {
+	pk := p.Build.Outputs.Packages
+	writers := map[string]func(io.Writer, pkg.Meta, []byte) error{"deb": pkg.Deb, "rpm": pkg.RPM, "apk": pkg.APK}
+	var paths []string
+	for _, b := range bins {
+		if b.Target.OS != "linux" {
+			continue
+		}
+		if _, ok := pkg.Arch("deb", b.Target); !ok {
+			fmt.Fprintf(stderr, "tenon release: no packages for %s\n", b.Target)
+			continue
+		}
+		bin, err := os.ReadFile(b.Path)
+		if err != nil {
+			return nil, err
+		}
+		m := pkg.Meta{Name: p.Name, Version: version, Target: b.Target, Maintainer: pk.Maintainer,
+			Description: pk.Description, License: pk.License, Homepage: pk.Homepage, Service: pk.Service, Mtime: mtime}
+		for _, format := range pk.Formats {
+			v, err := pkg.Version(format, version)
+			if err != nil {
+				return nil, err
+			}
+			arch, _ := pkg.Arch(format, b.Target)
+			var buf bytes.Buffer
+			if err := writers[format](&buf, m, bin); err != nil {
+				return nil, fmt.Errorf("%s %s: %w", format, b.Target, err)
+			}
+			path := filepath.Join(outDir, pkg.FileName(format, m, v, arch))
+			if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+				return nil, err
+			}
+			paths = append(paths, path)
+		}
+	}
+	return paths, nil
+}
+
+// writeManifests writes dist/installers and dist/deploy and returns the
+// directories written.
+func writeManifests(p *project.Project, bins []build.Result, archives []string, version, outDir string) ([]string, error) {
+	o := p.Build.Outputs
+	d := manifest.Data{Name: p.Name, Module: p.Module, Version: version, Description: p.Name, ReleaseURL: p.ReleaseURL}
+	if pk := o.Packages; pk != nil {
+		d.Description, d.License, d.Homepage, d.Maintainer = pk.Description, pk.License, pk.Homepage, pk.Maintainer
+	}
+	if o.Image != nil {
+		d.Image = o.Image.Repository + ":" + version
+	}
+	for i, path := range archives {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(b)
+		d.Assets = append(d.Assets, manifest.Asset{Target: bins[i].Target, Name: filepath.Base(path), SHA256: hex.EncodeToString(sum[:])})
+	}
+	if fi, err := os.Stat(filepath.Join(p.Dir, "migrations")); err == nil && fi.IsDir() {
+		d.Migrations = true
+	}
+	if mod, err := os.ReadFile(filepath.Join(p.Dir, "go.mod")); err == nil {
+		switch {
+		case bytes.Contains(mod, []byte("github.com/smxgit/tenon/starters/pg")):
+			d.Database = "postgres"
+		case bytes.Contains(mod, []byte("github.com/smxgit/tenon/starters/mysql")):
+			d.Database = "mysql"
+		}
+	}
+	var dirs []string
+	for _, set := range []struct {
+		dir   string
+		kinds []string
+		write func(manifest.Data, []string) (map[string][]byte, error)
+	}{{"installers", o.Installers, manifest.Installers}, {"deploy", o.Deploy, manifest.Deploy}} {
+		if len(set.kinds) == 0 {
+			continue
+		}
+		files, err := set.write(d, set.kinds)
+		if err != nil {
+			return nil, err
+		}
+		for name, b := range files {
+			path := filepath.Join(outDir, set.dir, filepath.FromSlash(name))
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(path, b, 0o644); err != nil {
+				return nil, err
+			}
+		}
+		dirs = append(dirs, filepath.Join(outDir, set.dir))
+	}
+	return dirs, nil
 }

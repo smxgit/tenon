@@ -60,7 +60,7 @@ Commands:
   migrate   apply, revert or list the database migrations (up, down, status)
   new app   create a new application
   openapi   print the OpenAPI document of the JSON routes
-  release   build every target of tenon.yaml: archives, image, Dockerfile
+  release   build every target of tenon.yaml: archives, image, packages, manifests
   routes    list the routes: method, pattern, access, input and output
   version   print the version
 

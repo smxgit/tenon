@@ -154,16 +154,23 @@ go tool tenon build --target linux/arm64 --size-report
 copie propre du dépôt et écrit, octet pour octet identiques d'un même
 commit : les archives et `SHA256SUMS`, une image OCI `scratch`
 multi-architecture (sans Docker ; archives pour `docker load` comprises,
-`--push` l'envoie vers un registre), et un Dockerfile pour les équipes qui
-gardent leur propre chaîne Docker.
+`--push` l'envoie vers un registre), un Dockerfile pour les équipes qui
+gardent leur propre chaîne Docker, des paquets deb, rpm et apk avec un
+utilisateur système et une unité systemd durcie, les manifestes Homebrew,
+Scoop et winget, et des manifestes de déploiement (Kustomize, Helm,
+Compose, systemd, launchd).
 
 ```yaml
+release: { url: "https://github.com/acme/shop/releases/download/{{version}}" }
 build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, windows/amd64]
   outputs:
     archives:
     image: { repository: ghcr.io/acme/shop }
     dockerfile: true
+    packages: { maintainer: "Acme <ops@acme.example>", license: Apache-2.0 }
+    installers: [homebrew, scoop, winget]
+    deploy: [kustomize, helm, compose, systemd, launchd]
 ```
 
 La configuration choisit le mode TLS dans `server.tls.mode` :
