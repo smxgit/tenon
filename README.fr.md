@@ -8,8 +8,8 @@ bibliothèque standard de Go, et il fonctionne de la même façon en binaire
 seul, en conteneur ou sur Kubernetes, derrière un proxy ou exposé
 directement sur Internet.
 
-> **État :** avant la 1.0, l'API évolue encore. v0.4.0 est taguée ; la
-> v0.5 (données) est en cours. Voir la
+> **État :** avant la 1.0, l'API évolue encore. v0.5.1 est taguée ; la
+> v0.6 (build et distribution) est en cours. Voir la
 > [feuille de route](#feuille-de-route).
 
 ## Principes
@@ -173,6 +173,16 @@ build:
     deploy: [kustomize, helm, compose, systemd, launchd]
 ```
 
+`tenon ci` est le pipeline, le même sur un poste et en CI : contrôle de
+la génération, `go vet`, tests avec rapports JUnit et Cobertura, build
+avec le budget de taille. Sur un tag dans GitHub Actions, GitLab CI ou
+Forgejo/Gitea Actions, il fait la release, pousse l'image dans le
+registre de la forge et publie la release avec ses fichiers ;
+`release.url` vaut alors par défaut l'adresse de la forge.
+`tenon ci init --platform github` (ou `gitlab`, `forgejo`, `bitbucket`,
+`azure`, `jenkins`, `circleci`, `woodpecker`, `shell`) écrit un fichier
+de CI qui ne fait que lancer `go tool tenon ci`.
+
 La configuration choisit le mode TLS dans `server.tls.mode` :
 
 - `acme` : certificats Let's Encrypt (le défaut hors dev quand
@@ -239,8 +249,8 @@ Les décisions structurantes sont consignées dans [`docs/adr`](docs/adr)
 2. v0.2 Mode dev — fait
 3. v0.3 Sécurité et HTTPS — fait
 4. v0.4 Génération : OpenAPI, `tenon routes` — fait
-5. v0.5 Données : migrations, transactions, starters SQL, `tenon gen resource` — en cours
-6. v0.6 Build et distribution : builds minimaux, images OCI, paquets
+5. v0.5 Données : migrations, transactions, starters SQL, `tenon gen resource` — fait
+6. v0.6 Build et distribution : builds minimaux, images OCI, paquets, `tenon ci` — en cours
 7. v0.7 Audit et chaîne d'approvisionnement : `tenon audit`, SBOM, signatures
 8. v0.8 Dev UI, tests continus, fonctionnalités transverses
 
