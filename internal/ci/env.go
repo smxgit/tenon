@@ -21,6 +21,8 @@ type Env struct {
 	ServerURL, APIURL string
 	// ProjectID is the GitLab project ID.
 	ProjectID string
+	// RunURL is the web page of the pipeline run; empty when unknown.
+	RunURL string
 	// Token authenticates to the forge's API; empty when none is given.
 	Token string
 	// Registry is the forge's image registry host, with the credentials
@@ -88,7 +90,51 @@ func Detect(getenv func(string) string) Env {
 			e.Repository = o + "/" + r
 		}
 	}
+	e.RunURL = runURL(e.Platform, getenv)
 	return e
+}
+
+// runURL builds the web page of the run from the platform's variables:
+// empty when one of them is missing.
+func runURL(platform string, getenv func(string) string) string {
+	join := func(keys ...string) string {
+		var b strings.Builder
+		for i, k := range keys {
+			if i%2 == 1 { // a literal between variables
+				b.WriteString(k)
+				continue
+			}
+			v := getenv(k)
+			if v == "" {
+				return ""
+			}
+			if i+1 < len(keys) {
+				v = strings.TrimSuffix(v, "/")
+			}
+			b.WriteString(v)
+		}
+		return b.String()
+	}
+	switch platform {
+	case "github":
+		return join("GITHUB_SERVER_URL", "/", "GITHUB_REPOSITORY", "/actions/runs/", "GITHUB_RUN_ID")
+	case "forgejo":
+		// Forgejo pages a run by its number in the repository.
+		return join("GITHUB_SERVER_URL", "/", "GITHUB_REPOSITORY", "/actions/runs/", "GITHUB_RUN_NUMBER")
+	case "gitlab":
+		return getenv("CI_JOB_URL")
+	case "woodpecker":
+		return getenv("CI_PIPELINE_URL")
+	case "circleci":
+		return getenv("CIRCLE_BUILD_URL")
+	case "jenkins":
+		return getenv("BUILD_URL")
+	case "azure":
+		return join("SYSTEM_COLLECTIONURI", "/", "SYSTEM_TEAMPROJECT", "/_build/results?buildId=", "BUILD_BUILDID")
+	case "bitbucket":
+		return join("BITBUCKET_GIT_HTTP_ORIGIN", "/pipelines/results/", "BITBUCKET_BUILD_NUMBER")
+	}
+	return ""
 }
 
 // actions reads the variables GitHub Actions and Forgejo Actions share.

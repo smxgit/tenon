@@ -25,6 +25,8 @@ const (
 	MediaTypeManifest  = "application/vnd.oci.image.manifest.v1+json"
 	MediaTypeConfig    = "application/vnd.oci.image.config.v1+json"
 	MediaTypeLayerGzip = "application/vnd.oci.image.layer.v1.tar+gzip"
+	// MediaTypeEmpty is the config of an artifact that has none: {}.
+	MediaTypeEmpty = "application/vnd.oci.empty.v1+json"
 )
 
 // The user the application runs as, and its home: the working directory.
@@ -96,11 +98,13 @@ func ScratchFiles(caBundle []byte) []release.File {
 
 // descriptor points at a blob.
 type descriptor struct {
-	MediaType   string            `json:"mediaType"`
-	Digest      string            `json:"digest"`
-	Size        int64             `json:"size"`
-	Platform    *platform         `json:"platform,omitempty"`
-	Annotations map[string]string `json:"annotations,omitempty"`
+	MediaType string `json:"mediaType"`
+	Digest    string `json:"digest"`
+	Size      int64  `json:"size"`
+	// ArtifactType is set on a referrer listed in an index.
+	ArtifactType string            `json:"artifactType,omitempty"`
+	Platform     *platform         `json:"platform,omitempty"`
+	Annotations  map[string]string `json:"annotations,omitempty"`
 }
 
 func (b Blob) descriptor() descriptor {
@@ -125,8 +129,32 @@ func platformOf(t project.Target) platform {
 type manifest struct {
 	SchemaVersion int          `json:"schemaVersion"`
 	MediaType     string       `json:"mediaType"`
+	ArtifactType  string       `json:"artifactType,omitempty"`
 	Config        descriptor   `json:"config"`
 	Layers        []descriptor `json:"layers"`
+	Subject       *descriptor  `json:"subject,omitempty"`
+}
+
+// Referrer is an artifact that refers to a manifest, its subject: an
+// SBOM or a signature of an image.
+type Referrer struct {
+	// ArtifactType is the media type of the artifact.
+	ArtifactType string
+	// Manifest is the referrer's manifest, Blobs its empty config and the
+	// artifact.
+	Manifest Blob
+	Blobs    []Blob
+}
+
+// NewReferrer returns the OCI 1.1 artifact manifest of artifact, whose
+// media type is artifactType, with subject as its subject.
+func NewReferrer(artifactType string, artifact []byte, subject Blob) Referrer {
+	empty := NewBlob(MediaTypeEmpty, []byte("{}"))
+	layer := NewBlob(artifactType, artifact)
+	sub := subject.descriptor()
+	m := manifest{SchemaVersion: 2, MediaType: MediaTypeManifest, ArtifactType: artifactType,
+		Config: empty.descriptor(), Layers: []descriptor{layer.descriptor()}, Subject: &sub}
+	return Referrer{ArtifactType: artifactType, Manifest: NewBlob(MediaTypeManifest, marshal(m)), Blobs: []Blob{empty, layer}}
 }
 
 type index struct {

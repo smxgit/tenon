@@ -43,7 +43,8 @@ starting any task, and never change that file unless asked.
   provenance, signatures, `tenon verify`); exit criterion: a release
   verifiable end-to-end with `tenon verify`. Design:
   `docs/superpowers/specs/2026-12-06-v0.7-audit-supply-chain-design.md`;
-  PR 1 (`tenon audit`, `tenon doctor`, ADR 0017) is written. Tenon's own
+  PR 1 (`tenon audit`, `tenon doctor`, ADR 0017) is merged; PR 2 (SBOM
+  and provenance, `internal/sbom`, OCI referrers) is written. Tenon's own
   code passes its audit rules (`TestRulesOnTenon`): a legitimate case gets
   `//tenon:allow <rule> <reason>`. v0.6.0 is tagged and
   published (design in

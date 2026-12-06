@@ -215,15 +215,71 @@ func (c *Client) pushBlob(ctx context.Context, r Ref, b Blob) error {
 }
 
 func (c *Client) putManifest(ctx context.Context, r Ref, ref string, b Blob) error {
+	_, err := c.putManifestHeader(ctx, r, ref, b)
+	return err
+}
+
+// putManifestHeader puts a manifest and returns the response's header.
+func (c *Client) putManifestHeader(ctx context.Context, r Ref, ref string, b Blob) (http.Header, error) {
 	resp, err := c.do(ctx, http.MethodPut, c.url(r, "manifests", ref), http.Header{"Content-Type": {b.MediaType}}, b.Data)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		return failed(resp, "manifest "+ref)
+		return nil, failed(resp, "manifest "+ref)
 	}
-	return nil
+	return resp.Header, nil
+}
+
+// PushReferrer uploads a referrer of subject. A registry with the
+// referrers API answers with OCI-Subject; for another, the referrer is
+// added to the index under the tag sha256-<hex of subject>, as OCI 1.1
+// describes the fallback.
+func (c *Client) PushReferrer(ctx context.Context, r Ref, ref Referrer, subject Blob) error {
+	for _, b := range ref.Blobs {
+		if err := c.pushBlob(ctx, r, b); err != nil {
+			return err
+		}
+	}
+	h, err := c.putManifestHeader(ctx, r, ref.Manifest.Digest, ref.Manifest)
+	if err != nil {
+		return err
+	}
+	if h.Get("OCI-Subject") != "" {
+		return nil
+	}
+	tag := strings.Replace(subject.Digest, ":", "-", 1)
+	idx := index{SchemaVersion: 2, MediaType: MediaTypeIndex, Manifests: []descriptor{}}
+	resp, err := c.do(ctx, http.MethodGet, c.url(r, "manifests", tag), http.Header{"Accept": {MediaTypeIndex}}, nil)
+	if err != nil {
+		return err
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		b, err := io.ReadAll(io.LimitReader(resp.Body, maxBlob))
+		resp.Body.Close()
+		if err != nil {
+			return err
+		}
+		if err := json.Unmarshal(b, &idx); err != nil {
+			return fmt.Errorf("referrers of %s: %w", subject.Digest, err)
+		}
+	case http.StatusNotFound:
+		resp.Body.Close()
+	default:
+		defer resp.Body.Close()
+		return failed(resp, "referrers of "+subject.Digest)
+	}
+	for _, d := range idx.Manifests {
+		if d.Digest == ref.Manifest.Digest {
+			return nil
+		}
+	}
+	d := ref.Manifest.descriptor()
+	d.ArtifactType = ref.ArtifactType
+	idx.Manifests = append(idx.Manifests, d)
+	return c.putManifest(ctx, r, tag, NewBlob(MediaTypeIndex, marshal(idx)))
 }
 
 // Push uploads the images, their manifests, and the index under each tag.

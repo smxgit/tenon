@@ -20,7 +20,8 @@ func TestReadAssetsLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(as) != 1 || as[0] != (Asset{Name: "htmx.org", Ecosystem: "npm", Version: "4.0.2", File: "internal/assets/htmx/htmx.min.js"}) {
+	if len(as) != 1 || as[0] != (Asset{Name: "htmx.org", Ecosystem: "npm", Version: "4.0.2", File: "internal/assets/htmx/htmx.min.js",
+		SHA256: "fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd", License: "0BSD"}) {
 		t.Errorf("%+v", as)
 	}
 	for _, bad := range []string{"assets: 3\n", "assets:\n  - name: x\n    version: 1\n", "other: 1\n", "assets:\n  - [a]\n"} {

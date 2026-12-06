@@ -51,3 +51,32 @@ func TestDetect(t *testing.T) {
 		}
 	}
 }
+
+func TestRunURL(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"local", nil, ""},
+		{"github", map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "acme/shop", "GITHUB_RUN_ID": "123"},
+			"https://github.com/acme/shop/actions/runs/123"},
+		{"github without id", map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": "acme/shop"}, ""},
+		{"forgejo", map[string]string{"FORGEJO_ACTIONS": "true", "GITHUB_SERVER_URL": "https://codeberg.org/", "GITHUB_REPOSITORY": "sam/demo", "GITHUB_RUN_ID": "9999", "GITHUB_RUN_NUMBER": "12"},
+			"https://codeberg.org/sam/demo/actions/runs/12"},
+		{"gitlab", map[string]string{"GITLAB_CI": "true", "CI_JOB_URL": "https://gitlab.com/acme/shop/-/jobs/7"}, "https://gitlab.com/acme/shop/-/jobs/7"},
+		{"woodpecker", map[string]string{"CI": "woodpecker", "CI_PIPELINE_URL": "https://ci.example.com/repos/1/pipeline/3"}, "https://ci.example.com/repos/1/pipeline/3"},
+		{"circleci", map[string]string{"CIRCLECI": "true", "CIRCLE_BUILD_URL": "https://circleci.com/gh/a/b/5"}, "https://circleci.com/gh/a/b/5"},
+		{"jenkins", map[string]string{"JENKINS_URL": "http://j", "BUILD_URL": "http://j/job/x/4/"}, "http://j/job/x/4/"},
+		{"azure", map[string]string{"TF_BUILD": "True", "SYSTEM_COLLECTIONURI": "https://dev.azure.com/acme/", "SYSTEM_TEAMPROJECT": "shop", "BUILD_BUILDID": "88"},
+			"https://dev.azure.com/acme/shop/_build/results?buildId=88"},
+		{"azure without id", map[string]string{"TF_BUILD": "True", "SYSTEM_COLLECTIONURI": "https://dev.azure.com/acme/"}, ""},
+		{"bitbucket", map[string]string{"BITBUCKET_BUILD_NUMBER": "7", "BITBUCKET_GIT_HTTP_ORIGIN": "http://bitbucket.org/a/b"},
+			"http://bitbucket.org/a/b/pipelines/results/7"},
+	} {
+		got := Detect(func(k string) string { return c.env[k] }).RunURL
+		if got != c.want {
+			t.Errorf("%s: RunURL %q, want %q", c.name, got, c.want)
+		}
+	}
+}
