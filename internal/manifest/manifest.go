@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json/v2"
+	"path"
 	"strings"
 	"text/template"
 	"unicode"
@@ -14,7 +15,7 @@ import (
 	"github.com/smxgit/tenon/internal/project"
 )
 
-//go:embed templates
+//go:embed all:templates
 var templates embed.FS
 
 // Asset is an archive of the release.
@@ -100,7 +101,7 @@ func rubyQuote(s string) string {
 	return strings.ReplaceAll(quote(s), "#", `\#`)
 }
 
-var funcs = template.FuncMap{"quote": quote, "ruby": rubyQuote, "camel": camel, "upper": strings.ToUpper}
+var funcs = template.FuncMap{"quote": quote, "ruby": rubyQuote, "camel": camel, "upper": strings.ToUpper, "xml": xmlText}
 
 // render executes a template of templates/ with data.
 func render(name, left, right string, data any) ([]byte, error) {
@@ -109,7 +110,7 @@ func render(name, left, right string, data any) ([]byte, error) {
 		return nil, err
 	}
 	var b bytes.Buffer
-	if err := t.ExecuteTemplate(&b, name, data); err != nil {
+	if err := t.ExecuteTemplate(&b, path.Base(name), data); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil

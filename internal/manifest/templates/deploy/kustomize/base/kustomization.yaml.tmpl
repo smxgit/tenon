@@ -1,0 +1,13 @@
+# Written by tenon release. The database URL is a secret, mounted as the
+# file /run/secrets/datasource.url (read as datasource.url):
+#   kubectl create secret generic {{.DNS}}-secrets --from-literal=datasource.url='postgres://...'
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs: { app.kubernetes.io/name: {{.DNS}} }
+    includeSelectors: true
+resources:
+  - deployment.yaml
+  - service.yaml
+  - pdb.yaml
+  - hpa.yaml
