@@ -256,7 +256,7 @@ func collect(pkgs map[string]*pkgState, build map[string]*capped) Result {
 			if len(p.Failures) == 0 {
 				p.Failures = []Failure{failure("", ps.output.b.String())}
 			}
-		case ps.action == "skip" && len(ps.order) == 0:
+		case (ps.action == "skip" || ps.action == "pass") && len(ps.order) == 0:
 			p.Status = NoTests
 		default:
 			p.Status = Pass
