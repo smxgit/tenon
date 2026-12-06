@@ -170,3 +170,38 @@ func TestAuditSecretsError(t *testing.T) {
 		t.Errorf("%s", out.String())
 	}
 }
+
+// TestAuditBinary: --binary re-audits a shipped binary or its summary
+// with govulncheck only, against the project's database when --dir has
+// a project.
+func TestAuditBinary(t *testing.T) {
+	db, _ := filepath.Abs("../../internal/audit/testdata/vulndb")
+	dir := auditApp(t, map[string]string{
+		"go.mod":     "module example.com/app\n\ngo 1.27\n",
+		"tenon.yaml": "audit: { vulns: { db: \"file://" + filepath.ToSlash(db) + "\" } }\n",
+	}, false)
+	bin := filepath.Join(t.TempDir(), "app")
+	cmd := exec.Command("go", "build", "-trimpath", "-o", bin, ".")
+	cmd.Dir = "../../internal/build/testdata/app"
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	var out, errb strings.Builder
+	err := run(context.Background(), []string{"audit", "--dir", dir, "--binary", bin}, &out, &errb)
+	if err == nil || !strings.Contains(out.String(), "GO-2099-0001") || strings.Contains(out.String(), "== audit: rules") {
+		t.Errorf("binary: %v\n%s\n%s", err, out.String(), errb.String())
+	}
+	out.Reset()
+	err = run(context.Background(), []string{"audit", "--dir", dir, "--binary", bin, "--format", "sarif"}, &out, &errb)
+	if err == nil || !strings.HasPrefix(out.String(), "{") || !strings.Contains(out.String(), `"GO-2099-0001"`) {
+		t.Errorf("sarif: %v\n%s", err, out.String())
+	}
+	// No project: the defaults apply; a file that is not a Go binary is
+	// named in the error.
+	notes := filepath.Join(t.TempDir(), "notes.txt")
+	os.WriteFile(notes, []byte("text\n"), 0o644)
+	err = run(context.Background(), []string{"audit", "--dir", t.TempDir(), "--binary", notes}, &out, &errb)
+	if err == nil || !strings.Contains(err.Error()+out.String(), "notes.txt") {
+		t.Errorf("not a binary: %v\n%s", err, out.String())
+	}
+}

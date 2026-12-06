@@ -72,7 +72,7 @@ func FuzzParseGovulncheck(f *testing.F) {
 }
 
 // fixtureDB is the test vulnerability database: GO-2099-0001 affects
-// every version of net/http.
+// every version of fmt.Println.
 func fixtureDB(t *testing.T) string {
 	abs, err := filepath.Abs("testdata/vulndb")
 	if err != nil {
