@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/smxgit/tenon/internal/ci"
 	"github.com/smxgit/tenon/internal/project"
@@ -75,6 +76,18 @@ func (s *signer) writeSignature(path, context string, msg []byte, payload bool) 
 		return err
 	}
 	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+// imagePayload is what the signature of an image index signs.
+func imagePayload(repository, digest string) []byte {
+	return []byte("tenon-image-signature v1\n" + repository + "@" + digest + "\n")
+}
+
+// signImage writes the signature of the image index under repository to
+// <name>_<ver>_image.sig and returns its path.
+func (s *signer) signImage(outDir, name, version, repository, digest string) (string, error) {
+	path := filepath.Join(outDir, fmt.Sprintf("%s_%s_image.sig", name, strings.TrimPrefix(version, "v")))
+	return path, s.writeSignature(path, sign.ContextImage, imagePayload(repository, digest), true)
 }
 
 // signSums writes SHA256SUMS.sig and a copy of the keyring into outDir and

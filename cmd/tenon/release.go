@@ -27,6 +27,7 @@ import (
 	"github.com/smxgit/tenon/internal/project"
 	"github.com/smxgit/tenon/internal/release"
 	"github.com/smxgit/tenon/internal/sbom"
+	"github.com/smxgit/tenon/internal/sign"
 )
 
 func releaseCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -254,6 +255,14 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 			return nil, err
 		}
 		written = append(written, signatures...)
+		if o.Image != nil {
+			sig, err := signer.signImage(outDir, p.Name, version, o.Image.Repository, index.Digest)
+			if err != nil {
+				return nil, err
+			}
+			signatures = append(signatures, sig)
+			written = append(written, sig)
+		}
 	}
 	for _, f := range append(shipped, written...) {
 		rel, _ := filepath.Rel(p.Dir, f)
@@ -293,6 +302,16 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 				return nil, fmt.Errorf("SBOM of %s: %w", img.Platform, err)
 			}
 			fmt.Fprintf(stdout, "pushed sbom %s\n", img.Platform)
+		}
+		if signer != nil {
+			sig, err := os.ReadFile(signatures[len(signatures)-1])
+			if err != nil {
+				return nil, err
+			}
+			if err := client.PushReferrer(ctx, repo, oci.NewReferrer(sign.MediaType, sig, index), index); err != nil {
+				return nil, fmt.Errorf("image signature: %w", err)
+			}
+			fmt.Fprintf(stdout, "pushed signature %s@%s\n", o.Image.Repository, index.Digest)
 		}
 	}
 	return &releaseResult{Project: p, Version: version, Assets: append(append(slices.Clone(shipped), filepath.Join(outDir, "SHA256SUMS")), signatures...)}, nil

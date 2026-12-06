@@ -213,12 +213,14 @@ func TestReleasePush(t *testing.T) {
 	if host == "" {
 		t.Skip("TENON_TEST_REGISTRY is not set")
 	}
-	dir := releaseApp(t, host+"/tenon-test/app")
+	dir, key := signedApp(t, host+"/tenon-test/app")
+	t.Setenv("RELEASE_SIGNING_KEY", string(key))
 	var out strings.Builder
 	if err := run(context.Background(), []string{"release", "--dir", dir, "--push", "--offline"}, &out, &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") || !strings.Contains(out.String(), "pushed sbom linux/arm64") {
+	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") || !strings.Contains(out.String(), "pushed sbom linux/arm64") ||
+		!strings.Contains(out.String(), "pushed signature "+host+"/tenon-test/app@sha256:") {
 		t.Errorf("output:\n%s", out.String())
 	}
 }
@@ -379,6 +381,33 @@ func TestReleaseSigned(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "SHA256SUMS.sig") {
 		t.Errorf("output:\n%s", out.String())
+	}
+	// The image index is signed for its repository.
+	var layout struct {
+		Manifests []struct {
+			Digest string `json:"digest"`
+		} `json:"manifests"`
+	}
+	lb, _ := os.ReadFile(filepath.Join(dist, "image/index.json"))
+	if err := json.Unmarshal(lb, &layout); err != nil || len(layout.Manifests) != 1 {
+		t.Fatalf("image/index.json: %v %s", err, lb)
+	}
+	ib, err := os.ReadFile(filepath.Join(dist, "app_1.0.0_image.sig"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var isig sign.Signature
+	if err := json.Unmarshal(ib, &isig); err != nil {
+		t.Fatal(err)
+	}
+	if want := "tenon-image-signature v1\nlocalhost:5000/app@" + layout.Manifests[0].Digest + "\n"; isig.Payload != want {
+		t.Errorf("payload %q, want %q", isig.Payload, want)
+	}
+	if _, err := ring.Verify(sign.ContextImage, []byte(isig.Payload), isig); err != nil {
+		t.Errorf("image signature: %v", err)
+	}
+	if strings.Contains(string(sums), "_image.sig") {
+		t.Error("SHA256SUMS lists the image signature")
 	}
 }
 
