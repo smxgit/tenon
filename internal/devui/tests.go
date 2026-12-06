@@ -259,7 +259,10 @@ func (u *UI) coverPage(w http.ResponseWriter, r *http.Request) {
 	}
 	file := q.Get("file")
 	rel, ok := strings.CutPrefix(file, prefix)
-	if !ok || u.o.Dir == "" {
+	// Only Go files the profile names: an application page, same origin
+	// as the Dev UI, must not read .env or other project files with it.
+	blocks := s.Coverage.Blocks(file)
+	if !ok || u.o.Dir == "" || !strings.HasSuffix(file, ".go") || len(blocks) == 0 {
 		http.NotFound(w, r)
 		return
 	}
@@ -275,7 +278,6 @@ func (u *UI) coverPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hit, miss := map[int]bool{}, map[int]bool{}
-	blocks := s.Coverage.Blocks(file)
 	for _, b := range blocks {
 		for l := b.StartLine; l <= b.EndLine && l-b.StartLine < 100000; l++ {
 			if b.Count == 0 {

@@ -164,3 +164,19 @@ func TestCoverageOutsideProject(t *testing.T) {
 		}
 	}
 }
+
+// The source view shows only files the coverage profile names: a page of
+// the application, same origin as the Dev UI, cannot read .env with it.
+func TestCoverageOnlyProfiledFiles(t *testing.T) {
+	dir, cov := coverProject(t)
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("TENON_SECRET=x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u := testsUI(t, Options{Dir: dir, Module: "example.com/m"})
+	u.SetTests(TestState{Coverage: cov})
+	for _, f := range []string{"example.com/m/.env", "example.com/m/go.mod"} {
+		if res := do(u, "GET", "/_tenon/tests/cover?file="+url.QueryEscape(f), nil); res.StatusCode != 404 {
+			t.Errorf("%s = %d", f, res.StatusCode)
+		}
+	}
+}
