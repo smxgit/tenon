@@ -127,17 +127,58 @@ func frameName(f vulnFrame) string {
 // Vulns runs govulncheck on the packages of the module in dir; db, when
 // set, is the vulnerability database (-db).
 func Vulns(ctx context.Context, dir, db, failOn string) ([]Finding, error) {
-	args := []string{"run", "golang.org/x/vuln/cmd/govulncheck@" + GovulncheckVersion, "-format", "json"}
+	out, err := govulncheck(ctx, dir, withDB(db, "-format", "json"), "./...")
+	if err != nil {
+		return nil, err
+	}
+	return ParseGovulncheck(bytes.NewReader(out), failOn)
+}
+
+// BinaryVulns runs govulncheck on a Go binary, or on the summary Extract
+// wrote of one; db, when set, is the vulnerability database.
+func BinaryVulns(ctx context.Context, file, db, failOn string) ([]Finding, error) {
+	out, err := govulncheck(ctx, "", withDB(db, "-mode", "binary", "-format", "json"), file)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	return ParseGovulncheck(bytes.NewReader(out), failOn)
+}
+
+// Extract writes to w the summary govulncheck reads in place of the
+// binary bin: its modules and symbols. bin should keep its symbols (no
+// -s): a stripped binary is checked by module only.
+func Extract(ctx context.Context, bin string, w io.Writer) error {
+	out, err := govulncheck(ctx, "", []string{"-mode", "extract"}, bin)
+	if err != nil {
+		return fmt.Errorf("%s: %w", bin, err)
+	}
+	_, err = w.Write(out)
+	return err
+}
+
+func withDB(db string, args ...string) []string {
 	if db != "" {
 		args = append(args, "-db", db)
 	}
-	cmd := exec.CommandContext(ctx, "go", append(args, "./...")...)
+	return args
+}
+
+// govulncheck runs govulncheck in dir with args then target, and returns
+// its standard output. An error keeps the last line of its error output:
+// the rest is usage text.
+func govulncheck(ctx context.Context, dir string, args []string, target string) ([]byte, error) {
+	args = append(append([]string{"run", "golang.org/x/vuln/cmd/govulncheck@" + GovulncheckVersion}, args...), target)
+	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("govulncheck: %w: %s", err, strings.TrimSpace(stderr.String()))
+		msg := strings.TrimSpace(stderr.String())
+		if i := strings.LastIndexByte(msg, '\n'); i >= 0 && !strings.Contains(msg[i:], "exit status") {
+			msg = msg[i+1:]
+		}
+		return nil, fmt.Errorf("govulncheck: %w: %s", err, msg)
 	}
-	return ParseGovulncheck(bytes.NewReader(out), failOn)
+	return out, nil
 }
