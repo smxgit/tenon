@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -119,5 +120,21 @@ func TestProvenanceLocal(t *testing.T) {
 func TestProvenanceMissingFile(t *testing.T) {
 	if err := Provenance(&bytes.Buffer{}, []string{filepath.Join(t.TempDir(), "nope")}, Build{}); err == nil {
 		t.Error("no error for a missing subject")
+	}
+}
+
+// TestProvenancePseudoVersion: an untagged release names no tag ref.
+func TestProvenancePseudoVersion(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "a")
+	os.WriteFile(f, []byte("x"), 0o644)
+	for _, v := range []string{"v0.0.0-20261206101500-abcdef123456", "v1.2.4-0.20261206101500-abcdef123456", "v1.3.0-rc.1.0.20261206101500-abcdef123456"} {
+		var buf bytes.Buffer
+		if err := Provenance(&buf, []string{f}, Build{Tag: v, Commit: "c", Repository: "https://example.com/shop"}); err != nil {
+			t.Fatal(err)
+		}
+		s := buf.String()
+		if strings.Contains(s, "refs/tags") || strings.Contains(s, `"tag"`) || !strings.Contains(s, `"git+https://example.com/shop"`) || !strings.Contains(s, `"version": "`+v+`"`) {
+			t.Errorf("%s:\n%s", v, s)
+		}
 	}
 }

@@ -87,7 +87,14 @@ func CycloneDX(w io.Writer, d *Document) error {
 	}
 	bom.Metadata.Component = main
 	dep := cdxDependency{Ref: main.BOMRef, DependsOn: []string{}}
+	seen := map[string]bool{}
 	for _, c := range append([]Component{d.Go}, d.Deps...) {
+		// bom-refs are unique: a module replaced by one also in the build
+		// list is the same component.
+		if seen[c.PURL] {
+			continue
+		}
+		seen[c.PURL] = true
 		typ := "library"
 		if c.Kind == "go" {
 			typ = "platform"
@@ -108,7 +115,11 @@ func cdxOf(c Component, typ string) cdxComponent {
 	switch len(c.Licenses) {
 	case 0:
 	case 1:
-		out.Licenses = []cdxLicense{{License: &cdxLicenseID{c.Licenses[0]}}}
+		if strings.Contains(c.Licenses[0], " ") { // an expression, from assets.lock
+			out.Licenses = []cdxLicense{{Expression: c.Licenses[0]}}
+		} else {
+			out.Licenses = []cdxLicense{{License: &cdxLicenseID{c.Licenses[0]}}}
+		}
 	default:
 		out.Licenses = []cdxLicense{{Expression: strings.Join(c.Licenses, " OR ")}}
 	}

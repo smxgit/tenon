@@ -162,3 +162,38 @@ func TestCycloneDXNoLicences(t *testing.T) {
 		t.Errorf("%s", b.String())
 	}
 }
+
+// TestCycloneDXUniqueRefs: two components with one PURL (a module
+// replaced by another in the build list) give one component; an
+// expression is written as one.
+func TestCycloneDXUniqueRefs(t *testing.T) {
+	d := sample()
+	d.Deps = append(d.Deps, d.Deps[0])
+	d.Deps[2].Licenses = []string{"MIT OR Apache-2.0"}
+	var b bytes.Buffer
+	if err := CycloneDX(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	var bom struct {
+		Components   []cdxGot `json:"components"`
+		Dependencies []struct {
+			DependsOn []string `json:"dependsOn"`
+		} `json:"dependencies"`
+	}
+	if err := json.Unmarshal(b.Bytes(), &bom); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, c := range bom.Components {
+		if seen[c.BOMRef] {
+			t.Errorf("bom-ref %s twice", c.BOMRef)
+		}
+		seen[c.BOMRef] = true
+		if c.Name == "htmx.org" && (len(c.Licenses) != 1 || c.Licenses[0].License != nil || c.Licenses[0].Expression != "MIT OR Apache-2.0") {
+			t.Errorf("htmx licences %+v", c.Licenses)
+		}
+	}
+	if len(bom.Components) != 4 || len(bom.Dependencies[0].DependsOn) != 4 {
+		t.Errorf("%d components, %d dependencies", len(bom.Components), len(bom.Dependencies[0].DependsOn))
+	}
+}

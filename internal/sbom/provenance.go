@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -21,10 +22,14 @@ const (
 	ProvenanceType = "application/vnd.in-toto+json"
 )
 
+// pseudo matches a Go pseudo-version: the go command's version of an
+// untagged commit, ending in -<yyyymmddhhmmss>-<12 hex>.
+var pseudo = regexp.MustCompile(`[-.]\d{14}-[0-9a-f]{12}(\+.*)?$`)
+
 // Build says how a release was made.
 type Build struct {
-	// Tag is the released tag, Commit its commit, Repository the
-	// repository's URL (https://...).
+	// Tag is the released version, a tag unless it is a pseudo-version;
+	// Commit its commit, Repository the repository's URL (https://...).
 	Tag, Commit, Repository string
 	// ConfigSHA256 is the hex digest of tenon.yaml.
 	ConfigSHA256 string
@@ -39,12 +44,12 @@ type Build struct {
 type values map[string]string
 
 type subject struct {
-	Name   string    `json:"name"`
+	Name   string `json:"name"`
 	Digest values `json:"digest"`
 }
 
 type resource struct {
-	URI    string    `json:"uri"`
+	URI    string `json:"uri"`
 	Digest values `json:"digest"`
 }
 
@@ -56,13 +61,14 @@ type provStatement struct {
 		BuildDefinition struct {
 			BuildType          string `json:"buildType"`
 			ExternalParameters struct {
-				Tag    string `json:"tag"`
-				Config struct {
-					Path   string    `json:"path"`
+				Version string `json:"version"`
+				Tag     string `json:"tag,omitempty"`
+				Config  struct {
+					Path   string `json:"path"`
 					Digest values `json:"digest"`
 				} `json:"config"`
 			} `json:"externalParameters"`
-			InternalParameters   values  `json:"internalParameters"`
+			InternalParameters   values     `json:"internalParameters"`
 			ResolvedDependencies []resource `json:"resolvedDependencies,omitempty"`
 		} `json:"buildDefinition"`
 		RunDetails struct {
@@ -91,14 +97,19 @@ func Provenance(w io.Writer, files []string, b Build) error {
 	slices.SortFunc(st.Subject, func(a, b subject) int { return strings.Compare(a.Name, b.Name) })
 	bd := &st.Predicate.BuildDefinition
 	bd.BuildType = BuildType
-	bd.ExternalParameters.Tag = b.Tag
+	bd.ExternalParameters.Version = b.Tag
+	tag := b.Tag
+	if pseudo.MatchString(tag) {
+		tag = "" // an untagged commit: no tag ref exists
+	}
+	bd.ExternalParameters.Tag = tag
 	bd.ExternalParameters.Config.Path = "tenon.yaml"
 	bd.ExternalParameters.Config.Digest = values{"sha256": b.ConfigSHA256}
 	bd.InternalParameters = values{"go": b.GoVersion, "tenon": b.TenonVersion}
 	if b.Repository != "" {
 		uri := "git+" + b.Repository
-		if b.Tag != "" {
-			uri += "@refs/tags/" + b.Tag
+		if tag != "" {
+			uri += "@refs/tags/" + tag
 		}
 		bd.ResolvedDependencies = []resource{{uri, values{"gitCommit": b.Commit}}}
 	}
