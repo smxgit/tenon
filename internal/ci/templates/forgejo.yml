@@ -1,6 +1,7 @@
 # Written by tenon ci init. The pipeline is tenon ci: this file only runs it.
-# Publishing needs a repository secret FORGEJO_TOKEN: a token with the
-# write:repository and write:package scopes. On Codeberg, runs-on names
+# Publishing needs a repository secret RELEASE_TOKEN: a token with the
+# write:repository and write:package scopes (the automatic token cannot
+# push the image). On Codeberg, runs-on names
 # one of its runners, such as codeberg-small.
 on:
   push:
@@ -19,4 +20,4 @@ jobs:
           go-version-file: go.mod
       - run: go tool tenon ci
         env:
-          FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}

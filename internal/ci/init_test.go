@@ -49,8 +49,8 @@ func TestInitFiles(t *testing.T) {
 		}
 	}
 	_, fj, _ := InitFile("forgejo")
-	if !strings.Contains(string(fj), "FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}") {
-		t.Error("forgejo workflow does not pass FORGEJO_TOKEN")
+	if !strings.Contains(string(fj), "RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}") {
+		t.Error("forgejo workflow does not pass RELEASE_TOKEN")
 	}
 	_, gl, _ := InitFile("gitlab")
 	for _, want := range []string{"junit: dist/reports/junit.xml", "coverage_format: cobertura"} {

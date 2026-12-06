@@ -38,7 +38,10 @@ func Detect(getenv func(string) string) Env {
 		// variables: test them first.
 		e = actions(getenv, "forgejo")
 		e.APIURL = cmp.Or(getenv("GITHUB_API_URL"), strings.TrimSuffix(e.ServerURL, "/")+"/api/v1")
-		e.Token = cmp.Or(getenv("FORGEJO_TOKEN"), getenv("GITHUB_TOKEN"))
+		// RELEASE_TOKEN is the secret the workflow of tenon ci init maps;
+		// FORGEJO_TOKEN and GITHUB_TOKEN are the runner's automatic token,
+		// which cannot push packages.
+		e.Token = cmp.Or(getenv("RELEASE_TOKEN"), getenv("FORGEJO_TOKEN"), getenv("GITHUB_TOKEN"))
 		if u, err := url.Parse(e.ServerURL); err == nil {
 			e.Registry = u.Host
 		}
@@ -51,11 +54,15 @@ func Detect(getenv func(string) string) Env {
 		e.ServerURL = cmp.Or(e.ServerURL, "https://github.com")
 		e.APIURL = cmp.Or(getenv("GITHUB_API_URL"), "https://api.github.com")
 		e.Token = getenv("GITHUB_TOKEN")
-		e.Registry = "ghcr.io"
-		if e.Token != "" {
-			e.RegistryUser = getenv("GITHUB_ACTOR")
+		// ghcr.io belongs to github.com: the token of a GitHub Enterprise
+		// Server never goes there.
+		if strings.TrimSuffix(e.ServerURL, "/") == "https://github.com" {
+			e.Registry = "ghcr.io"
+			if e.Token != "" {
+				e.RegistryUser = getenv("GITHUB_ACTOR")
+			}
+			e.RegistryPassword = e.Token
 		}
-		e.RegistryPassword = e.Token
 	case is("GITLAB_CI"):
 		e = Env{Platform: "gitlab", Tag: getenv("CI_COMMIT_TAG"), Branch: getenv("CI_COMMIT_BRANCH"), Commit: getenv("CI_COMMIT_SHA"),
 			Repository: getenv("CI_PROJECT_PATH"), ProjectID: getenv("CI_PROJECT_ID"), ServerURL: getenv("CI_SERVER_URL"),

@@ -297,3 +297,32 @@ func TestFor(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishReplacesBrokenAsset(t *testing.T) {
+	var calls []string
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == "GET":
+			json.MarshalWrite(w, map[string]any{"id": 7, "upload_url": srv.URL + "/up{?name}",
+				"assets": []map[string]any{{"id": 9, "name": "x", "state": "starter", "browser_download_url": "u"}}})
+		case r.Method == "DELETE" && r.URL.Path == "/repos/a/b/releases/assets/9":
+			w.WriteHeader(204)
+		case r.Method == "POST" && r.URL.Path == "/up":
+			w.WriteHeader(201)
+			json.MarshalWrite(w, map[string]any{"name": "x", "browser_download_url": "u2", "state": "uploaded"})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+	}))
+	defer srv.Close()
+	p, _ := For(ci.Env{Platform: "github", Repository: "a/b", APIURL: srv.URL, Token: "tok"}, "b", srv.Client())
+	urls, err := p.Publish(context.Background(), Release{Tag: "v1.0.0", Files: files(t, "x")})
+	if err != nil || len(urls) != 1 || urls[0] != "u2" {
+		t.Fatalf("%q, %v; calls %q", urls, err, calls)
+	}
+	if !slices.Contains(calls, "DELETE /repos/a/b/releases/assets/9") {
+		t.Errorf("the broken asset was not deleted: %q", calls)
+	}
+}

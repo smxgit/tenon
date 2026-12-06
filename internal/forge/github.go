@@ -31,8 +31,10 @@ type release struct {
 }
 
 type asset struct {
-	Name string `json:"name"`
-	URL  string `json:"browser_download_url"`
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	URL   string `json:"browser_download_url"`
+	State string `json:"state"` // GitHub: "uploaded" once complete
 }
 
 func (h *releases) Publish(ctx context.Context, r Release) ([]string, error) {
@@ -46,6 +48,15 @@ func (h *releases) Publish(ctx context.Context, r Release) ([]string, error) {
 	}
 	have := map[string]string{}
 	for _, a := range rel.Assets {
+		if h.github && a.State != "" && a.State != "uploaded" {
+			// An interrupted upload: GitHub keeps the name until the
+			// asset is deleted.
+			u := h.api + "/repos/" + h.repo + "/releases/assets/" + strconv.FormatInt(a.ID, 10)
+			if _, _, err := h.c.json(ctx, http.MethodDelete, u, nil, http.StatusNoContent, http.StatusNotFound); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		have[a.Name] = a.URL
 	}
 	var urls []string

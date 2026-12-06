@@ -63,7 +63,10 @@ Options:
 type releaseOptions struct {
 	Dir, Out   string
 	ReleaseURL string // overrides release.url when set
-	Push       bool
+	// Version, when set, is the version the binaries must carry: the
+	// tag a pipeline publishes under.
+	Version string
+	Push    bool
 	// PushClient returns the client that pushes to a registry;
 	// nil means oci.NewPushClient.
 	PushClient func(registry string) *oci.Client
@@ -133,6 +136,9 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 	version, err := release.VersionOf(bins[0].Path)
 	if err != nil {
 		return nil, err
+	}
+	if opts.Version != "" && opts.Version != version {
+		return nil, fmt.Errorf("the binaries carry version %s, not the tag %s: tag the module root with a v-prefixed semantic version, one tag per commit", version, opts.Version)
 	}
 	mtime := release.Epoch(p.Dir)
 	var shipped, written []string

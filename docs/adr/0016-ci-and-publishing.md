@@ -39,7 +39,8 @@ forge, a CI platform or a cloud.
   included. The forge's registry credentials go only to that registry,
   and `OCI_USERNAME`/`OCI_PASSWORD` win. GitHub uses `GITHUB_TOKEN`
   (`contents: write`, `packages: write`), GitLab the job token, Forgejo a
-  repository secret `FORGEJO_TOKEN`, since its automatic token cannot
+  repository secret `RELEASE_TOKEN` (names starting with `FORGEJO_` are
+  reserved), since its automatic token cannot
   push packages.
 - **`release.url` is optional.** `tenon ci` derives it from the forge
   (the release download URL, or the GitLab generic package); `tenon

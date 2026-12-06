@@ -165,7 +165,7 @@ func runCI(ctx context.Context, o ciOptions, stdout, stderr io.Writer) error {
 		return err
 	}
 	res, err := runRelease(ctx, releaseOptions{
-		Dir: p.Dir, Out: outDir, ReleaseURL: ciReleaseURL(p, o.Env),
+		Dir: p.Dir, Out: outDir, ReleaseURL: ciReleaseURL(p, o.Env), Version: o.Env.Tag,
 		Push: p.Build.Outputs.Image != nil, PushClient: ciPushClient(o.Env),
 	}, stdout, stderr)
 	if werr := writeTree(reports, saved); err == nil {
@@ -206,7 +206,7 @@ func tokenName(platform string) string {
 	case "gitlab":
 		return "CI_JOB_TOKEN"
 	}
-	return "FORGEJO_TOKEN"
+	return "the RELEASE_TOKEN secret"
 }
 
 // ciReleaseURL is where the forge serves the release files, for the
