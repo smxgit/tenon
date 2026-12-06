@@ -204,7 +204,7 @@ func (c *Config) loadDotEnv(fsys fs.FS, name string, rank int) error {
 	}
 	for _, e := range entries {
 		c.vars[e.Key] = e.Value
-		if strings.HasPrefix(e.Key, EnvPrefix) && e.Key != ProfileVar {
+		if strings.HasPrefix(e.Key, EnvPrefix) && !reservedVar(e.Key) {
 			origin := fmt.Sprintf("%s:%d", name, e.Line)
 			c.env = append(c.env, &envVar{name: e.Key, value: e.Value, origin: origin, rank: rank})
 		}

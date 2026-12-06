@@ -396,3 +396,40 @@ func TestSessionsInApp(t *testing.T) {
 		t.Fatalf("me = %q", body)
 	}
 }
+
+// TestInspect runs the wiring with TENON_INSPECT: it describes the
+// application, starts no component and listens on nothing.
+func TestInspect(t *testing.T) {
+	for _, tc := range []struct{ what, want string }{
+		{"routes", `{"method":"GET","pattern":"/api/hello","access":"public","output":"string"}`},
+		{"openapi", `"openapi":"3.1.1"`},
+		{"config", `{"key":"server.addr","value":"127.0.0.1:0","origin":"application.yaml:3:9"}`},
+	} {
+		t.Run(tc.what, func(t *testing.T) {
+			rec := &recorder{}
+			var out bytes.Buffer
+			listened := false
+			err := RunContext(t.Context(), func(a *App) error {
+				s := &store{name: "db", rec: rec}
+				a.Add("db", s)
+				a.GET("/api/hello", s.Greeting, web.Public())
+				return nil
+			}, WithConfig(testConfig(baseYAML, "TENON_INSPECT="+tc.what)), WithLogOutput(io.Discard),
+				WithInspectOutput(&out), OnListen(func(net.Addr, net.Addr) { listened = true }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), tc.want) {
+				t.Errorf("output = %s, want %s", out.String(), tc.want)
+			}
+			if rec.list() != "" || listened {
+				t.Errorf("started %q, listened %v", rec.list(), listened)
+			}
+		})
+	}
+	err := RunContext(t.Context(), func(*App) error { return nil },
+		WithConfig(testConfig(baseYAML, "TENON_INSPECT=nope")), WithLogOutput(io.Discard))
+	if err == nil || !strings.Contains(err.Error(), "TENON_INSPECT") {
+		t.Errorf("bad mode: %v", err)
+	}
+}

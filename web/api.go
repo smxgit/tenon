@@ -46,6 +46,14 @@ func (c Created[T]) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return json.MarshalEncode(enc, c.Value)
 }
 
+// schema is the schema of the wrapped value.
+func (Created[T]) schema() *Schema {
+	if c := lookupJSON[T](); c != nil {
+		return c.Schema
+	}
+	return nil
+}
+
 // reflectiveJSON reports that the wrapped value has no codec.
 func (Created[T]) reflectiveJSON() bool {
 	c := lookupJSON[T]()

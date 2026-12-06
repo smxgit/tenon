@@ -74,8 +74,15 @@ func (c *NoteAPI) Get(_ context.Context, in NoteID) (Note, error) {
 `tenon generate` écrit les méthodes `Bind` et `Validate` des structures
 d'entrée à partir de leurs tags (`path`, `query`, `form`, `header`,
 `cookie`, `json`, `default`, `validate`), et les codecs JSON des types
-que renvoient les handlers, dans `zz_tenon_gen.go` : aucune réflexion ne
-s'exécute par requête.
+que renvoient les handlers avec leurs schémas JSON, dans
+`zz_tenon_gen.go` : aucune réflexion ne s'exécute par requête. Le
+document OpenAPI 3.1 des routes JSON est assemblé au démarrage et servi
+sur `/openapi.json` du port de management.
+
+`tenon routes`, `tenon openapi` et `tenon config` exécutent le câblage de
+l'application en mode inspection (rien ne démarre, rien n'écoute) et
+affichent ses routes avec leur règle d'accès et leurs types, son document
+OpenAPI, ou sa configuration résolue avec la source de chaque valeur.
 
 ## Premiers pas
 
@@ -89,7 +96,8 @@ Ou lancez l'exemple depuis un clone de ce dépôt :
 
 ```sh
 TENON_PROFILE=dev go run ./examples/crud
-# http://localhost:8080 (application), http://localhost:9090/readyz (management)
+# http://localhost:8080 (application)
+# http://localhost:9090/readyz et /openapi.json (management)
 ```
 
 ## Ce qui est fourni
@@ -101,8 +109,8 @@ TENON_PROFILE=dev go run ./examples/crud
 | HTTP | `web` | Handlers typés `func(ctx, In) (Out, error)`, contrôleurs, codecs JSON générés (aucune réflexion par requête), vues HTML et fragments htmx, erreurs RFC 9457, htmx embarqué |
 | Sécurité | `security` | CSP avec nonces et en-têtes usuels, CSRF (`http.CrossOriginProtection`), sessions, connexion par mot de passe (PBKDF2, starter argon2), TOTP, passkeys (WebAuthn), limitation des tentatives, règles d'accès |
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
-| Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez` et `/readyz` sur un port de management séparé |
-| Outils | `cmd/tenon` | `new`, `dev`, `generate`, `cert`, `version` |
+| Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
+| Outils | `cmd/tenon` | `new`, `dev`, `generate`, `routes`, `openapi`, `config`, `cert`, `version` |
 
 ## Déploiement
 

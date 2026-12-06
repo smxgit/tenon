@@ -19,6 +19,8 @@ type JSONCodec[T any] struct {
 	// Reflective is set when the codec falls back to encoding/json/v2 for
 	// part of the value, an interface field for instance.
 	Reflective bool
+	// Schema describes the JSON of T, for the OpenAPI document.
+	Schema *Schema
 }
 
 // typeKey is a distinct comparable key for each T, so that the registry
@@ -102,18 +104,23 @@ func noBody[T any]() bool {
 // Codecs of the basic types a handler may return as is.
 func init() {
 	RegisterJSON(JSONCodec[string]{
+		Schema: &Schema{JSON: `{"type":"string"}`},
 		Encode: func(enc *jsontext.Encoder, v *string) error { return enc.WriteToken(jsontext.String(*v)) },
 	})
 	RegisterJSON(JSONCodec[bool]{
+		Schema: &Schema{JSON: `{"type":"boolean"}`},
 		Encode: func(enc *jsontext.Encoder, v *bool) error { return enc.WriteToken(jsontext.Bool(*v)) },
 	})
 	RegisterJSON(JSONCodec[int]{
+		Schema: &Schema{JSON: `{"type":"integer","format":"int64"}`},
 		Encode: func(enc *jsontext.Encoder, v *int) error { return enc.WriteToken(jsontext.Int(int64(*v))) },
 	})
 	RegisterJSON(JSONCodec[int64]{
+		Schema: &Schema{JSON: `{"type":"integer","format":"int64"}`},
 		Encode: func(enc *jsontext.Encoder, v *int64) error { return enc.WriteToken(jsontext.Int(*v)) },
 	})
 	RegisterJSON(JSONCodec[[]string]{
+		Schema: &Schema{JSON: `{"type":"array","items":{"type":"string"}}`},
 		Encode: func(enc *jsontext.Encoder, v *[]string) error {
 			if err := enc.WriteToken(jsontext.BeginArray); err != nil {
 				return err

@@ -49,9 +49,12 @@ const usage = `Usage: tenon <command> [arguments]
 
 Commands:
   cert      install the local CA for server.tls.mode local
+  config    print the resolved configuration and where each value comes from
   dev       run the application with rebuild and browser reload
-  generate  write the Bind and Validate methods of input structs
+  generate  write Bind, Validate, JSON codecs and schemas from the types
   new app   create a new application
+  openapi   print the OpenAPI document of the JSON routes
+  routes    list the routes: method, pattern, access, input and output
   version   print the version
 
 Run "tenon <command> -h" for the options of a command.
@@ -72,6 +75,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return newCmd(ctx, args[1:], stdout, stderr)
 	case "generate":
 		return generateCmd(args[1:], stdout, stderr)
+	case "routes", "openapi", "config":
+		return inspectCmd(ctx, args[0], args[1:], stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, "tenon", version())
 		return nil
@@ -90,8 +95,9 @@ func generateCmd(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprint(stderr, "Usage: tenon generate [dir ...]\n\n"+
 			"Writes zz_tenon_gen.go in each package under the directories (default .):\n"+
 			"Bind and Validate methods for input structs declared with tags\n"+
-			"(path, query, form, header, cookie, json, default, validate).\n"+
-			"tenon dev runs it on save. Commit the generated files.\n")
+			"(path, query, form, header, cookie, json, default, validate), JSON\n"+
+			"codecs for the types handlers return, and their JSON Schemas for the\n"+
+			"OpenAPI document. tenon dev runs it on save. Commit the generated files.\n")
 	}
 	if err := fs.Parse(args); err != nil {
 		return err

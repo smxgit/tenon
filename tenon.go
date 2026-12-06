@@ -2,6 +2,7 @@ package tenon
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -172,10 +174,11 @@ type siteConfig struct {
 type Option func(*options)
 
 type options struct {
-	config   config.Options
-	files    fs.FS
-	logOut   io.Writer
-	onListen func(app, management net.Addr)
+	config     config.Options
+	files      fs.FS
+	logOut     io.Writer
+	inspectOut io.Writer
+	onListen   func(app, management net.Addr)
 }
 
 // WithConfig sets how configuration is loaded: files, environment,
@@ -226,10 +229,28 @@ func WithLogOutput(w io.Writer) Option {
 	return func(opts *options) { opts.logOut = w }
 }
 
+// WithInspectOutput sends what TENON_INSPECT asks for to w instead of
+// standard output.
+func WithInspectOutput(w io.Writer) Option {
+	return func(opts *options) { opts.inspectOut = w }
+}
+
 // OnListen calls f with the listening addresses once both servers listen,
 // before components start. Tools and tests use it with port 0.
 func OnListen(f func(app, management net.Addr)) Option {
 	return func(opts *options) { opts.onListen = f }
+}
+
+// openAPIConfig is the "management.openapi" section.
+type openAPIConfig struct {
+	// Enabled serves the OpenAPI document of the JSON routes at
+	// /openapi.json on the management port.
+	Enabled bool `cfg:"enabled" default:"true"`
+	// Title and Version go into the document's info object.
+	Title   string `cfg:"title" default:"API"`
+	Version string `cfg:"version" default:"0.0.0"`
+	// Description is optional; CommonMark.
+	Description string `cfg:"description"`
 }
 
 // shutdownConfig is the "server.shutdown" section.
@@ -268,7 +289,7 @@ func Run(wire func(a *App) error, opts ...Option) {
 // /readyz turns red, the drain delay passes, in-flight requests finish,
 // and components stop in reverse order.
 func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) error {
-	o := options{logOut: os.Stdout}
+	o := options{logOut: os.Stdout, inspectOut: os.Stdout}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -284,8 +305,16 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	secCfg := config.Bind[securityConfig](cfg, "security")
 	shutCfg := config.Bind[shutdownConfig](cfg, "server.shutdown")
 	mgmtCfg := config.Bind[server.ManagementConfig](cfg, "management")
+	apiCfg := config.Bind[openAPIConfig](cfg, "management.openapi")
 	if err := cfg.Err(); err != nil {
 		return err
+	}
+	inspect := lookupEnv(o.config.Env, config.InspectVar)
+	if inspect != "" && !slices.Contains([]string{"routes", "openapi", "config"}, inspect) {
+		return fmt.Errorf("%s=%q: want routes, openapi or config", config.InspectVar, inspect)
+	}
+	if inspect != "" {
+		o.logOut = io.Discard // the description alone goes to the output
 	}
 	log, err := observe.NewLogger(o.logOut, logCfg)
 	if err != nil {
@@ -331,6 +360,10 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	if err := errors.Join(cfg.Err(), cfg.CheckUnused()); err != nil {
 		return fmt.Errorf("configuration:\n%w", err)
 	}
+	if inspect != "" {
+		// The wiring ran; nothing starts and nothing listens.
+		return describe(o.inspectOut, inspect, cfg, router, apiCfg)
+	}
 
 	env := server.Env{Dev: cfg.Active("dev"), Port: lookupEnv(o.config.Env, "PORT")}
 	srv, err := server.New(srvCfg, env, router, log)
@@ -341,6 +374,17 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	mux := http.NewServeMux()
 	mux.Handle("/livez", health.LivezHandler())
 	mux.Handle("/readyz", health.ReadyzHandler())
+	if apiCfg.Enabled {
+		spec, err := router.OpenAPI(web.OpenAPIInfo{Title: apiCfg.Title, Version: apiCfg.Version, Description: apiCfg.Description})
+		if err != nil {
+			return err
+		}
+		mux.Handle("GET /openapi.json", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			_, _ = w.Write(spec)
+		}))
+	}
 	mgmt, err := server.NewManagement(mgmtCfg, mux, log)
 	if err != nil {
 		return err
@@ -402,6 +446,48 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	}
 	log.Info("stopped")
 	return nil
+}
+
+// describe writes what TENON_INSPECT asks for, as JSON.
+func describe(w io.Writer, what string, cfg *config.Config, router *web.Router, api openAPIConfig) error {
+	var b []byte
+	var err error
+	switch what {
+	case "openapi":
+		b, err = router.OpenAPI(web.OpenAPIInfo{Title: api.Title, Version: api.Version, Description: api.Description})
+	case "routes":
+		type route struct {
+			Method      string `json:"method"`
+			Pattern     string `json:"pattern"`
+			Access      string `json:"access"`
+			Input       string `json:"input,omitempty"`
+			Output      string `json:"output,omitempty"`
+			HTML        bool   `json:"html,omitzero"`
+			ReflectJSON bool   `json:"reflect_json,omitzero"`
+		}
+		var rs []route
+		for _, r := range router.Routes() {
+			rs = append(rs, route{r.Method, r.Pattern, r.Access, r.Input, r.Output, r.HTML, r.ReflectJSON})
+		}
+		b, err = json.Marshal(rs)
+	case "config":
+		type entry struct {
+			Key    string `json:"key"`
+			Value  string `json:"value"`
+			Origin string `json:"origin"`
+			Secret bool   `json:"secret,omitzero"`
+		}
+		var es []entry
+		for _, e := range cfg.Entries() {
+			es = append(es, entry{e.Key, e.Value, e.Origin, e.Secret})
+		}
+		b, err = json.Marshal(es)
+	}
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(b, '\n'))
+	return err
 }
 
 // runWire calls wire and turns a panic, such as a missing dependency in
