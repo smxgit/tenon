@@ -99,3 +99,65 @@ func TestLoadBadName(t *testing.T) {
 		}
 	}
 }
+
+const targets = "  targets: [linux/amd64, linux/arm/v7, windows/amd64]\n"
+
+func TestLoadOutputs(t *testing.T) {
+	p, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "build:\n" + targets + `  outputs:
+    archives: { formats: [zip] }
+    image:
+      repository: ghcr.io/acme/shop
+      platforms: [linux/amd64]
+      tags: [edge]
+      ca-certificates: none
+    dockerfile: true
+`}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := p.Build.Outputs
+	if o.Archives == nil || !slices.Equal(o.Archives.Formats, []string{"zip"}) || !o.Dockerfile || o.Image == nil {
+		t.Fatalf("%+v", o)
+	}
+	im := o.Image
+	if im.Repository != "ghcr.io/acme/shop" || im.Base != "scratch" || im.CACertificates != "none" ||
+		!slices.Equal(im.Platforms, []Target{{"linux", "amd64", ""}}) || !slices.Equal(im.Tags, []string{"edge"}) {
+		t.Fatalf("%+v", im)
+	}
+}
+
+func TestLoadOutputDefaults(t *testing.T) {
+	p, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "build:\n" + targets +
+		"  outputs:\n    archives:\n    image: { repository: shop }\n"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := p.Build.Outputs
+	if o.Archives == nil || !slices.Equal(o.Archives.Formats, []string{"tar.gz", "zip"}) || o.Dockerfile {
+		t.Fatalf("%+v", o)
+	}
+	if want := []Target{{"linux", "amd64", ""}, {"linux", "arm", "v7"}}; !slices.Equal(o.Image.Platforms, want) ||
+		!slices.Equal(o.Image.Tags, []string{"{{version}}", "latest"}) || o.Image.Base != "scratch" {
+		t.Fatalf("%+v", o.Image)
+	}
+	p, err = Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "build:\n" + targets}))
+	if err != nil || p.Build.Outputs.Archives != nil || p.Build.Outputs.Image != nil {
+		t.Fatalf("no outputs: %+v %v", p.Build.Outputs, err)
+	}
+}
+
+func TestLoadOutputErrors(t *testing.T) {
+	for name, c := range map[string]struct{ out, want string }{
+		"format":     {"archives: { formats: [rar] }", `"rar"`},
+		"repository": {"image: { platforms: [linux/amd64] }", "repository"},
+		"absent":     {"image: { repository: x, platforms: [linux/s390x] }", "linux/s390x"},
+		"not linux":  {"image: { repository: x, platforms: [windows/amd64] }", "windows/amd64"},
+		"dockerfile": {"dockerfile: maybe", "dockerfile"},
+		"image key":  {"image: { repository: x, bse: scratch }", `unknown key "bse"`},
+	} {
+		_, err := Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": "build:\n" + targets + "  outputs:\n    " + c.out + "\n"}))
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "tenon.yaml:") {
+			t.Errorf("%s: err = %v, want %q", name, err, c.want)
+		}
+	}
+}

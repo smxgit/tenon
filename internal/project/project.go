@@ -47,9 +47,37 @@ type Build struct {
 	Outputs Outputs
 }
 
-// Outputs is build.outputs: read by tenon release.
+// Outputs is build.outputs: what tenon release makes of the binaries.
+// A nil section is not produced.
 type Outputs struct {
-	raw map[string]*yaml.Node
+	Archives *Archives
+	Image    *Image
+	// Dockerfile writes a Dockerfile that uses the built binaries.
+	Dockerfile bool
+	// Packages, Installers and Deploy are read by later releases of v0.6.
+	Packages, Installers, Deploy *yaml.Node
+}
+
+// Archives is build.outputs.archives.
+type Archives struct {
+	// Formats are tar.gz and zip: with both, Windows gets zip and the
+	// other systems tar.gz.
+	Formats []string
+}
+
+// Image is build.outputs.image: an OCI image of the linux binaries.
+type Image struct {
+	// Repository is where the image is pushed, such as ghcr.io/acme/shop.
+	Repository string
+	// Base is scratch, or an image the binary is added to.
+	Base string
+	// CACertificates is the CA bundle of a scratch image: empty for the
+	// Mozilla bundle Tenon pins, a file, or none.
+	CACertificates string
+	// Platforms are the linux targets in the image.
+	Platforms []Target
+	// Tags are pushed; {{version}} is the release version.
+	Tags []string
 }
 
 // Target is a platform: GOOS, GOARCH and an optional variant (GOARM,
@@ -207,11 +235,17 @@ func (p *Project) read(root *yaml.Node) error {
 	if !ok {
 		return nil
 	}
-	b, err := mapping(pr.Value, "build", "main", "max-size", "tags", "tzdata", "targets", "outputs")
+	// outputs comes last: image platforms default to the targets.
+	keys := []string{"main", "max-size", "tags", "tzdata", "targets", "outputs"}
+	b, err := mapping(pr.Value, "build", keys...)
 	if err != nil {
 		return err
 	}
-	for key, pr := range b {
+	for _, key := range keys {
+		pr, ok := b[key]
+		if !ok {
+			continue
+		}
 		switch key {
 		case "main":
 			if p.Build.Main, err = scalar(pr); err == nil {
@@ -251,14 +285,7 @@ func (p *Project) read(root *yaml.Node) error {
 				}
 			}
 		case "outputs":
-			var o map[string]yaml.Pair
-			o, err = mapping(pr.Value, "outputs", "archives", "image", "dockerfile", "packages", "installers", "deploy")
-			if err == nil && len(o) > 0 {
-				p.Build.Outputs.raw = map[string]*yaml.Node{}
-				for k, v := range o {
-					p.Build.Outputs.raw[k] = v.Value
-				}
-			}
+			err = p.readOutputs(pr.Value)
 		}
 		if err != nil {
 			return err
@@ -289,4 +316,106 @@ func relativeMain(s string) string {
 		return s
 	}
 	return "./" + s
+}
+
+func (p *Project) readOutputs(n *yaml.Node) error {
+	o, err := mapping(n, "outputs", "archives", "image", "dockerfile", "packages", "installers", "deploy")
+	if err != nil {
+		return err
+	}
+	out := &p.Build.Outputs
+	if pr, ok := o["archives"]; ok {
+		out.Archives = &Archives{Formats: []string{"tar.gz", "zip"}}
+		a, err := mapping(pr.Value, "archives", "formats")
+		if err != nil {
+			return err
+		}
+		if pr, ok := a["formats"]; ok {
+			if out.Archives.Formats, err = list(pr); err != nil {
+				return err
+			}
+			for _, f := range out.Archives.Formats {
+				if f != "tar.gz" && f != "zip" {
+					return errAt(pr.Line, "formats: %q: want tar.gz or zip", f)
+				}
+			}
+		}
+	}
+	if pr, ok := o["image"]; ok {
+		if out.Image, err = p.readImage(pr); err != nil {
+			return err
+		}
+	}
+	if pr, ok := o["dockerfile"]; ok {
+		s, err := scalar(pr)
+		if err != nil {
+			return err
+		}
+		if s != "true" && s != "false" {
+			return errAt(pr.Line, "dockerfile: want true or false, not %q", s)
+		}
+		out.Dockerfile = s == "true"
+	}
+	out.Packages, out.Installers, out.Deploy = node(o, "packages"), node(o, "installers"), node(o, "deploy")
+	return nil
+}
+
+func node(m map[string]yaml.Pair, key string) *yaml.Node {
+	if pr, ok := m[key]; ok {
+		return pr.Value
+	}
+	return nil
+}
+
+func (p *Project) readImage(pr yaml.Pair) (*Image, error) {
+	m, err := mapping(pr.Value, "image", "repository", "base", "ca-certificates", "platforms", "tags")
+	if err != nil {
+		return nil, err
+	}
+	im := &Image{Base: "scratch", Tags: []string{"{{version}}", "latest"}}
+	for key, dst := range map[string]*string{"repository": &im.Repository, "base": &im.Base, "ca-certificates": &im.CACertificates} {
+		if pr, ok := m[key]; ok {
+			if *dst, err = scalar(pr); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if im.Repository == "" {
+		return nil, errAt(pr.Line, "image: repository is required, such as ghcr.io/acme/%s", p.Name)
+	}
+	if pr, ok := m["tags"]; ok {
+		if im.Tags, err = list(pr); err != nil {
+			return nil, err
+		}
+	}
+	pr2, ok := m["platforms"]
+	if !ok {
+		for _, t := range p.Build.Targets {
+			if t.OS == "linux" {
+				im.Platforms = append(im.Platforms, t)
+			}
+		}
+		if len(im.Platforms) == 0 {
+			return nil, errAt(pr.Line, "image: build.targets has no linux target")
+		}
+		return im, nil
+	}
+	names, err := list(pr2)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range names {
+		t, err := ParseTarget(s)
+		if err != nil {
+			return nil, errAt(pr2.Line, "%v", err)
+		}
+		if t.OS != "linux" {
+			return nil, errAt(pr2.Line, "platforms: %s: images hold linux binaries", s)
+		}
+		if !slices.Contains(p.Build.Targets, t) {
+			return nil, errAt(pr2.Line, "platforms: %s is not in build.targets", s)
+		}
+		im.Platforms = append(im.Platforms, t)
+	}
+	return im, nil
 }
