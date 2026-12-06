@@ -140,6 +140,21 @@ TENON_PROFILE=dev go run ./examples/crud
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
 | Outils | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
+### Dev UI
+
+Pendant que `tenon dev` tourne, `http://localhost:8080/_tenon/` montre
+l'application en cours : ses routes, sa configuration avec l'origine de
+chaque valeur (secrets masqués), ses migrations avec un bouton qui applique
+celles en attente, ses modules et leurs clés, et l'audit. La barre du haut
+indique si la dernière compilation a réussi. Quand l'application ne
+compile pas, les pages gardent leurs dernières données.
+
+La Dev UI ne répond qu'à cette machine, et seulement aux requêtes pour
+`localhost` (ou `127.0.0.1`, `[::1]`) avec le port du proxy ; ses boutons
+exigent le jeton de la page. Elle vit dans du code compilé avec le tag
+`tenondev`, que seul `tenon dev` utilise : `tenon build` et
+`tenon release` refusent un binaire qui le contient.
+
 ### Modules
 
 Chaque fonctionnalité s'active par une ligne explicite dans la fonction
@@ -165,7 +180,7 @@ La CLI est déclarée dans chaque projet par la directive `tool` du
 | --- | --- |
 | `new app <dir> [--db sqlite\|pg\|mysql]` | Crée une application : pages, API JSON, tests, configuration par profil |
 | `add [--yes] <module>...`, `add --list`, `add --info <module>` | Ajoute un module (base de données, sécurité…) à l'application après avoir montré le diff ; liste le catalogue ; décrit un module, ses clés et un exemple |
-| `dev` | Lance l'application avec recompilation, redémarrage et rechargement du navigateur |
+| `dev` | Lance l'application avec recompilation, redémarrage et rechargement du navigateur ; la Dev UI sur `/_tenon/` |
 | `generate [--check] [dir ...]` | Écrit `Bind`, `Validate`, les codecs JSON et les schémas à partir des types ; `--check` échoue s'ils ne sont pas à jour |
 | `gen resource <Name> <champ:type>...` | Ajoute une table : migrations pour chaque base, entité et repository, API JSON, pages, tests |
 | `routes` | Liste les routes : méthode, motif, règle d'accès, entrée et sortie |

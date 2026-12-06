@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -180,7 +181,9 @@ func dev(ctx context.Context, args []string, stderr io.Writer) error {
 	fs.Usage = func() {
 		fmt.Fprint(stderr, "Usage: tenon dev [options] [-- KEY=value ...]\n\n"+
 			"Rebuilds and restarts the application on every change behind a stable\n"+
-			"proxy, reloads the browser, and shows build errors in the page.\n"+
+			"proxy, reloads the browser, and shows build errors in the page. The\n"+
+			"Dev UI, at /_tenon/ on the same address, shows routes, configuration,\n"+
+			"migrations, modules and the audit; it answers only this machine.\n"+
 			"Arguments after -- are added to the application's environment.\n\nOptions:\n")
 		fs.PrintDefaults()
 	}
@@ -201,6 +204,11 @@ func dev(ctx context.Context, args []string, stderr io.Writer) error {
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	o := devrun.Options{
 		Dir: *dir, Pkg: *pkg, Addr: *addr, Env: env, Log: log,
+		Audit: func(ctx context.Context) (string, error) {
+			var buf bytes.Buffer
+			err := auditCmd(ctx, []string{"--offline", "--dir", *dir}, &buf, &buf)
+			return buf.String(), err
+		},
 	}
 	if *tailwind != "" {
 		o.Tailwind = strings.Fields(*tailwind)

@@ -135,6 +135,21 @@ TENON_PROFILE=dev go run ./examples/crud
 | Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez`, `/readyz` and `/openapi.json` on a separate management port |
 | Tooling | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
+### Dev UI
+
+While `tenon dev` runs, `http://localhost:8080/_tenon/` shows the running
+application: its routes, its configuration with where each value comes
+from (secrets masked), its migrations with a button that applies the
+pending ones, its modules and their keys, and the audit. The top bar
+shows whether the last build passed. When the application does not
+compile, the pages keep the last data they had.
+
+The Dev UI answers only this machine, and only requests for `localhost`
+(or `127.0.0.1`, `[::1]`) with the proxy's port; its buttons need the
+page's token. It lives in code built with the `tenondev` build tag, which
+only `tenon dev` uses: `tenon build` and `tenon release` refuse a binary
+that holds it.
+
 ### Modules
 
 Every feature is switched on with one explicit line in the wiring
@@ -158,7 +173,7 @@ The CLI is declared in each project with the `tool` directive of
 | --- | --- |
 | `new app <dir> [--db sqlite\|pg\|mysql]` | Create an application: pages, JSON API, tests, configuration per profile |
 | `add [--yes] <module>...`, `add --list`, `add --info <module>` | Add a module (database, security, …) to the application after showing the diff; list the catalog; describe a module, its keys and an example |
-| `dev` | Run the application with rebuild, restart and browser reload |
+| `dev` | Run the application with rebuild, restart and browser reload; the Dev UI at `/_tenon/` |
 | `generate [--check] [dir ...]` | Write `Bind`, `Validate`, JSON codecs and schemas from the types; `--check` fails if they are out of date |
 | `gen resource <Name> <field:type>...` | Add a table: migrations for each database, entity and repository, JSON API, pages, tests |
 | `routes` | List the routes: method, pattern, access rule, input and output |
