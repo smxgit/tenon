@@ -39,21 +39,16 @@ starting any task, and never change that file unless asked.
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **v0.7 Audit and supply chain** (`tenon audit`, SBOM,
-  provenance, signatures, `tenon verify`); exit criterion: a release
-  verifiable end-to-end with `tenon verify`. Design:
-  `docs/superpowers/specs/2026-12-06-v0.7-audit-supply-chain-design.md`;
-  PR 1 (`tenon audit`, `tenon doctor`, ADR 0017) is merged; PR 2 (SBOM
-  and provenance, `internal/sbom`, OCI referrers) is merged; PR 3
-  (`internal/sign`, `tenon keys`, signed releases, `tenon verify`,
-  ADR 0018) is merged; PR 4 (`.vulns` summaries, `tenon audit
-  --binary`, scheduled audit, tag-only signing key) is written; then the
-  exit criterion on `tenon-demo` and the v0.7.0 tags. Tenon's own
-  code passes its audit rules (`TestRulesOnTenon`): a legitimate case gets
-  `//tenon:allow <rule> <reason>`. v0.6.0 is tagged and
-  published (design in
-  `docs/superpowers/specs/2026-12-06-v0.6-build-distribution-design.md`,
-  ADRs 0014–0016). On every release tag, also tag
+  Current phase: **v0.8 Dev UI, continuous tests, cross-cutting
+  features**; exit criterion: used daily by several teams for a month.
+  Not designed yet: start with a design (brainstorming) from the v0.8
+  entry of `docs/ARCHITECTURE.md`. v0.7.0 is tagged and published
+  (design in
+  `docs/superpowers/specs/2026-12-06-v0.7-audit-supply-chain-design.md`,
+  ADRs 0017–0018); its exit criterion was verified on `tenon-demo`
+  (GitHub and Forgejo `v0.2.0`, GitLab `v0.2.1`). Tenon's own code
+  passes its audit rules (`TestRulesOnTenon`): a legitimate case gets
+  `//tenon:allow <rule> <reason>`. On every release tag, also tag
   `starters/{argon2,sqlite,pg,mysql}` with the same version.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
