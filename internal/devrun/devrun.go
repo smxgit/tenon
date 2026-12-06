@@ -75,7 +75,7 @@ func Run(ctx context.Context, o Options) error {
 	}
 	defer r.cleanup()
 	r.ctx = ctx
-	defer r.stopTests() // before cleanup removes the coverage profile
+	defer r.shutdownTests() // before cleanup removes the coverage profile
 	ln, err := net.Listen("tcp", r.o.Addr)
 	if err != nil {
 		return err
@@ -123,12 +123,21 @@ type runner struct {
 	ui    *devui.UI // nil until Run listens
 	ctx   context.Context
 
-	testMu     sync.Mutex
-	testCancel context.CancelFunc
-	testDone   chan struct{}
-	lastTests  *devtest.Result
-	lastAt     time.Time
-	coverage   devtest.Coverage
+	// affected and runTests are devtest.Affected and devtest.Run; tests
+	// replace them.
+	affected func(ctx context.Context, dir string, changed []string) ([]string, bool, error)
+	runTests func(ctx context.Context, o devtest.RunOptions) (devtest.Result, error)
+
+	startMu     sync.Mutex
+	testMu      sync.Mutex
+	testsClosed bool
+	dueAll      bool
+	dueFiles    map[string]bool
+	testCancel  context.CancelFunc
+	testDone    chan struct{}
+	lastTests   *devtest.Result
+	lastAt      time.Time
+	coverage    devtest.Coverage
 	// generated is the slash path, relative to dir, of the Tailwind
 	// output: the watcher skips it so that writing it does not start
 	// another cycle.
@@ -194,7 +203,8 @@ func newRunner(o Options) (*runner, error) {
 		root.Close()
 		return nil, err
 	}
-	return &runner{o: o, log: o.Log, dir: dir, work: work, root: root, proxy: devproxy.New(o.Log), generated: generated}, nil
+	return &runner{o: o, log: o.Log, dir: dir, work: work, root: root, proxy: devproxy.New(o.Log), generated: generated,
+		affected: devtest.Affected, runTests: devtest.Run}, nil
 }
 
 func (r *runner) cleanup() {
@@ -213,6 +223,7 @@ func (r *runner) cleanup() {
 func (r *runner) cycle(ctx context.Context, batch []watch.Change) {
 	start := time.Now()
 	if batch == nil || hasKind(batch, watch.Go, watch.Templ) {
+		r.queueTests(batch)
 		r.cancelTests() // the build needs the CPU; the next run replaces it
 	}
 	if err := r.build(ctx, batch); err != nil {
@@ -220,6 +231,7 @@ func (r *runner) cycle(ctx context.Context, batch []watch.Change) {
 			return
 		}
 		r.fail(err)
+		r.settleTests()
 		return
 	}
 	next, err := r.start(ctx)
@@ -228,6 +240,7 @@ func (r *runner) cycle(ctx context.Context, batch []watch.Change) {
 			return
 		}
 		r.fail(err)
+		r.settleTests()
 		return
 	}
 	r.mu.Lock()

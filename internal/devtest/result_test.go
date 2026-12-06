@@ -147,3 +147,23 @@ func FuzzParse(f *testing.F) {
 		_ = r.Summary()
 	})
 }
+
+// A parent that fails on its own, after subtests that pass, keeps its
+// message and its file:line.
+func TestParseParentFailure(t *testing.T) {
+	r := parse(t, `{"Action":"run","Package":"p","Test":"TestX"}
+{"Action":"run","Package":"p","Test":"TestX/a"}
+{"Action":"pass","Package":"p","Test":"TestX/a"}
+{"Action":"output","Package":"p","Test":"TestX","Output":"    p_test.go:3: boom in parent\n"}
+{"Action":"fail","Package":"p","Test":"TestX"}
+{"Action":"fail","Package":"p"}
+`)
+	p := r.Packages[0]
+	if r.Failed != 1 || r.Passed != 1 || len(p.Failures) != 1 {
+		t.Fatalf("%+v", r)
+	}
+	f := p.Failures[0]
+	if f.Test != "TestX" || !strings.Contains(f.Output, "boom in parent") || f.File != "p_test.go" || f.Line != 3 {
+		t.Errorf("%+v", f)
+	}
+}

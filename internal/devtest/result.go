@@ -233,15 +233,15 @@ func collect(pkgs map[string]*pkgState, build map[string]*capped) Result {
 	var r Result
 	for path, ps := range pkgs {
 		p := Package{Path: path, Coverage: ps.coverage, Elapsed: time.Duration(ps.elapsed * float64(time.Second))}
+		parents, failedBelow := family(ps)
 		for _, name := range ps.order {
 			t := ps.tests[name]
-			if !isLeaf(name, ps.order) {
-				continue
-			}
-			switch t.action {
-			case "pass":
+			switch {
+			case !parents[name] && t.action == "pass":
 				p.Passed++
-			case "fail":
+			// A parent counts only when it failed on its own: after
+			// subtests that passed, in a cleanup, a leak check.
+			case t.action == "fail" && !failedBelow[name]:
 				p.Failures = append(p.Failures, failure(name, t.output.b.String()))
 			}
 		}
@@ -287,14 +287,20 @@ func countTests(fs []Failure) int {
 	return n
 }
 
-// isLeaf reports a test without subtests.
-func isLeaf(name string, all []string) bool {
-	for _, other := range all {
-		if strings.HasPrefix(other, name+"/") {
-			return false
+// family returns the tests that have subtests, and those with a subtest
+// that failed.
+func family(ps *pkgState) (parents, failedBelow map[string]bool) {
+	parents, failedBelow = map[string]bool{}, map[string]bool{}
+	for _, name := range ps.order {
+		failed := ps.tests[name].action == "fail"
+		for i := strings.LastIndexByte(name, '/'); i > 0; i = strings.LastIndexByte(name[:i], '/') {
+			parents[name[:i]] = true
+			if failed {
+				failedBelow[name[:i]] = true
+			}
 		}
 	}
-	return true
+	return parents, failedBelow
 }
 
 func failure(test, output string) Failure {
