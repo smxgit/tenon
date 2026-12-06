@@ -25,11 +25,14 @@ func TestFastScanners(t *testing.T) {
 		t.Error("*string is wrapped")
 	}
 	id := uuid.NewV7()
-	now := time.Now()
+	now := time.Now().In(time.FixedZone("x", 3600))
 	for i, src := range []any{int64(-5), []byte("12"), int64(4_000_000_000), "2.5", int64(1), "x", nil, now, id.String()} {
 		if err := wrapped[i].(interface{ Scan(any) error }).Scan(src); err != nil {
 			t.Fatalf("%d: %v", i, err)
 		}
+	}
+	if pt.Location() != time.UTC {
+		t.Errorf("time not in UTC: %v", pt)
 	}
 	if i64 != -5 || i8 != 12 || u32 != 4_000_000_000 || f != 2.5 || !b || ps == nil || *ps != "x" || pi != nil || !pt.Equal(now) || *pu != id {
 		t.Errorf("scanned %v %v %v %v %v %v %v %v %v", i64, i8, u32, f, b, ps, pi, pt, pu)

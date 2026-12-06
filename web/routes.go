@@ -236,6 +236,10 @@ func htmlHandler[In any, PIn interface {
 			onError(w, req, fmt.Errorf("web: handler for %s %s returned a nil view", method, pattern))
 			return
 		}
+		status := http.StatusOK
+		if sv, ok := view.(statusView); ok {
+			status, view = sv.status, sv.View
+		}
 		if cfg.layout != nil && !st.frag {
 			view = cfg.layout(view)
 		}
@@ -245,7 +249,7 @@ func htmlHandler[In any, PIn interface {
 			return
 		}
 		st.applyHeaders(w)
-		writeHTML(w, http.StatusOK, buf.Bytes())
+		writeHTML(w, status, buf.Bytes())
 	})
 }
 

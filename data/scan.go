@@ -54,6 +54,10 @@ func fast(dest []any) []any {
 			s = nullable[float64]{d, func(v *float64, src any) error { return floatScanner{v}.Scan(src) }}
 		case **time.Time:
 			s = nullable[time.Time]{d, scanTime}
+		case *time.Time:
+			// In UTC whatever the driver does (pgx gives TIMESTAMPTZ
+			// in the local zone), as data writes them.
+			s = funcScanner[time.Time]{d, scanTime}
 		case *uuid.UUID:
 			// Drivers that scan columns themselves (pgx) do not all
 			// fill a uuid.UUID from text.
@@ -229,7 +233,7 @@ func scanTime(p *time.Time, src any) error {
 	if !ok {
 		return errConvert(src, "a time.Time")
 	}
-	*p = t
+	*p = t.UTC()
 	return nil
 }
 

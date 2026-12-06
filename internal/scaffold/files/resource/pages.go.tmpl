@@ -1,0 +1,193 @@
+package main
+
+// The [[.HumanPlural]] pages: written by tenon gen resource, yours to change.
+
+import (
+	"context"
+[[- if .Required]]
+	"errors"
+[[- end]]
+	"net/http"
+[[- if .Strconv]]
+	"strconv"
+[[- end]]
+[[- if .Parse]]
+	"strings"
+[[- end]]
+[[- if .Time]]
+	"time"
+[[- end]]
+	"uuid"
+
+	"github.com/smxgit/tenon/data"
+	"github.com/smxgit/tenon/web"
+)
+
+// [[.Name]]Pages are the HTML pages of [[.HumanPlural]], in templates/[[.Table]].html.
+// Forms work without JavaScript: a change answers with a redirect, a form
+// with errors is shown again with status 422.
+//
+//tenon:controller [[.Path]]
+type [[.Name]]Pages struct{ repo [[.Name]]Repo }
+
+// [[.Name]]Form is a submitted form: text, checked by input.
+type [[.Name]]Form struct {
+	ID uuid.UUID `path:"id"`
+[[- range .Fields]]
+	[[.Name]] [[if eq .Kind "bool"]]bool[[else]]string[[end]] `form:"[[.Column]]"`
+[[- end]]
+}
+
+// [[.Var]]Page feeds the templates.
+type [[.Var]]Page struct {
+	Items  [][[.Name]]
+	Next   int // the next page, 0 when there is none
+	Form   [[.Name]]Form
+	Errors map[string]string
+}
+
+// [[.Var]]Form fills a form with an entity.
+func [[.Var]]Form(e [[.Name]]) [[.Name]]Form {
+	f := [[.Name]]Form{ID: e.ID}
+[[- range .Fields]]
+[[- if .Null]]
+	if e.[[.Name]] != nil {
+		f.[[.Name]] = [[if eq .Kind "int"]]strconv.FormatInt(*e.[[.Name]], 10)[[else if eq .Kind "float"]]strconv.FormatFloat(*e.[[.Name]], 'f', -1, 64)[[else if eq .Kind "time"]]e.[[.Name]].UTC().Format("2006-01-02T15:04")[[else if eq .Kind "uuid"]]e.[[.Name]].String()[[else]]*e.[[.Name]][[end]]
+	}
+[[- else]]
+	f.[[.Name]] = [[if eq .Kind "int"]]strconv.FormatInt(e.[[.Name]], 10)[[else if eq .Kind "float"]]strconv.FormatFloat(e.[[.Name]], 'f', -1, 64)[[else if eq .Kind "time"]]e.[[.Name]].UTC().Format("2006-01-02T15:04")[[else if eq .Kind "uuid"]]e.[[.Name]].String()[[else]]e.[[.Name]][[end]]
+[[- end]]
+[[- end]]
+	return f
+}
+
+// input reads the form into the API's input, and returns the problems of
+// its fields.
+func (f [[.Name]]Form) input() ([[.Name]]Input, map[string]string) {
+	in := [[.Name]]Input{ID: f.ID}
+	problems := map[string]string{}
+[[- range .Fields]]
+[[- if eq .Kind "bool"]]
+	in.[[.Name]] = f.[[.Name]]
+[[- else if or (eq .Kind "string") (eq .Kind "text")]]
+[[- if .Null]]
+	if v := [[if eq .Kind "string"]]strings.TrimSpace(f.[[.Name]])[[else]]f.[[.Name]][[end]]; v != "" {
+		in.[[.Name]] = &v
+	}
+[[- else]]
+	in.[[.Name]] = [[if eq .Kind "string"]]strings.TrimSpace(f.[[.Name]])[[else]]f.[[.Name]][[end]]
+[[- end]]
+[[- else]]
+	if s := strings.TrimSpace(f.[[.Name]]); s != "" {
+[[- if eq .Kind "int"]]
+		v, err := strconv.ParseInt(s, 10, 64)
+[[- else if eq .Kind "float"]]
+		v, err := strconv.ParseFloat(s, 64)
+[[- else if eq .Kind "time"]]
+		v, err := time.Parse("2006-01-02T15:04", s)
+[[- else]]
+		v, err := uuid.Parse(s)
+[[- end]]
+		if err != nil {
+			problems["[[.Column]]"] = "[[if eq .Kind "int"]]must be a whole number[[else if eq .Kind "float"]]must be a number[[else if eq .Kind "time"]]must be a date and time[[else]]must be a UUID[[end]]"
+		} else {
+			in.[[.Name]] = [[if .Null]]&v[[else]]v[[end]]
+		}
+	}
+[[- end]]
+[[- end]]
+[[- if .Required]]
+	if err := in.Validate(); err != nil {
+		e, ok := errors.AsType[*web.Error](err)
+		if !ok {
+			e = web.Invalid(map[string]string{"": err.Error()})
+		}
+		for field, problem := range e.Fields {
+			if _, set := problems[field]; !set {
+				problems[field] = problem
+			}
+		}
+	}
+[[- end]]
+	return in, problems
+}
+
+// Index lists [[.HumanPlural]], newest first, with the form of a new one.
+//
+//tenon:get /
+func (p *[[.Name]]Pages) Index(ctx context.Context, in [[.Name]]PageInput) (web.View, error) {
+	return p.index(ctx, in.Page, [[.Name]]Form{}, nil)
+}
+
+func (p *[[.Name]]Pages) index(ctx context.Context, page int, f [[.Name]]Form, problems map[string]string) (web.View, error) {
+	s, err := p.repo.FindAllByOrderByCreatedAtDescIDDesc(ctx, data.Page{Number: page})
+	if err != nil {
+		return nil, err
+	}
+	d := [[.Var]]Page{Items: s.Items, Form: f, Errors: problems}
+	if s.HasNext {
+		d.Next = page + 1
+	}
+	v := web.Template(templates, "[[.Table]]_index", d)
+	if len(problems) > 0 {
+		return web.WithStatus(v, http.StatusUnprocessableEntity), nil
+	}
+	return v, nil
+}
+
+// Create adds a [[.Human]].
+//
+//tenon:post /
+func (p *[[.Name]]Pages) Create(ctx context.Context, f [[.Name]]Form) (web.View, error) {
+	in, problems := f.input()
+	if len(problems) > 0 {
+		return p.index(ctx, 0, f, problems)
+	}
+	var e [[.Name]]
+	in.apply(&e)
+	if err := p.repo.Insert(ctx, &e); err != nil {
+		return nil, err
+	}
+	return web.Redirect("[[.Path]]"), nil
+}
+
+// Edit shows the form of a [[.Human]].
+//
+//tenon:get /{id}/edit
+func (p *[[.Name]]Pages) Edit(ctx context.Context, in [[.Name]]ID) (web.View, error) {
+	e, err := p.repo.FindByID(ctx, in.ID)
+	if err != nil {
+		return nil, err
+	}
+	return web.Template(templates, "[[.Table]]_edit", [[.Var]]Page{Form: [[.Var]]Form(e)}), nil
+}
+
+// Update saves the form of a [[.Human]].
+//
+//tenon:post /{id}
+func (p *[[.Name]]Pages) Update(ctx context.Context, f [[.Name]]Form) (web.View, error) {
+	in, problems := f.input()
+	if len(problems) > 0 {
+		v := web.Template(templates, "[[.Table]]_edit", [[.Var]]Page{Form: f, Errors: problems})
+		return web.WithStatus(v, http.StatusUnprocessableEntity), nil
+	}
+	e, err := p.repo.FindByID(ctx, f.ID)
+	if err != nil {
+		return nil, err
+	}
+	in.apply(&e)
+	if err := p.repo.Update(ctx, &e); err != nil {
+		return nil, err
+	}
+	return web.Redirect("[[.Path]]"), nil
+}
+
+// Delete removes a [[.Human]].
+//
+//tenon:post /{id}/delete
+func (p *[[.Name]]Pages) Delete(ctx context.Context, in [[.Name]]ID) (web.View, error) {
+	if err := p.repo.DeleteByID(ctx, in.ID); err != nil {
+		return nil, err
+	}
+	return web.Redirect("[[.Path]]"), nil
+}

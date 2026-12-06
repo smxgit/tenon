@@ -36,6 +36,9 @@ type Options struct {
 	Replace string
 	// Templ uses templ views instead of html/template.
 	Templ bool
+	// DB is the database the application opens: "sqlite", "pg", "mysql",
+	// or "" for none.
+	DB string
 }
 
 type data struct {
@@ -51,6 +54,9 @@ func Write(o Options) ([]string, error) {
 	if o.TenonVersion == "" {
 		return nil, errors.New("scaffold: no Tenon version")
 	}
+	if !slices.Contains([]string{"", "sqlite", "pg", "mysql"}, o.DB) {
+		return nil, fmt.Errorf("scaffold: unknown database %q (sqlite, pg, mysql)", o.DB)
+	}
 	if err := emptyDir(o.Dir); err != nil {
 		return nil, err
 	}
@@ -60,7 +66,11 @@ func Write(o Options) ([]string, error) {
 		variant = "files/templ"
 	}
 	var written []string
-	for _, base := range []string{"files/common", variant} {
+	bases := []string{"files/common", variant}
+	if o.DB != "" {
+		bases = append(bases, "files/db")
+	}
+	for _, base := range bases {
 		err := fs.WalkDir(files, base, func(p string, e fs.DirEntry, err error) error {
 			if err != nil || e.IsDir() {
 				return err
@@ -84,7 +94,13 @@ func Write(o Options) ([]string, error) {
 			return written, err
 		}
 	}
-	// The generated Bind and Validate are committed with the project.
+	// The generated Bind and Validate are committed with the project. With
+	// a database starter, its dependencies are needed first: Finish
+	// generates after go mod tidy.
+	if o.DB != "" {
+		slices.Sort(written)
+		return written, nil
+	}
 	if changed, err := gen.Dir(o.Dir); err != nil {
 		return written, err
 	} else if changed {
@@ -105,7 +121,7 @@ func outputName(rel string) string {
 	return dir + name
 }
 
-func render(name string, d data) ([]byte, error) {
+func render(name string, d any) ([]byte, error) {
 	src, err := files.ReadFile(name)
 	if err != nil {
 		return nil, err
@@ -170,7 +186,11 @@ func Steps(o Options) [][]string {
 			[]string{"go", "tool", "templ", "generate"},
 		)
 	}
-	return append(steps, []string{"go", "mod", "tidy"})
+	steps = append(steps, []string{"go", "mod", "tidy"})
+	if o.DB != "" {
+		steps = append(steps, []string{"go", "tool", "tenon", "generate"})
+	}
+	return steps
 }
 
 // Finish runs Steps in the project directory, printing to out.

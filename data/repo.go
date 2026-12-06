@@ -50,8 +50,8 @@ var ErrConflict = errors.New("data: the row was changed since it was read")
 // Page asks for one page of results: Size items (20 when zero) after
 // skipping Number pages, counted from 0.
 type Page struct {
-	Number int
-	Size   int
+	Number int `json:"number"`
+	Size   int `json:"size"`
 }
 
 // limits returns the page size and the rows to skip.
@@ -65,9 +65,9 @@ func (p Page) limits() (limit, offset int) {
 
 // Slice is a page of results, and whether more follow.
 type Slice[T any] struct {
-	Items   []T
-	Page    Page
-	HasNext bool
+	Items   []T  `json:"items"`
+	Page    Page `json:"page"`
+	HasNext bool `json:"has_next"`
 }
 
 // PageArgs returns the LIMIT and OFFSET arguments of p, the limit one

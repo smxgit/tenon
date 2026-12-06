@@ -16,3 +16,10 @@ Layout:
 - `pages.go`, [[if .Templ]]`views.templ`[[else]]`templates/`[[end]]: HTML pages, enhanced with htmx.
 - `static/`: files served under `/static` with fingerprinted URLs.
 - `config/`: configuration per profile, embedded in the binary.
+[[- if .DB]]
+- `migrations/`: SQL migrations, embedded and applied in order.
+
+`go tool tenon gen resource Article title:string body:text` adds a table:
+its migration, a repository, a JSON API, HTML pages and tests.
+`go tool tenon migrate status|up|down` runs the migrations by hand.
+[[- end]]

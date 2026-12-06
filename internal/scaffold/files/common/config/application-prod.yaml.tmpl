@@ -12,3 +12,9 @@ server:
 management:
   # Health probes. Do not publish this port.
   addr: ":9090"
+[[- if .DB]]
+
+# datasource.url is a secret: a file /run/secrets/datasource.url, or
+# TENON_DATASOURCE_URL. Run the migrations before the new version starts:
+# TENON_MIGRATE=up ./[[.Name]] (an init container, a one-off job...).
+[[- end]]

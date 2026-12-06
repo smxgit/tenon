@@ -319,6 +319,7 @@ func TestPages(t *testing.T) {
 		return text("hello " + in.Name), nil
 	})
 	p.POST("/save", func(context.Context, NoInput) (View, error) { return Redirect("/hello"), nil })
+	p.POST("/form", func(context.Context, NoInput) (View, error) { return WithStatus(text("fix it"), 422), nil })
 	p.POST("/evil", func(context.Context, NoInput) (View, error) { return Redirect("//evil.example"), nil })
 	p.GET("/missing", func(context.Context, NoInput) (View, error) { return nil, NotFound("<b>gone</b>") })
 	p.GET("/broken", func(context.Context, NoInput) (View, error) {
@@ -339,6 +340,12 @@ func TestPages(t *testing.T) {
 		rec := do(r, "GET", "/hello", "", "HX-Request", "true")
 		if rec.Body.String() != "hello world" {
 			t.Fatalf("fragment = %q", rec.Body.String())
+		}
+	})
+	t.Run("status", func(t *testing.T) {
+		rec := do(r, "POST", "/form", "")
+		if rec.Code != 422 || rec.Body.String() != "<main>fix it</main>" {
+			t.Fatalf("got %d %q", rec.Code, rec.Body.String())
 		}
 	})
 	t.Run("redirect", func(t *testing.T) {

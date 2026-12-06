@@ -50,6 +50,9 @@ func runRepositories(t *testing.T, db *data.DB) {
 		got.Due == nil || !got.Due.Equal(due) || !bytes.Equal(got.Payload, all[0].Payload) || !got.CreatedAt.Equal(all[0].CreatedAt) || got.Version != 1 {
 		t.Errorf("FindByID = %+v, want %+v", got, all[0])
 	}
+	if got.CreatedAt.Location() != time.UTC || got.Due.Location() != time.UTC {
+		t.Errorf("times not in UTC: %v, %v", got.CreatedAt, got.Due)
+	}
 	if _, err := items.FindByID(ctx, repotest.Item{}.ID); !errors.Is(err, data.ErrNotFound) {
 		t.Errorf("FindByID(missing) = %v", err)
 	}

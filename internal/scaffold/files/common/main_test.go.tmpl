@@ -5,12 +5,18 @@ import (
 	"io"
 	"net"
 	"net/http"
+[[- if and .DB (ne .DB "sqlite")]]
+	"os"
+[[- end]]
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/config"
+[[- if .DB]]
+	"github.com/smxgit/tenon/starters/[[.DB]]"
+[[- end]]
 )
 
 // start runs the application on random ports with the dev profile.
@@ -24,7 +30,8 @@ func start(t *testing.T) string {
 			tenon.Embed(files),
 			tenon.WithConfig(config.Options{
 				Env:        []string{"TENON_PROFILE=dev"},
-				Args:       []string{"--server.addr=127.0.0.1:0", "--management.addr=127.0.0.1:0"},
+				Args: []string{"--server.addr=127.0.0.1:0", "--management.addr=127.0.0.1:0"[[if .DB]],
+					"--datasource.url=" + testDatabase(t), "--data.migrate-on-start=true"[[end]]},
 				SecretDirs: []string{},
 			}),
 			tenon.WithLogOutput(io.Discard),
@@ -47,6 +54,23 @@ func start(t *testing.T) string {
 	return base
 }
 
+[[if eq .DB "sqlite" -]]
+// testDatabase returns an empty SQLite database for one test.
+func testDatabase(t *testing.T) string { return sqlite.TempDatabase(t) }
+
+[[else if .DB -]]
+// testDatabase returns an empty database for one test, created on the
+// server of [[if eq .DB "pg"]]TENON_TEST_PG_URL[[else]]TENON_TEST_MYSQL_URL[[end]] and dropped after it; the tests are skipped
+// without one.
+func testDatabase(t *testing.T) string {
+	server := os.Getenv("[[if eq .DB "pg"]]TENON_TEST_PG_URL[[else]]TENON_TEST_MYSQL_URL[[end]]")
+	if server == "" {
+		t.Skip("[[if eq .DB "pg"]]TENON_TEST_PG_URL[[else]]TENON_TEST_MYSQL_URL[[end]] is not set")
+	}
+	return [[.DB]].TempDatabase(t, server)
+}
+
+[[end -]]
 func get(t *testing.T, url string, header ...string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest("GET", url, nil)

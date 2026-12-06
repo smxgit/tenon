@@ -3,9 +3,17 @@ module [[.Module]]
 go 1.27
 
 require github.com/smxgit/tenon [[.TenonVersion]]
+[[- if .DB]]
+
+require github.com/smxgit/tenon/starters/[[.DB]] [[.TenonVersion]]
+[[- end]]
 [[- if .Replace]]
 
 replace github.com/smxgit/tenon => [[.Replace]]
+[[- if .DB]]
+
+replace github.com/smxgit/tenon/starters/[[.DB]] => [[.Replace]]/starters/[[.DB]]
+[[- end]]
 [[- end]]
 
 tool github.com/smxgit/tenon/cmd/tenon

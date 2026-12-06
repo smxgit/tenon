@@ -1,0 +1,39 @@
+{{/* The [[.HumanPlural]] pages, written by tenon gen resource: yours to change. */}}
+{{define "[[.Table]]_index"}}
+<h1>[[.Title]]</h1>
+<table>
+<thead><tr>[[range .Fields]]<th>[[.Label]]</th>[[end]]<th></th></tr></thead>
+<tbody>
+{{range .Items}}<tr>
+[[- range .Fields]]
+<td>[[.Cell]]</td>
+[[- end]]
+<td><a href="[[.Path]]/{{.ID}}/edit">Edit</a>
+<form method="post" action="[[.Path]]/{{.ID}}/delete"><button>Delete</button></form></td>
+</tr>
+{{else}}<tr><td colspan="[[.Cols]]">No [[.HumanPlural]] yet.</td></tr>
+{{end}}</tbody>
+</table>
+{{if .Next}}<p><a href="[[.Path]]?page={{.Next}}">Next page</a></p>{{end}}
+<h2>New [[.Human]]</h2>
+<form method="post" action="[[.Path]]">
+{{template "[[.Table]]_fields" .}}
+<button>Create</button>
+</form>
+{{end}}
+
+{{define "[[.Table]]_edit"}}
+<h1>Edit [[.Human]]</h1>
+<form method="post" action="[[.Path]]/{{.Form.ID}}">
+{{template "[[.Table]]_fields" .}}
+<button>Save</button> <a href="[[.Path]]">Cancel</a>
+</form>
+{{end}}
+
+{{define "[[.Table]]_fields"}}
+{{with index .Errors ""}}<p class="error">{{.}}</p>{{end}}
+[[- range .Fields]]
+<p><label>[[.Label]] [[.Input]]</label>
+{{with index .Errors "[[.Column]]"}}<small class="error">{{.}}</small>{{end}}</p>
+[[- end]]
+{{end}}
