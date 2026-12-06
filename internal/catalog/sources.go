@@ -45,6 +45,12 @@ var sources = []source{
 		Example: "ExampleNew",
 	},
 	{
+		Name: "auth", Category: "security", Dir: "security", Subject: "NewAuth",
+		Wiring: Wiring{Kind: Snippet, Code: "auth := security.NewAuth(security.AuthOptions{Accounts: users})",
+			Imports: []string{"github.com/smxgit/tenon/security"}, Detect: "security.NewAuth"},
+		Example: "ExampleNewAuth",
+	},
+	{
 		Name: "sql-sessions", Category: "security", Dir: "security", Subject: "NewSQLStore",
 		Wiring: Wiring{Kind: Snippet, Code: "a.SessionStore(security.NewSQLStore(db))",
 			Imports: []string{"github.com/smxgit/tenon/security"}, Detect: "security.NewSQLStore"},

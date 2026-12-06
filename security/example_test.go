@@ -8,6 +8,14 @@ import (
 	"github.com/smxgit/tenon/security"
 )
 
+// The login handler calls auth.Login(ctx, login, password), then keeps
+// the user in the session.
+func ExampleNewAuth() {
+	var accounts security.Accounts // your users, such as a repository
+	auth := security.NewAuth(security.AuthOptions{Accounts: accounts})
+	_ = auth
+}
+
 // Sessions kept in the database are seen by every instance.
 func ExampleNewSQLStore() {
 	tenon.Run(func(a *tenon.App) error {

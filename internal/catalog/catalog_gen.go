@@ -165,6 +165,18 @@ var entries = []Entry{
 		Example: "// Pass it to the login as the hasher, keeping PBKDF2 for older accounts:\n// security.Hashers(argon2.New(), security.PBKDF2{}).\nh := argon2.New()\nphc, _ := h.Hash(\"correct horse\")\nok, _, _ := h.Verify(\"correct horse\", phc)\nfmt.Println(phc[:10], ok)\n",
 	},
 	{
+		Name:     "auth",
+		Category: "security",
+		Summary:  "Returns password login: Login checks a login and password against the accounts, with rate limits, and hashes with PBKDF2 unless o.Hasher says otherwise.",
+		Wiring: Wiring{
+			Kind:    Snippet,
+			Code:    "auth := security.NewAuth(security.AuthOptions{Accounts: users})",
+			Imports: []string{"github.com/smxgit/tenon/security"},
+			Detect:  "security.NewAuth",
+		},
+		Example: "// The login handler calls auth.Login(ctx, login, password), then keeps\n// the user in the session.\nvar accounts security.Accounts\t// your users, such as a repository\n\nauth := security.NewAuth(security.AuthOptions{Accounts: accounts})\n_ = auth\n",
+	},
+	{
 		Name:     "sql-sessions",
 		Category: "security",
 		Summary:  "Returns a session store in the database, so that every instance of the application sees the same sessions.",

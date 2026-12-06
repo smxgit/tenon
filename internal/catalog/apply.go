@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/format"
 	"go/parser"
 	"go/token"
+	"io"
 	"path"
 	"slices"
 	"sort"
@@ -72,7 +74,15 @@ func parsePkg(p Project, mainPkg string) (*parsed, error) {
 		}
 	}
 	sort.Strings(names)
+	ctxt := build.Default
+	ctxt.JoinPath = path.Join
+	ctxt.OpenFile = func(name string) (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(p[name])), nil
+	}
 	for _, name := range names {
+		if ok, err := ctxt.MatchFile(dir, path.Base(name)); err != nil || !ok {
+			continue // not in the default build: tenon add leaves it alone
+		}
 		f, err := parser.ParseFile(ps.fset, name, p[name], parser.ParseComments)
 		if err != nil {
 			return nil, err
@@ -88,6 +98,9 @@ func localName(f *ast.File, importPath string) string {
 	for _, imp := range f.Imports {
 		if p, _ := strconv.Unquote(imp.Path.Value); p == importPath {
 			if imp.Name != nil {
+				if imp.Name.Name == "_" || imp.Name.Name == "." {
+					continue // not usable as a name
+				}
 				return imp.Name.Name
 			}
 			return path.Base(p)
@@ -97,17 +110,24 @@ func localName(f *ast.File, importPath string) string {
 }
 
 // findWiring finds the function passed to tenon.Run or tenon.RunContext.
-func (ps *parsed) findWiring() *wiring {
+// It returns why not, when there is no such call, several, or the argument
+// is not a function literal or a top-level function.
+func (ps *parsed) findWiring() (*wiring, string) {
+	type found struct {
+		pf  *pkgFile
+		tn  string
+		arg ast.Expr
+	}
+	var calls []found
 	for _, pf := range ps.files {
 		tn := localName(pf.file, tenonPath)
 		if tn == "" {
 			continue
 		}
-		var arg ast.Expr
 		ast.Inspect(pf.file, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
-			if !ok || arg != nil {
-				return arg == nil
+			if !ok {
+				return true
 			}
 			sel, ok := call.Fun.(*ast.SelectorExpr)
 			if !ok {
@@ -116,27 +136,42 @@ func (ps *parsed) findWiring() *wiring {
 			if x, ok := sel.X.(*ast.Ident); ok && x.Name == tn {
 				switch {
 				case sel.Sel.Name == "Run" && len(call.Args) >= 1:
-					arg = call.Args[0]
+					calls = append(calls, found{pf, tn, call.Args[0]})
 				case sel.Sel.Name == "RunContext" && len(call.Args) >= 2:
-					arg = call.Args[1]
+					calls = append(calls, found{pf, tn, call.Args[1]})
 				}
 			}
 			return true
 		})
-		switch a := arg.(type) {
-		case *ast.FuncLit:
-			return newWiring(pf, a.Type, a.Body, tn)
-		case *ast.Ident:
+	}
+	switch len(calls) {
+	case 0:
+		return nil, "no call to tenon.Run or tenon.RunContext was found in package " + ps.dir
+	case 1:
+	default:
+		return nil, "package " + ps.dir + " calls tenon.Run or tenon.RunContext several times"
+	}
+	c := calls[0]
+	switch a := c.arg.(type) {
+	case *ast.FuncLit:
+		if w := newWiring(c.pf, a.Type, a.Body, c.tn); w != nil {
+			return w, ""
+		}
+	case *ast.Ident:
+		// A local variable is not the top-level function of that name.
+		if a.Obj == nil || a.Obj.Kind == ast.Fun {
 			for _, other := range ps.files {
 				for _, d := range other.file.Decls {
 					if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == a.Name && fd.Body != nil {
-						return newWiring(other, fd.Type, fd.Body, localName(other.file, tenonPath))
+						if w := newWiring(other, fd.Type, fd.Body, localName(other.file, tenonPath)); w != nil {
+							return w, ""
+						}
 					}
 				}
 			}
 		}
 	}
-	return nil
+	return nil, "the wiring function given to tenon.Run in package " + ps.dir + " is not a function literal or a top-level function"
 }
 
 func newWiring(pf *pkgFile, ft *ast.FuncType, body *ast.BlockStmt, tn string) *wiring {
@@ -217,10 +252,13 @@ func Apply(p Project, mainPkg string, e Entry, migrationsREADME []byte) (Result,
 	if e.Wiring.Kind == Snippet {
 		r.Snippet = e.Wiring.Code
 	} else if e.Wiring.Kind == Install || e.Wiring.Kind == Database {
-		w := ps.findWiring()
+		w, why := ps.findWiring()
 		if w == nil {
 			r.Snippet = snippet(e, "a")
-			r.Note = "no call to tenon.Run or tenon.RunContext with a wiring function was found in package " + mainPkg + ": add this line to the wiring function yourself"
+			r.Note = why + ": add this line to the wiring function yourself"
+		} else if why := ps.conflict(w, e); why != "" {
+			r.Snippet = snippet(e, w.app)
+			r.Note = why + ": add this line to the wiring function yourself"
 		} else {
 			changes, err := ps.wire(p, w, e, migrationsREADME)
 			if err != nil {
@@ -279,17 +317,17 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, readme []byte) ([]Change, 
 	at := ps.insertionPoint(w)
 	if e.Wiring.Kind == Install {
 		edits = append(edits, edit{at, "\n\t" + w.app + ".Install(" + e.Wiring.Code + ")"})
-		if e.Wiring.Embed != "" && !declared(w.f.file, e.Wiring.Var) {
+		if e.Wiring.Embed != "" && !ps.declared(e.Wiring.Var) {
 			edits = append(edits, ps.embedVar(w.f, e.Wiring.Var, e.Wiring.Embed,
 				"// "+e.Wiring.Var+" are the files of "+e.Name+".\n//\n"))
 			imports = append(imports, "embed")
 		}
 	} else if call := ps.databaseCall(w); call != nil {
-		text := e.Wiring.Code
+		at, text := ps.offset(call.Rparen), e.Wiring.Code
 		if len(call.Args) > 0 {
-			text = ", " + text
+			at, text = ps.offset(call.Args[len(call.Args)-1].End()), ", "+text
 		}
-		edits = append(edits, edit{ps.offset(call.Rparen), text})
+		edits = append(edits, edit{at, text})
 	} else {
 		a := w.app
 		edits = append(edits, edit{at, "\n\n\tdb := " + a + ".Database(" + e.Wiring.Code + ")\n" +
@@ -297,7 +335,7 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, readme []byte) ([]Change, 
 			"\t" + a + ".Migrations(sub)\n" +
 			"\t_ = db // tenon gen resource prints the line that mounts a resource on db"})
 		imports = append(imports, "io/fs")
-		if !declared(w.f.file, "migrations") {
+		if !ps.declared("migrations") {
 			edits = append(edits, ps.embedVar(w.f, "migrations", "migrations",
 				"// migrations are the SQL migrations, applied in order: see their README.\n//\n"))
 			imports = append(imports, "embed")
@@ -357,8 +395,17 @@ func (ps *parsed) databaseCall(w *wiring) *ast.CallExpr {
 	return found
 }
 
-// declared reports a top-level variable called name.
-func declared(f *ast.File, name string) bool {
+// declared reports a top-level variable called name in the package.
+func (ps *parsed) declared(name string) bool {
+	for _, pf := range ps.files {
+		if declaredIn(pf.file, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func declaredIn(f *ast.File, name string) bool {
 	for _, d := range f.Decls {
 		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.VAR {
 			for _, sp := range gd.Specs {
@@ -473,4 +520,57 @@ func apply(src []byte, edits []edit) ([]byte, error) {
 		out = slices.Insert(out, e.at, []byte(e.text)...)
 	}
 	return format.Source(out)
+}
+
+// conflict says why the wiring cannot be inserted: a Database block would
+// declare db, sub and err where the wiring function already declares them,
+// or pass a driver to a call that spreads a slice.
+func (ps *parsed) conflict(w *wiring, e Entry) string {
+	if e.Wiring.Kind != Database {
+		return ""
+	}
+	if call := ps.databaseCall(w); call != nil {
+		if call.Ellipsis.IsValid() {
+			return "the call to Database passes a slice with ..."
+		}
+		return ""
+	}
+	block := []string{"db", "sub", "err"}
+	for _, st := range w.body.List {
+		switch st := st.(type) {
+		case *ast.AssignStmt:
+			if st.Tok != token.DEFINE {
+				continue
+			}
+			allOurs := true
+			for _, lhs := range st.Lhs {
+				id, ok := lhs.(*ast.Ident)
+				if !ok || id.Name == "_" {
+					continue
+				}
+				if id.Name == "db" || id.Name == "sub" {
+					return "the wiring function already declares " + id.Name
+				}
+				if !slices.Contains(block, id.Name) {
+					allOurs = false
+				}
+			}
+			if allOurs {
+				return "the wiring function declares err again after where db would go"
+			}
+		case *ast.DeclStmt:
+			if gd, ok := st.Decl.(*ast.GenDecl); ok {
+				for _, sp := range gd.Specs {
+					if vs, ok := sp.(*ast.ValueSpec); ok {
+						for _, id := range vs.Names {
+							if slices.Contains(block, id.Name) {
+								return "the wiring function already declares " + id.Name
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
 }

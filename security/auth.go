@@ -157,7 +157,9 @@ type Auth struct {
 	dummy      func() string
 }
 
-// NewAuth returns an Auth.
+// NewAuth returns password login: Login checks a login and password
+// against the accounts, with rate limits, and hashes with PBKDF2 unless
+// o.Hasher says otherwise.
 func NewAuth(o AuthOptions) *Auth {
 	if o.Accounts == nil {
 		panic("security: NewAuth needs Accounts")
