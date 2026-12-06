@@ -14,7 +14,8 @@ import (
 	"log/slog"
 )
 
-// LogConfig configures [NewLogger]. It is bound from the "log" section.
+// LogConfig sets the structured logs: minimum level and format. It
+// configures [NewLogger] and is bound from the "log" section.
 type LogConfig struct {
 	// Level is the minimum level: debug, info, warn or error, optionally
 	// with an offset such as info+2.

@@ -168,8 +168,9 @@ func (a *App) Static(prefix string, fsys fs.FS, opts ...web.Option) *web.Assets 
 	return a.router.Static(prefix, fsys, opts...)
 }
 
-// securityConfig is the security section of the configuration. Every
-// protection is on by default; see the security package.
+// securityConfig sets the protections of every response: Content-Security-Policy,
+// HSTS, CSRF and session timeouts. Every protection is on by default; see
+// the security package. It is the "security" section.
 type securityConfig struct {
 	// CSP is the Content-Security-Policy ({nonce} is replaced per request);
 	// "off" disables it.
@@ -180,7 +181,9 @@ type securityConfig struct {
 	Session security.SessionConfig `cfg:"session"`
 }
 
-// siteConfig is the web section of the configuration.
+// siteConfig sets site-wide web settings: the favicon, and with webConfig
+// the size limit of request bodies. It is the "web" section; webConfig is
+// in "server".
 type siteConfig struct {
 	// Favicon is the favicon's path in the static files, such as
 	// icons/logo.svg; by default favicon.svg, .ico or .png, else Tenon's.
@@ -258,7 +261,8 @@ func OnListen(f func(app, management net.Addr)) Option {
 	return func(opts *options) { opts.onListen = f }
 }
 
-// openAPIConfig is the "management.openapi" section.
+// openAPIConfig serves the OpenAPI 3.1 document of the JSON routes on the
+// management port. It is the "management.openapi" section.
 type openAPIConfig struct {
 	// Enabled serves the OpenAPI document of the JSON routes at
 	// /openapi.json on the management port.
@@ -282,6 +286,7 @@ type shutdownConfig struct {
 
 // webConfig holds the router settings of the "server" section.
 type webConfig struct {
+	// MaxBodyBytes limits the size of request bodies.
 	MaxBodyBytes int64 `cfg:"max-body-bytes" default:"1048576"`
 }
 

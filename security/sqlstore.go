@@ -24,7 +24,8 @@ type SQLStore struct {
 	done       sync.WaitGroup
 }
 
-// NewSQLStore returns a session store on db.
+// NewSQLStore returns a session store in the database, so that every
+// instance of the application sees the same sessions.
 func NewSQLStore(db *data.DB) *SQLStore { return &SQLStore{db: db, now: time.Now} }
 
 // sessionsTable holds records up to maxRecord bytes: MEDIUMTEXT in MySQL,
