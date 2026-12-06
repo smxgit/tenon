@@ -260,3 +260,25 @@ func TestLoadAudit(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadSigning(t *testing.T) {
+	load := func(y string) (*Project, error) {
+		return Load(write(t, map[string]string{"go.mod": gomod, "tenon.yaml": y}))
+	}
+	p, err := load("release:\n  signing: { public-key: keys/tenon.pub, sigstore: true }\n")
+	if err != nil || p.Signing.PublicKey != "keys/tenon.pub" || !p.Signing.Sigstore {
+		t.Fatalf("%+v %v", p.Signing, err)
+	}
+	if p, err := load("name: shop\n"); err != nil || p.Signing.PublicKey != "" {
+		t.Errorf("default %+v %v", p, err)
+	}
+	for _, c := range []struct{ y, want string }{
+		{"release:\n  signing: { key: x }\n", `"key"`},
+		{"release:\n  signing: { public-key: tenon.pub, sigstore: yes }\n", "want true or false"},
+		{"release:\n  signing: { sigstore: true }\n", "public-key"},
+	} {
+		if _, err := load(c.y); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: err %v, want %q", c.y, err, c.want)
+		}
+	}
+}

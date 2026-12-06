@@ -16,6 +16,7 @@ import (
 
 	"github.com/smxgit/tenon/internal/build"
 	"github.com/smxgit/tenon/internal/project"
+	"github.com/smxgit/tenon/internal/sign"
 )
 
 const releaseYAML = `release: { url: "https://example.com/dl/{{version}}" }
@@ -324,5 +325,86 @@ func TestReleaseNoArchives(t *testing.T) {
 		if strings.Contains(string(b), "tenon:archive") {
 			t.Errorf("%s names an archive", name)
 		}
+	}
+}
+
+// signedApp is releaseApp with a keyring committed and signing on; it
+// returns the directory and the private key's text.
+func signedApp(t *testing.T, repo string) (string, []byte) {
+	t.Helper()
+	dir := releaseApp(t, repo)
+	k, err := sign.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(dir, "tenon.pub"), sign.Ring{k.Public()}.Marshal(), 0o644)
+	y, _ := os.ReadFile(filepath.Join(dir, "tenon.yaml"))
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(string(y), `release: { url: "https://example.com/dl/{{version}}" }`,
+		`release: { url: "https://example.com/dl/{{version}}", signing: { public-key: tenon.pub } }`, 1)), 0o644)
+	cmd := exec.Command("git", "add", "tenon.pub")
+	cmd.Dir = dir
+	cmd.Run()
+	retag(t, dir)
+	return dir, k.Marshal()
+}
+
+func TestReleaseSigned(t *testing.T) {
+	dir, key := signedApp(t, "localhost:5000/app")
+	// A CI secret with CRLF line ends.
+	t.Setenv("RELEASE_SIGNING_KEY", strings.ReplaceAll(string(key), "\n", "\r\n"))
+	var out, errb strings.Builder
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &out, &errb); err != nil {
+		t.Fatalf("%v\n%s", err, errb.String())
+	}
+	dist := filepath.Join(dir, "dist")
+	sums, _ := os.ReadFile(filepath.Join(dist, "SHA256SUMS"))
+	sigb, err := os.ReadFile(filepath.Join(dist, "SHA256SUMS.sig"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sig sign.Signature
+	if err := json.Unmarshal(sigb, &sig); err != nil {
+		t.Fatal(err)
+	}
+	pub, _ := os.ReadFile(filepath.Join(dir, "tenon.pub"))
+	ring, _ := sign.ParseRing(pub)
+	if _, err := ring.Verify(sign.ContextSums, sums, sig); err != nil {
+		t.Errorf("SHA256SUMS.sig: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dist, "tenon.pub")); !bytes.Equal(b, pub) {
+		t.Error("dist/tenon.pub missing or different")
+	}
+	if strings.Contains(string(sums), "SHA256SUMS.sig") || strings.Contains(string(sums), "tenon.pub") {
+		t.Errorf("SHA256SUMS lists the signature or the keyring:\n%s", sums)
+	}
+	if !strings.Contains(out.String(), "SHA256SUMS.sig") {
+		t.Errorf("output:\n%s", out.String())
+	}
+}
+
+func TestReleaseSigningRefuses(t *testing.T) {
+	dir, key := signedApp(t, "localhost:5000/app")
+	t.Setenv("RELEASE_SIGNING_KEY", "")
+	release := func() error {
+		return run(context.Background(), []string{"release", "--dir", dir, "--offline", "--skip-audit"}, &strings.Builder{}, &strings.Builder{})
+	}
+	if err := release(); err == nil || !strings.Contains(err.Error(), "RELEASE_SIGNING_KEY") {
+		t.Errorf("no key: %v", err)
+	}
+	other, _ := sign.Generate()
+	t.Setenv("RELEASE_SIGNING_KEY", string(other.Marshal()))
+	if err := release(); err == nil || !strings.Contains(err.Error(), "not in tenon.pub") {
+		t.Errorf("foreign key: %v", err)
+	}
+	keyPath := filepath.Join(t.TempDir(), "k")
+	os.WriteFile(keyPath, key, 0o600)
+	k, _ := sign.ParsePrivate(key)
+	pub := k.Public()
+	pub.Retired = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	os.WriteFile(filepath.Join(dir, "tenon.pub"), sign.Ring{pub, other.Public()}.Marshal(), 0o644)
+	retag(t, dir)
+	err := run(context.Background(), []string{"release", "--dir", dir, "--offline", "--skip-audit", "--key", keyPath}, &strings.Builder{}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "retired") {
+		t.Errorf("retired key through --key: %v", err)
 	}
 }
