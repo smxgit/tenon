@@ -138,7 +138,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
 | Données | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL sur `database/sql` avec `?` partout, repositories générés (requêtes déduites du nom des méthodes, `//tenon:query`, pagination, verrou optimiste), transactions portées par le contexte avec rejeu, migrations embarquées avec empreintes et verrou, sessions en SQL |
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
-| Outils | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
+| Outils | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
 ## Commandes
 
@@ -160,7 +160,9 @@ La CLI est déclarée dans chaque projet par la directive `tool` du
 | `audit [--offline] [--format text\|sarif]` | Contrôle l'application avant sa livraison : `go.mod`, règles de sécurité de Tenon, govulncheck, assets front-end auprès d'OSV, secrets commités, licences, `doctor` |
 | `doctor [--profile prod]` | Contrôle la configuration d'un déploiement : version de Go, TLS, proxys de confiance, CSRF, niveau de log ; les valeurs requises absentes sont listées comme fournies au déploiement |
 | `build [--target os/arch] [--size-report]` | Écrit un binaire statique, dépouillé et reproductible dans `dist/` et contrôle le budget de taille |
-| `release [--push] [--release-url u]` | Construit toutes les cibles de `tenon.yaml` : archives, `SHA256SUMS`, SBOM et provenance, image OCI, paquets, manifestes d'installation et de déploiement |
+| `release [--push] [--release-url u] [--key f]` | Construit toutes les cibles de `tenon.yaml` : archives, `SHA256SUMS`, SBOM et provenance, image OCI, paquets, manifestes d'installation et de déploiement ; signée quand `release.signing` est défini |
+| `keys generate\|rotate` | Écrit la clé de signature des releases (`tenon.key`) et le trousseau public (`tenon.pub`), ou la renouvelle |
+| `verify [--key tenon.pub] [--image ref] [dir]` | Vérifie une release téléchargée ou une image : signature, empreintes, SBOM face aux binaires, provenance |
 | `ci` | Lance le pipeline : contrôle de la génération, vet, tests avec rapports, audit, build ; sur un tag en CI, release et publication |
 | `ci init --platform <nom>` | Écrit le fichier de CI d'une plateforme (github, gitlab, forgejo, bitbucket, azure, jenkins, circleci, woodpecker, shell) |
 | `version` | Affiche la version |
@@ -191,8 +193,31 @@ et le SHA-256 de chaque fichier livré ; toutes figurent dans
 `SHA256SUMS`, et `--push` rattache la SBOM de chaque plateforme à son
 image comme referrer OCI.
 
+Une release peut être signée avec une clé du projet. `tenon keys
+generate` écrit `tenon.key`, la clé privée, et `tenon.pub`, le trousseau
+public à commiter. La clé est hybride : Ed25519 et ML-DSA-65
+(post-quantique), et les deux signatures doivent être valides (ADR 0018).
+Avec `release.signing`, `tenon release` refuse de tourner sans la clé
+(`--key`, ou le secret `RELEASE_SIGNING_KEY`, que les tests ne voient
+jamais). Elle signe `SHA256SUMS` et l'index de l'image, et pousse la
+signature de l'image à côté d'elle. Chacun peut ensuite vérifier un
+téléchargement avec le trousseau du projet, jamais avec la copie livrée
+dans la release :
+
+```sh
+tenon verify --key tenon.pub ./shop-v1.2.0/
+tenon verify --key tenon.pub --image ghcr.io/acme/shop:v1.2.0
+```
+
+`tenon keys rotate` retire la clé courante et en ajoute une nouvelle ;
+les anciennes releases restent vérifiables. `release.signing.sigstore:
+true` signe aussi avec `cosign`, dont `tenon verify` signale les
+signatures sans leur faire confiance.
+
 ```yaml
-release: { url: "https://github.com/acme/shop/releases/download/{{version}}" }
+release:
+  url: "https://github.com/acme/shop/releases/download/{{version}}"
+  signing: { public-key: tenon.pub }
 build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, windows/amd64]
   outputs:
