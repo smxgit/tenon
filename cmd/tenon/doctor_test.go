@@ -66,3 +66,24 @@ func TestDoctorChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestDoctorOrphanKey(t *testing.T) {
+	r := doctorReport{Profiles: []string{"prod"}, TLSMode: "files", Unknown: []unknownKey{
+		{Key: "datasource.max-open-conns", Origin: "application-prod.yaml:3:19"},
+		{Var: "TENON_SERVER_TLS_ACME_EMAIL", Origin: "env TENON_SERVER_TLS_ACME_EMAIL"},
+		{Key: "foo.bar", Origin: "application.yaml:9:8"},
+	}}
+	var out bytes.Buffer
+	if !checkDoctor(r, &out) {
+		t.Error("unknown keys do not fail")
+	}
+	for _, want := range []string{
+		"FAIL  application-prod.yaml:3:19: unknown key datasource.max-open-conns: it belongs to mysql, pg or sqlite, none of which is installed (tenon add mysql, pg or sqlite)\n",
+		"FAIL  env TENON_SERVER_TLS_ACME_EMAIL: no configuration key matches this variable: it belongs to acme, which is not installed (tenon add acme)\n",
+		"FAIL  application.yaml:9:8: unknown key foo.bar\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+}

@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/smxgit/tenon/internal/catalog"
 )
 
 // doctorReport is what TENON_INSPECT=doctor prints.
@@ -24,6 +26,55 @@ type doctorReport struct {
 	TrustedProxies int      `json:"trusted_proxies"`
 	CSRFOff        bool     `json:"csrf_off"`
 	LogLevel       string   `json:"log_level"`
+	// Unknown are the keys and TENON_ variables no Bind consumed.
+	Unknown []unknownKey `json:"unknown"`
+}
+
+// unknownKey is a key (or variable) of the configuration the application
+// does not read.
+type unknownKey struct {
+	Key    string `json:"key"`
+	Var    string `json:"var"`
+	Origin string `json:"origin"`
+}
+
+// message is the error the application gives for it at startup.
+func (u unknownKey) message() string {
+	if u.Var != "" {
+		return u.Origin + ": no configuration key matches this variable"
+	}
+	return u.Origin + ": unknown key " + u.Key
+}
+
+// owners returns the modules, not built in, that read the key: it is
+// there because the module was removed, or never added.
+func (u unknownKey) owners() []string {
+	var out []string
+	for _, e := range catalog.All() {
+		if e.Wiring.Kind == catalog.Core {
+			continue
+		}
+		if slices.ContainsFunc(e.Keys, func(k catalog.Key) bool { return u.matches(k.Path) }) {
+			out = append(out, e.Name)
+		}
+	}
+	return out
+}
+
+func (u unknownKey) matches(path string) bool {
+	if u.Var != "" {
+		env := "TENON_" + strings.NewReplacer(".", "_", "-", "_").Replace(strings.ToUpper(path))
+		return u.Var == env || strings.HasPrefix(u.Var, env+"_")
+	}
+	return u.Key == path || strings.HasPrefix(u.Key, path+".") || strings.HasPrefix(path, u.Key+".")
+}
+
+// orList joins names as "a, b or c".
+func orList(names []string) string {
+	if len(names) == 1 {
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
 // doctorCmd runs tenon doctor: the Go version, then the configuration of
@@ -144,6 +195,16 @@ func checkDoctor(r doctorReport, w io.Writer) bool {
 	}
 	if r.LogLevel == "debug" {
 		fmt.Fprintln(w, "warn  log.level debug: logs may hold request details; use info in production")
+	}
+	for _, u := range r.Unknown {
+		switch owners := u.owners(); len(owners) {
+		case 0:
+			fail("%s", u.message())
+		case 1:
+			fail("%s: it belongs to %s, which is not installed (tenon add %s)", u.message(), owners[0], owners[0])
+		default:
+			fail("%s: it belongs to %s, none of which is installed (tenon add %s)", u.message(), orList(owners), orList(owners))
+		}
 	}
 	if len(r.Missing) > 0 {
 		fmt.Fprintf(w, "info  provided at deploy time: %s\n", strings.Join(r.Missing, ", "))
