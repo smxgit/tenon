@@ -138,9 +138,17 @@ TENON_PROFILE=dev go run ./examples/crud
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
 | Données | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL sur `database/sql` avec `?` partout, repositories générés (requêtes déduites du nom des méthodes, `//tenon:query`, pagination, verrou optimiste), transactions portées par le contexte avec rejeu, migrations embarquées avec empreintes et verrou, sessions en SQL |
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
-| Outils | `cmd/tenon` | `new`, `dev`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
+| Outils | `cmd/tenon` | `new`, `dev`, `build`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
 
 ## Déploiement
+
+`tenon build` écrit dans `dist/<os>_<arch>/` un binaire statique,
+dépouillé et reproductible, pour cette machine ou une autre cible, et
+contrôle le budget de taille de `tenon.yaml` :
+
+```sh
+go tool tenon build --target linux/arm64 --size-report
+```
 
 La configuration choisit le mode TLS dans `server.tls.mode` :
 

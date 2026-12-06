@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,22 +49,8 @@ func SizeReport(ctx context.Context, p *project.Project, t project.Target) ([]Pa
 		}
 		return nil, err
 	}
-	sizes := map[string]int64{}
-	sc := bufio.NewScanner(&out)
-	sc.Buffer(nil, 1<<20)
-	for sc.Scan() {
-		// address size type name; undefined symbols have no address.
-		f := strings.Fields(sc.Text())
-		if len(f) < 4 || f[2] == "U" {
-			continue
-		}
-		n, err := strconv.ParseInt(f[1], 10, 64)
-		if err != nil || n <= 0 {
-			continue
-		}
-		sizes[packageOf(strings.Join(f[3:], " "))] += n
-	}
-	if err := sc.Err(); err != nil {
+	sizes, err := parseNM(&out)
+	if err != nil {
 		return nil, err
 	}
 	rep := make([]PackageSize, 0, len(sizes))
@@ -91,4 +78,26 @@ func packageOf(sym string) string {
 		return sym[:slash+dot]
 	}
 	return runtimeData
+}
+
+// parseNM sums the output of go tool nm -size by package. It counts what
+// takes room in the file: BSS symbols (B, b) are memory set aside at
+// start, undefined ones (U) live in other libraries.
+func parseNM(r io.Reader) (map[string]int64, error) {
+	sizes := map[string]int64{}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		// address size type name; undefined symbols have no address.
+		f := strings.Fields(sc.Text())
+		if len(f) < 4 || f[2] == "U" || f[2] == "B" || f[2] == "b" {
+			continue
+		}
+		n, err := strconv.ParseInt(f[1], 10, 64)
+		if err != nil || n <= 0 {
+			continue
+		}
+		sizes[packageOf(strings.Join(f[3:], " "))] += n
+	}
+	return sizes, sc.Err()
 }

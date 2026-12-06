@@ -2,7 +2,9 @@ package build
 
 import (
 	"context"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/smxgit/tenon/internal/project"
@@ -50,5 +52,26 @@ func TestSizeReport(t *testing.T) {
 				}
 			}
 		}))
+	}
+}
+
+func TestParseNM(t *testing.T) {
+	// BSS symbols (B, b) are memory set aside at start: no bytes in the
+	// file. Undefined symbols (U) have no address.
+	nm := `100dc39a0   33554432 B crypto/internal/fips140/drbg.memory
+10067eb20    4608096 R runtime.pclntab
+100001000        100 T main.main
+100002000         50 t main.helper
+100003000         20 b main.counter
+         4294971392 U _write
+100004000         30 D type:*main.T
+`
+	got, err := parseNM(strings.NewReader(nm))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{"runtime": 4608096, "main": 150, runtimeData: 30}
+	if !maps.Equal(got, want) {
+		t.Errorf("parseNM = %v, want %v", got, want)
 	}
 }

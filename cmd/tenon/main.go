@@ -25,12 +25,15 @@ import (
 	"os/signal"
 	"path"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"syscall"
 
+	"github.com/smxgit/tenon/internal/build"
 	"github.com/smxgit/tenon/internal/devrun"
 	"github.com/smxgit/tenon/internal/gen"
+	"github.com/smxgit/tenon/internal/project"
 	"github.com/smxgit/tenon/internal/scaffold"
 )
 
@@ -48,6 +51,7 @@ func main() {
 const usage = `Usage: tenon <command> [arguments]
 
 Commands:
+  build     write a minimal, reproducible binary (tenon.yaml)
   cert      install the local CA for server.tls.mode local
   config    print the resolved configuration and where each value comes from
   dev       run the application with rebuild and browser reload
@@ -69,6 +73,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return flag.ErrHelp
 	}
 	switch args[0] {
+	case "build":
+		return buildCmd(ctx, args[1:], stdout, stderr)
 	case "cert":
 		return certCmd(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "dev":
@@ -319,5 +325,80 @@ Options:
 	fmt.Fprintf(stdout, "\nMount it in wire (main.go), after a.Database:\n\n\t%s\n\n"+
 		"The migration runs at the next start with data.migrate-on-start (the dev\n"+
 		"profile of tenon new), or with: go tool tenon migrate up\n", scaffold.MountLine(r.Name))
+	return nil
+}
+
+func buildCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("tenon build", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dir := fs.String("dir", ".", "the module of the application")
+	target := fs.String("target", "", "os/arch[/variant] to build for, such as linux/arm64 or linux/arm/v7\n(default: this machine)")
+	out := fs.String("out", "dist", "the output directory, relative to the module")
+	sizeReport := fs.Bool("size-report", false, "also print the size of each package")
+	fs.Usage = func() {
+		fmt.Fprint(stderr, `Usage: tenon build [options]
+
+Writes a static, stripped, reproducible binary of the application to
+dist/<os>_<arch>/, and checks build.max-size of tenon.yaml.
+
+Options:
+`)
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		fs.Usage()
+		return fmt.Errorf("tenon build: unexpected argument %q", fs.Arg(0))
+	}
+	p, err := project.Load(*dir)
+	if err != nil {
+		return err
+	}
+	t := project.Target{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	if *target != "" {
+		if t, err = project.ParseTarget(*target); err != nil {
+			return err
+		}
+	}
+	outDir := *out
+	if !filepath.IsAbs(outDir) {
+		outDir = filepath.Join(p.Dir, outDir)
+	}
+	r, err := build.Binary(ctx, p, t, outDir)
+	if err != nil {
+		return err
+	}
+	shown := r.Path
+	if rel, err := filepath.Rel(p.Dir, r.Path); err == nil {
+		shown = rel
+	}
+	line := fmt.Sprintf("%s  %s", shown, project.FormatSize(r.Size))
+	if p.Build.MaxSize > 0 {
+		line += fmt.Sprintf("  (budget %s)", project.FormatSize(p.Build.MaxSize))
+	}
+	fmt.Fprintln(stdout, line)
+	if *sizeReport {
+		rep, err := build.SizeReport(ctx, p, t)
+		if err != nil {
+			return err
+		}
+		var total int64
+		for i, ps := range rep {
+			total += ps.Size
+			if i < 30 {
+				fmt.Fprintf(stdout, "%10s  %s\n", project.FormatSize(ps.Size), ps.Package)
+			}
+		}
+		if len(rep) > 30 {
+			fmt.Fprintf(stdout, "%10s  (%d more packages)\n", "", len(rep)-30)
+		}
+		fmt.Fprintf(stdout, "%10s  total, with symbols\n", project.FormatSize(total))
+	}
+	if p.Build.MaxSize > 0 && r.Size > p.Build.MaxSize {
+		return fmt.Errorf("%s: %s > %s, the budget of build.max-size in tenon.yaml",
+			shown, project.FormatSize(r.Size), project.FormatSize(p.Build.MaxSize))
+	}
 	return nil
 }
