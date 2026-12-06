@@ -325,3 +325,74 @@ func TestExitedShowsInUI(t *testing.T) {
 		t.Errorf("top bar does not say the application exited")
 	}
 }
+
+const appTest = `package main
+
+import "testing"
+
+func TestLayout(t *testing.T) {
+	if layout(nil) == nil {
+		t.Fatal("no layout")
+	}
+}
+`
+
+func startDev(t *testing.T, o Options) client {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	addr := make(chan net.Addr, 1)
+	done := make(chan error, 1)
+	o.Addr, o.Output, o.Log = "127.0.0.1:0", io.Discard, slog.New(slog.DiscardHandler)
+	o.OnListen = func(a net.Addr) { addr <- a }
+	go func() { done <- Run(ctx, o) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Run = %v", err)
+		}
+	})
+	return client{t: t, base: "http://" + (<-addr).String()}
+}
+
+func TestContinuousTests(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a real application")
+	}
+	dir := newProject(t)
+	writeFile(t, dir, "main_test.go", appTest)
+	c := startDev(t, Options{Dir: dir, Tests: true})
+	_, body := c.eventuallyAt("/_tenon/tests", "1 passed")
+	if !strings.Contains(body, "%") {
+		t.Errorf("no coverage on the tests page:\n%s", body)
+	}
+	writeFile(t, dir, "broken_test.go", "package main\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { t.Fatal(\"broken on purpose\") }\n")
+	_, body = c.eventuallyAt("/_tenon/tests", "TestBroken")
+	if !strings.Contains(body, "broken on purpose") {
+		t.Errorf("failure output missing:\n%s", body)
+	}
+	c.eventuallyAt("/_tenon/", "Tests: 1 failed")
+}
+
+func TestNoTestsOption(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a real application")
+	}
+	dir := newProject(t)
+	writeFile(t, dir, "main_test.go", appTest)
+	c := startDev(t, Options{Dir: dir})
+	c.eventuallyAt("/_tenon/", "Build ok")
+	time.Sleep(3 * time.Second)
+	if _, body := c.get("/_tenon/tests"); !strings.Contains(body, "Continuous tests are off") {
+		t.Errorf("tests page:\n%s", body)
+	}
+}
+
+func TestInstanceEnvDropsEditor(t *testing.T) {
+	t.Setenv("TENON_EDITOR", "idea://open?file={file}")
+	r := &runner{}
+	for _, kv := range r.env(&instance{appSock: "a", mgmtSock: "m"}) {
+		if strings.HasPrefix(kv, "TENON_EDITOR=") {
+			t.Error("the application gets TENON_EDITOR")
+		}
+	}
+}

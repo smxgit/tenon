@@ -24,6 +24,7 @@ import (
 
 	"github.com/smxgit/tenon/internal/devbuild"
 	"github.com/smxgit/tenon/internal/devproxy"
+	"github.com/smxgit/tenon/internal/devtest"
 	"github.com/smxgit/tenon/internal/devui"
 	"github.com/smxgit/tenon/internal/gen"
 	"github.com/smxgit/tenon/internal/watch"
@@ -57,6 +58,13 @@ type Options struct {
 	OnSwitch func(took time.Duration)
 	// Audit, if set, runs the audit for the Dev UI's Audit page.
 	Audit func(ctx context.Context) (string, error)
+	// Tests runs the affected tests after each change that goes live.
+	Tests bool
+	// TestRace runs them with the race detector.
+	TestRace bool
+	// Editor is the URL template that opens a file in the editor, with
+	// {file} and {line}, from TENON_EDITOR; "" means VS Code.
+	Editor string
 }
 
 // Run serves the project until ctx ends.
@@ -66,6 +74,8 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 	defer r.cleanup()
+	r.ctx = ctx
+	defer r.stopTests() // before cleanup removes the coverage profile
 	ln, err := net.Listen("tcp", r.o.Addr)
 	if err != nil {
 		return err
@@ -73,7 +83,9 @@ func Run(ctx context.Context, o Options) error {
 	r.ui = devui.New(devui.Options{
 		Name: r.appName(), Profile: r.profile(), Addr: ln.Addr().String(),
 		Dir: r.dir, Pkg: r.o.Pkg, App: devui.SocketApp(r.mgmtSocket), Audit: r.o.Audit,
+		Editor: r.o.Editor, Module: r.modulePath(), RunAll: r.runAll,
 	})
+	r.ui.SetTests(devui.TestState{Off: !r.o.Tests})
 	r.proxy.SetUI(r.ui)
 	srv := &http.Server{Handler: r.proxy, ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
@@ -109,6 +121,14 @@ type runner struct {
 	root  *os.Root
 	proxy *devproxy.Proxy
 	ui    *devui.UI // nil until Run listens
+	ctx   context.Context
+
+	testMu     sync.Mutex
+	testCancel context.CancelFunc
+	testDone   chan struct{}
+	lastTests  *devtest.Result
+	lastAt     time.Time
+	coverage   devtest.Coverage
 	// generated is the slash path, relative to dir, of the Tailwind
 	// output: the watcher skips it so that writing it does not start
 	// another cycle.
@@ -192,6 +212,9 @@ func (r *runner) cleanup() {
 // cycle rebuilds and restarts for a batch of changes (nil: the first build).
 func (r *runner) cycle(ctx context.Context, batch []watch.Change) {
 	start := time.Now()
+	if batch == nil || hasKind(batch, watch.Go, watch.Templ) {
+		r.cancelTests() // the build needs the CPU; the next run replaces it
+	}
 	if err := r.build(ctx, batch); err != nil {
 		if ctx.Err() != nil {
 			return
@@ -224,6 +247,7 @@ func (r *runner) cycle(ctx context.Context, batch []watch.Change) {
 	if r.o.OnSwitch != nil {
 		r.o.OnSwitch(took)
 	}
+	r.testBatch(batch)
 	if prev != nil {
 		go prev.stop()
 	}
@@ -361,7 +385,9 @@ func (r *runner) start(ctx context.Context) (*instance, error) {
 // env builds the instance environment: the caller's, then Options.Env, then
 // the dev mode addresses, which always win.
 func (r *runner) env(in *instance) []string {
-	env := append(os.Environ(), r.o.Env...)
+	// TENON_EDITOR is for tenon dev: the application refuses unknown
+	// TENON_ variables.
+	env := slices.DeleteFunc(append(os.Environ(), r.o.Env...), func(kv string) bool { return strings.HasPrefix(kv, "TENON_EDITOR=") })
 	hasProfile := slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "TENON_PROFILE=") })
 	if !hasProfile {
 		env = append(env, "TENON_PROFILE=dev")
@@ -541,18 +567,25 @@ func (r *runner) mgmtSocket() string {
 	return r.current.mgmtSock
 }
 
-// appName is the last element of the module path, from go.mod.
+// appName is the last element of the module path.
 func (r *runner) appName() string {
+	if mod := r.modulePath(); mod != "" {
+		return path.Base(mod)
+	}
+	return filepath.Base(r.dir)
+}
+
+// modulePath is the module path from go.mod, "" when unknown.
+func (r *runner) modulePath() string {
 	b, err := os.ReadFile(filepath.Join(r.dir, "go.mod"))
 	if err == nil {
 		for line := range strings.Lines(string(b)) {
 			if mod, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
-				mod = strings.Trim(strings.TrimSpace(mod), `"`)
-				return path.Base(mod)
+				return strings.Trim(strings.TrimSpace(mod), `"`)
 			}
 		}
 	}
-	return filepath.Base(r.dir)
+	return ""
 }
 
 // profile is TENON_PROFILE as the instances get it.

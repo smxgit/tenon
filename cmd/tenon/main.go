@@ -178,12 +178,17 @@ func dev(ctx context.Context, args []string, stderr io.Writer) error {
 	dir := fs.String("dir", ".", "project directory (the module root)")
 	tailwind := fs.String("tailwind", "", `command that rebuilds the stylesheet, such as "tailwindcss -i in.css -o static/app.css"`)
 	quiet := fs.Bool("q", false, "log only errors")
+	noTests := fs.Bool("no-tests", false, "do not run the affected tests after each change")
+	testRace := fs.Bool("test-race", false, "run the tests with the race detector")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, "Usage: tenon dev [options] [-- KEY=value ...]\n\n"+
 			"Rebuilds and restarts the application on every change behind a stable\n"+
 			"proxy, reloads the browser, and shows build errors in the page. The\n"+
 			"Dev UI, at /_tenon/ on the same address, shows routes, configuration,\n"+
-			"migrations, modules and the audit; it answers only this machine.\n"+
+			"migrations, modules, tests with coverage and the audit; it answers\n"+
+			"only this machine. After each change that goes live, the affected\n"+
+			"tests run. TENON_EDITOR sets the link that opens a file at a line,\n"+
+			"such as idea://open?file={file}&line={line} (default: VS Code).\n"+
 			"Arguments after -- are added to the application's environment.\n\nOptions:\n")
 		fs.PrintDefaults()
 	}
@@ -204,6 +209,7 @@ func dev(ctx context.Context, args []string, stderr io.Writer) error {
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	o := devrun.Options{
 		Dir: *dir, Pkg: *pkg, Addr: *addr, Env: env, Log: log,
+		Tests: !*noTests, TestRace: *testRace, Editor: os.Getenv("TENON_EDITOR"),
 		Audit: func(ctx context.Context) (string, error) {
 			var buf bytes.Buffer
 			err := auditCmd(ctx, []string{"--offline", "--dir", *dir}, &buf, &buf)
