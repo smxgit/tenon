@@ -167,6 +167,14 @@ func testResource(t *testing.T, db string) {
 	if _, err := WriteResource(Resource{Dir: o.Dir, Name: "BlogPost", Fields: []string{"title:string"}}); err == nil {
 		t.Error("a second BlogPost was written")
 	}
+	// A resource without time fields still has created_at and updated_at.
+	if _, err := WriteResource(Resource{Dir: o.Dir, Name: "Tag", Fields: []string{"label:string"}}); err != nil {
+		t.Fatalf("WriteResource Tag: %v", err)
+	}
+	src, _ = os.ReadFile(main)
+	if err := os.WriteFile(main, []byte(strings.Replace(string(src), MountLine("BlogPost"), MountLine("BlogPost")+"\n\t"+MountLine("Tag"), 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{{"go", "vet", "./..."}, {"go", "test", "-count=1", "./..."}} {
 		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Dir = o.Dir
