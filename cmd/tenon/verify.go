@@ -528,7 +528,7 @@ func (v *verifier) imageSignature(ctx context.Context, client *oci.Client, repo 
 	}
 	why := "no signature referrer"
 	for _, d := range refs {
-		if d.ArtifactType != sign.MediaType {
+		if d.ArtifactType != sign.ArtifactType && d.ArtifactType != sign.MediaType {
 			continue
 		}
 		b, err := client.Artifact(ctx, repo, d.Digest)
