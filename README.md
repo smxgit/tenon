@@ -152,10 +152,10 @@ The CLI is declared in each project with the `tool` directive of
 | `config [--profile p]` | Print the resolved configuration and where each value comes from, secrets masked |
 | `migrate up\|down\|status` | Apply, revert or list the database migrations |
 | `cert install\|uninstall\|path` | Manage the local development CA (`server.tls.mode: local`) |
-| `audit [--offline] [--format text\|sarif]` | Check the application before it ships: `go.mod`, Tenon's security rules, govulncheck, front-end assets against OSV, committed secrets, licences, `doctor` |
+| `audit [--offline] [--format text\|sarif] [--binary f]` | Check the application before it ships: `go.mod`, Tenon's security rules, govulncheck, front-end assets against OSV, committed secrets, licences, `doctor`; `--binary` re-audits a shipped binary or its `.vulns` summary |
 | `doctor [--profile prod]` | Check the configuration a deployment uses: Go version, TLS, trusted proxies, CSRF, log level; required values left unset are listed as provided at deploy time |
 | `build [--target os/arch] [--size-report]` | Write a static, stripped, reproducible binary to `dist/` and check the size budget |
-| `release [--push] [--release-url u] [--key f]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, SBOMs and provenance, OCI image, packages, installer and deployment manifests; signed when `release.signing` is set |
+| `release [--push] [--release-url u] [--key f]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, SBOMs, provenance and govulncheck summaries, OCI image, packages, installer and deployment manifests; signed when `release.signing` is set |
 | `keys generate\|rotate` | Write the release signing key (`tenon.key`) and the public keyring (`tenon.pub`), or rotate it |
 | `verify [--key tenon.pub] [--image ref] [dir]` | Check a downloaded release or an image: signature, sums, SBOMs against the binaries, provenance |
 | `ci` | Run the pipeline: generation check, vet, tests with reports, audit, build; on a CI tag, release and publish |
@@ -228,6 +228,16 @@ publishes the release with its assets; `release.url` then defaults to
 the forge. `tenon ci init --platform github` (or `gitlab`, `forgejo`,
 `bitbucket`, `azure`, `jenkins`, `circleci`, `woodpecker`, `shell`)
 writes a CI file that only runs `go tool tenon ci`.
+
+A release goes on running after it ships, and new vulnerabilities keep
+being published. Each release therefore ships a govulncheck summary per
+target (`<name>_<ver>_<os>_<arch>.vulns`) that `tenon audit --binary`
+checks again at any time. On a scheduled pipeline, `tenon ci` only
+audits the latest `v*` tag; the GitHub and Forgejo files run it daily,
+and on GitLab a pipeline schedule does. The signing key reaches tag jobs
+only: the GitHub and Forgejo files map `RELEASE_SIGNING_KEY` on tags,
+and on GitLab it is a protected variable scoped to the `release`
+environment, which only the tag job uses.
 
 `tenon audit` blocks the pipeline and `tenon release` on a finding:
 

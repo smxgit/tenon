@@ -15,6 +15,9 @@ type Env struct {
 	Platform string
 	// Tag is set on a tag pipeline, Branch on a branch one.
 	Tag, Branch, Commit string
+	// Scheduled is set on a scheduled pipeline (GitHub, Forgejo, GitLab):
+	// tenon ci then audits the latest release.
+	Scheduled bool
 	// Repository is owner/name, or group/project on GitLab.
 	Repository string
 	// ServerURL is the forge's web address, APIURL its API.
@@ -69,7 +72,8 @@ func Detect(getenv func(string) string) Env {
 		e = Env{Platform: "gitlab", Tag: getenv("CI_COMMIT_TAG"), Branch: getenv("CI_COMMIT_BRANCH"), Commit: getenv("CI_COMMIT_SHA"),
 			Repository: getenv("CI_PROJECT_PATH"), ProjectID: getenv("CI_PROJECT_ID"), ServerURL: getenv("CI_SERVER_URL"),
 			APIURL: getenv("CI_API_V4_URL"), Token: getenv("CI_JOB_TOKEN"), Registry: getenv("CI_REGISTRY"),
-			RegistryUser: getenv("CI_REGISTRY_USER"), RegistryPassword: getenv("CI_REGISTRY_PASSWORD")}
+			RegistryUser: getenv("CI_REGISTRY_USER"), RegistryPassword: getenv("CI_REGISTRY_PASSWORD"),
+			Scheduled: getenv("CI_PIPELINE_SOURCE") == "schedule"}
 	case getenv("CI") == "woodpecker":
 		e = Env{Platform: "woodpecker", Tag: getenv("CI_COMMIT_TAG"), Branch: getenv("CI_COMMIT_BRANCH"), Commit: getenv("CI_COMMIT_SHA"),
 			Repository: getenv("CI_REPO")}
@@ -139,7 +143,8 @@ func runURL(platform string, getenv func(string) string) string {
 
 // actions reads the variables GitHub Actions and Forgejo Actions share.
 func actions(getenv func(string) string, platform string) Env {
-	e := Env{Platform: platform, Commit: getenv("GITHUB_SHA"), Repository: getenv("GITHUB_REPOSITORY"), ServerURL: getenv("GITHUB_SERVER_URL")}
+	e := Env{Platform: platform, Commit: getenv("GITHUB_SHA"), Repository: getenv("GITHUB_REPOSITORY"), ServerURL: getenv("GITHUB_SERVER_URL"),
+		Scheduled: getenv("GITHUB_EVENT_NAME") == "schedule"}
 	e.Tag, e.Branch = ref(getenv("GITHUB_REF"))
 	if e.Tag == "" && e.Branch == "" {
 		switch getenv("GITHUB_REF_TYPE") {

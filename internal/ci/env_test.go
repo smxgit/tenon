@@ -80,3 +80,22 @@ func TestRunURL(t *testing.T) {
 		}
 	}
 }
+
+func TestDetectScheduled(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"github schedule", map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main"}, true},
+		{"github push", map[string]string{"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"}, false},
+		{"forgejo schedule", map[string]string{"FORGEJO_ACTIONS": "true", "GITHUB_EVENT_NAME": "schedule"}, true},
+		{"gitlab schedule", map[string]string{"GITLAB_CI": "true", "CI_PIPELINE_SOURCE": "schedule"}, true},
+		{"gitlab push", map[string]string{"GITLAB_CI": "true", "CI_PIPELINE_SOURCE": "push"}, false},
+		{"local", map[string]string{"GITHUB_EVENT_NAME": "schedule"}, false},
+	} {
+		if got := Detect(func(k string) string { return c.env[k] }).Scheduled; got != c.want {
+			t.Errorf("%s: Scheduled %v", c.name, got)
+		}
+	}
+}

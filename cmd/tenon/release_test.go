@@ -399,6 +399,9 @@ func TestReleaseSigned(t *testing.T) {
 		t.Fatalf("%v\n%s", err, errb.String())
 	}
 	dist := filepath.Join(dir, "dist")
+	if m, _ := filepath.Glob(filepath.Join(dist, "*.vulns")); len(m) > 0 || !strings.Contains(out.String(), "skipped the .vulns summaries (--offline)") {
+		t.Errorf("offline release: summaries %v, output:\n%s", m, out.String())
+	}
 	sums, _ := os.ReadFile(filepath.Join(dist, "SHA256SUMS"))
 	sigb, err := os.ReadFile(filepath.Join(dist, "SHA256SUMS.sig"))
 	if err != nil {
@@ -532,5 +535,34 @@ func TestReleaseSigstore(t *testing.T) {
 	vout, err := verify("--key", pub, dist)
 	if err != nil || !strings.Contains(vout, "info SHA256SUMS.cosign.bundle: present, not checked (tenon trusts only the project key)") {
 		t.Errorf("verify: %v\n%s", err, vout)
+	}
+}
+
+// TestReleaseVulns: an online release ships a govulncheck summary per
+// target, listed in SHA256SUMS and the provenance, and verifies.
+func TestReleaseVulns(t *testing.T) {
+	dir, key := signedApp(t, "localhost:5000/app")
+	t.Setenv("RELEASE_SIGNING_KEY", string(key))
+	var out, errb strings.Builder
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--skip-audit"}, &out, &errb); err != nil {
+		t.Fatalf("%v\n%s", err, errb.String())
+	}
+	dist := filepath.Join(dir, "dist")
+	sums, _ := os.ReadFile(filepath.Join(dist, "SHA256SUMS"))
+	prov, _ := os.ReadFile(filepath.Join(dist, "app_1.0.0.intoto.json"))
+	for _, name := range []string{"app_1.0.0_linux_amd64.vulns", "app_1.0.0_windows_amd64.vulns"} {
+		b, err := os.ReadFile(filepath.Join(dist, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(b), `{"name":"govulncheck-extract"`) {
+			t.Errorf("%s starts with %.40q", name, b)
+		}
+		if !strings.Contains(string(sums), "  "+name+"\n") || !strings.Contains(string(prov), `"`+name+`"`) {
+			t.Errorf("%s not in SHA256SUMS or the provenance", name)
+		}
+	}
+	if got, err := verify("--key", filepath.Join(dir, "tenon.pub"), dist); err != nil {
+		t.Errorf("verify: %v\n%s", err, got)
 	}
 }

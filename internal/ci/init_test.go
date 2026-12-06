@@ -71,3 +71,24 @@ func containsAny(s string, subs []string) bool {
 	}
 	return false
 }
+
+// TestTemplatesScheduleAndKey: GitHub and Forgejo run a daily audit and
+// map the signing key on tags only; GitLab documents both.
+func TestTemplatesScheduleAndKey(t *testing.T) {
+	key := "RELEASE_SIGNING_KEY: ${{ startsWith(github.ref, 'refs/tags/') && secrets.RELEASE_SIGNING_KEY || '' }}"
+	for _, name := range []string{"github.yml", "forgejo.yml"} {
+		b, _ := templates.ReadFile("templates/" + name)
+		for _, want := range []string{"  schedule:\n    - cron: \"23 4 * * *\"", key} {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+	b, _ := templates.ReadFile("templates/gitlab.yml")
+	for _, want := range []string{"RELEASE_SIGNING_KEY", "protected", "Pipeline schedules", "environment: release", "scoped to the release environment",
+		"if: $CI_COMMIT_TAG\n", "if: $CI_COMMIT_TAG == null"} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("gitlab.yml lacks %q", want)
+		}
+	}
+}

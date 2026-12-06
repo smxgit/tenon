@@ -31,6 +31,9 @@ type auditOptions struct {
 	// receives it when set.
 	SARIF    string
 	SARIFOut io.Writer
+	// Binary, when set, is a shipped binary or its .vulns summary: only
+	// govulncheck runs, on it.
+	Binary string
 	// HTTP queries OSV, at OSV (default audit.OSV).
 	HTTP *http.Client
 	OSV  string
@@ -42,6 +45,7 @@ func auditCmd(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	dir := fs.String("dir", ".", "the module of the application")
 	offline := fs.Bool("offline", false, "skip the checks that need the network: govulncheck and OSV (warnings)")
 	format := fs.String("format", "text", "text, or sarif: SARIF 2.1.0 on the standard output, the report on the error output")
+	binary := fs.String("binary", "", "re-audit a shipped binary or its .vulns summary with govulncheck only, against the database of the project in --dir if any")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, "Usage: tenon audit [options]\n\n"+
 			"Checks the application before it ships: go.mod and go.sum, Tenon's\n"+
@@ -57,7 +61,7 @@ func auditCmd(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		fs.Usage()
 		return fmt.Errorf("tenon audit: unexpected argument %q", fs.Arg(0))
 	}
-	o := auditOptions{Dir: *dir, Offline: *offline}
+	o := auditOptions{Dir: *dir, Offline: *offline, Binary: *binary}
 	switch *format {
 	case "text":
 	case "sarif":
@@ -65,8 +69,34 @@ func auditCmd(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	default:
 		return fmt.Errorf("tenon audit: --format %q: want text or sarif", *format)
 	}
+	if o.Binary != "" {
+		return auditBinary(ctx, o, stdout)
+	}
 	_, err := runAudit(ctx, o, stdout)
 	return err
+}
+
+// auditBinary runs govulncheck on o.Binary, with the vulnerability
+// database and fail-on of the project in o.Dir, or the defaults when
+// o.Dir holds no Go module.
+func auditBinary(ctx context.Context, o auditOptions, w io.Writer) error {
+	db, failOn := "", "reachable"
+	if _, err := os.Stat(filepath.Join(o.Dir, "go.mod")); err == nil {
+		p, err := project.Load(o.Dir)
+		if err != nil {
+			return err
+		}
+		db, failOn = p.Audit.VulnDB, p.Audit.FailOn
+	}
+	fmt.Fprintf(w, "== audit: vulns of %s\n", o.Binary)
+	fs, err := audit.BinaryVulns(ctx, o.Binary, db, failOn)
+	if err != nil {
+		return fmt.Errorf("tenon audit: %w", err)
+	}
+	if err := writeSARIF(o, []string{"vulns"}, fs); err != nil {
+		return err
+	}
+	return report(fs, w)
 }
 
 // runAudit runs every check, prints the findings to w, writes the SARIF
@@ -166,7 +196,7 @@ func runAudit(ctx context.Context, o auditOptions, w io.Writer) ([]audit.Finding
 		add(doctorFindings(ctx, dir, "./"+path.Clean(filepath.ToSlash(p.Build.Main)), w)...)
 	}
 
-	if err := writeSARIF(o, all); err != nil {
+	if err := writeSARIF(o, auditChecks, all); err != nil {
 		return all, err
 	}
 	return all, report(all, w)
@@ -230,9 +260,9 @@ func doctorFindings(ctx context.Context, dir, pkg string, w io.Writer) []audit.F
 	return fs
 }
 
-func writeSARIF(o auditOptions, fs []audit.Finding) error {
+func writeSARIF(o auditOptions, checks []string, fs []audit.Finding) error {
 	var b bytes.Buffer
-	if err := audit.SARIF(&b, auditChecks, fs, version()); err != nil {
+	if err := audit.SARIF(&b, checks, fs, version()); err != nil {
 		return err
 	}
 	if o.SARIFOut != nil {

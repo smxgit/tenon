@@ -241,6 +241,15 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 			shipped = append(shipped, path)
 		}
 	}
+	if opts.Offline {
+		fmt.Fprintln(stdout, "skipped the .vulns summaries (--offline)")
+	} else {
+		files, err := writeVulnSummaries(ctx, p, bins, version, outDir)
+		if err != nil {
+			return nil, err
+		}
+		shipped = append(shipped, files...)
+	}
 	sboms, err := writeSBOMs(ctx, p, bins, archives, mtime, outDir)
 	if err != nil {
 		return nil, err
@@ -604,4 +613,33 @@ func scanImage(p *project.Project, bins []build.Result, outDir string) error {
 		}
 	}
 	return nil
+}
+
+// writeVulnSummaries writes <name>_<ver>_<os>_<arch>.vulns for each
+// binary: govulncheck's summary of an unstripped build of the same
+// target, which tenon audit --binary re-audits as new vulnerabilities
+// are published.
+func writeVulnSummaries(ctx context.Context, p *project.Project, bins []build.Result, version, outDir string) ([]string, error) {
+	tmp, err := os.MkdirTemp("", "tenon-vulns-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	var files []string
+	for _, b := range bins {
+		bin := filepath.Join(tmp, b.Target.Dir(), build.FileName(p.Name, b.Target))
+		if err := build.Unstripped(ctx, p, b.Target, bin); err != nil {
+			return nil, fmt.Errorf("%s: unstripped build: %w", b.Target, err)
+		}
+		var buf bytes.Buffer
+		if err := audit.Extract(ctx, bin, &buf); err != nil {
+			return nil, err
+		}
+		path := filepath.Join(outDir, fmt.Sprintf("%s_%s_%s.vulns", p.Name, strings.TrimPrefix(version, "v"), b.Target.Dir()))
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			return nil, err
+		}
+		files = append(files, path)
+	}
+	return files, nil
 }

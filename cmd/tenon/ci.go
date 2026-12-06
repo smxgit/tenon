@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -11,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/smxgit/tenon/internal/build"
@@ -82,15 +86,19 @@ func runCI(ctx context.Context, o ciOptions, stdout, stderr io.Writer) error {
 		return err
 	}
 	step := func(name string) { fmt.Fprintf(stdout, "== %s\n", name) }
+	outDir := o.Out
+	if !filepath.IsAbs(outDir) {
+		outDir = filepath.Join(p.Dir, outDir)
+	}
+	if o.Env.Scheduled {
+		fmt.Fprintf(stdout, "tenon ci on %s, scheduled\n", o.Env.Platform)
+		return scheduledAudit(ctx, p.Dir, o.Offline, filepath.Join(outDir, "reports", "audit.sarif"), stdout)
+	}
 	switch e := o.Env; {
 	case e.Platform != "" && e.Tag != "":
 		fmt.Fprintf(stdout, "tenon ci on %s, tag %s\n", e.Platform, e.Tag)
 	case e.Platform != "":
 		fmt.Fprintf(stdout, "tenon ci on %s, branch %s\n", e.Platform, e.Branch)
-	}
-	outDir := o.Out
-	if !filepath.IsAbs(outDir) {
-		outDir = filepath.Join(p.Dir, outDir)
 	}
 
 	step("generate --check")
@@ -328,4 +336,154 @@ Options:
 	}
 	fmt.Fprintln(stdout, "wrote", path)
 	return nil
+}
+
+// scheduledAudit audits the latest v* tag of the repository holding dir:
+// the release people run, against today's vulnerabilities. The tag is
+// checked out in a temporary worktree, and the audit runs in the same
+// subdirectory of it as dir. Without a v* tag, dir itself is audited.
+func scheduledAudit(ctx context.Context, dir string, offline bool, sarif string, stdout io.Writer) error {
+	gitOut := func(dir string, args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = dir
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		b, err := cmd.Output()
+		if err != nil {
+			return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	tags, err := gitOut(dir, "tag", "--list", "v*")
+	if err != nil {
+		return err
+	}
+	tag := latestRelease(strings.Fields(tags))
+	auditDir := dir
+	if tag == "" {
+		fmt.Fprintln(stdout, "scheduled: no v* tag, audit of the checkout")
+	} else {
+		top, err := gitOut(dir, "rev-parse", "--show-toplevel")
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(realPath(top), realPath(dir))
+		if err != nil {
+			return err
+		}
+		tmp, err := os.MkdirTemp("", "tenon-audit-")
+		if err != nil {
+			return err
+		}
+		wt := filepath.Join(tmp, "tree")
+		if _, err := gitOut(dir, "worktree", "add", "--detach", "--quiet", wt, tag); err != nil {
+			os.RemoveAll(tmp)
+			return err
+		}
+		defer func() {
+			gitOut(dir, "worktree", "remove", "--force", wt)
+			os.RemoveAll(tmp)
+		}()
+		auditDir = filepath.Join(wt, rel)
+		fmt.Fprintf(stdout, "scheduled: audit of %s\n", tag)
+	}
+	_, err = runAudit(ctx, auditOptions{Dir: auditDir, Offline: offline, SARIF: sarif}, stdout)
+	return err
+}
+
+// latestRelease is the highest release of tags by semantic version
+// precedence, or the highest pre-release when there is no release: the
+// version people run. Tags that are
+// not vMAJOR.MINOR.PATCH[-PRERELEASE] are skipped, as go stamps no other
+// version into a binary. "" when none is left.
+func latestRelease(tags []string) string {
+	best := ""
+	var bestV semver
+	for _, t := range tags {
+		v, ok := parseSemver(t)
+		// A pre-release comes after no release, whatever its version.
+		if ok && (best == "" || len(v.pre) == 0 && len(bestV.pre) > 0 ||
+			(len(v.pre) == 0) == (len(bestV.pre) == 0) && v.compare(bestV) > 0) {
+			best, bestV = t, v
+		}
+	}
+	return best
+}
+
+// semver is a version vMAJOR.MINOR.PATCH[-PRERELEASE].
+type semver struct {
+	core [3]int
+	pre  []string
+}
+
+func parseSemver(s string) (semver, bool) {
+	var v semver
+	s, ok := strings.CutPrefix(s, "v")
+	if !ok || strings.Contains(s, "+") {
+		return v, false
+	}
+	core, pre, hasPre := strings.Cut(s, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return v, false
+	}
+	for i, p := range parts {
+		n, ok := semverNumber(p)
+		if !ok {
+			return v, false
+		}
+		v.core[i] = n
+	}
+	if hasPre {
+		v.pre = strings.Split(pre, ".")
+		for _, id := range v.pre {
+			if id == "" || strings.Trim(id, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-") != "" {
+				return v, false
+			}
+		}
+	}
+	return v, true
+}
+
+// semverNumber reads a numeric identifier: digits, no leading zero.
+func semverNumber(s string) (int, bool) {
+	if s == "" || len(s) > 9 || (len(s) > 1 && s[0] == '0') || strings.Trim(s, "0123456789") != "" {
+		return 0, false
+	}
+	n, _ := strconv.Atoi(s)
+	return n, true
+}
+
+// compare orders by semantic version precedence.
+func (v semver) compare(w semver) int {
+	if c := slices.Compare(v.core[:], w.core[:]); c != 0 {
+		return c
+	}
+	switch {
+	case len(v.pre) == 0 && len(w.pre) == 0:
+		return 0
+	case len(v.pre) == 0:
+		return 1
+	case len(w.pre) == 0:
+		return -1
+	}
+	for i := range min(len(v.pre), len(w.pre)) {
+		a, aNum := semverNumber(v.pre[i])
+		b, bNum := semverNumber(w.pre[i])
+		var c int
+		switch {
+		case aNum && bNum:
+			c = cmp.Compare(a, b)
+		case aNum:
+			c = -1
+		case bNum:
+			c = 1
+		default:
+			c = strings.Compare(v.pre[i], w.pre[i])
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(v.pre), len(w.pre))
 }

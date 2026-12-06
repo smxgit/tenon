@@ -1,5 +1,14 @@
 # Written by tenon ci init. The pipeline is tenon ci: this file only runs it.
-ci:
+#
+# Daily audit: create a pipeline schedule (Build > Pipeline schedules);
+# on it, tenon ci audits the latest v* tag against new vulnerabilities.
+# Signed releases: store the key as the CI/CD variable RELEASE_SIGNING_KEY,
+# protected and scoped to the release environment, and protect the v*
+# tags. Only the release job, which runs on tags, uses that environment:
+# a protected variable alone also reaches protected branches such as
+# main. GitLab cannot mask a value of several lines; tenon never prints
+# the key.
+.tenon:
   image: golang:1.27
   variables:
     GIT_DEPTH: "0"
@@ -19,3 +28,14 @@ ci:
       coverage_report:
         coverage_format: cobertura
         path: dist/reports/coverage.xml
+
+ci:
+  extends: .tenon
+  rules:
+    - if: $CI_COMMIT_TAG == null
+
+release:
+  extends: .tenon
+  environment: release
+  rules:
+    - if: $CI_COMMIT_TAG

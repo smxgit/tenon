@@ -46,7 +46,9 @@ starting any task, and never change that file unless asked.
   PR 1 (`tenon audit`, `tenon doctor`, ADR 0017) is merged; PR 2 (SBOM
   and provenance, `internal/sbom`, OCI referrers) is merged; PR 3
   (`internal/sign`, `tenon keys`, signed releases, `tenon verify`,
-  ADR 0018) is written. Tenon's own
+  ADR 0018) is merged; PR 4 (`.vulns` summaries, `tenon audit
+  --binary`, scheduled audit, tag-only signing key) is written; then the
+  exit criterion on `tenon-demo` and the v0.7.0 tags. Tenon's own
   code passes its audit rules (`TestRulesOnTenon`): a legitimate case gets
   `//tenon:allow <rule> <reason>`. v0.6.0 is tagged and
   published (design in
