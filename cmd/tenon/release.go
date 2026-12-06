@@ -27,6 +27,7 @@ import (
 	"github.com/smxgit/tenon/internal/project"
 	"github.com/smxgit/tenon/internal/release"
 	"github.com/smxgit/tenon/internal/sbom"
+	"github.com/smxgit/tenon/internal/sign"
 )
 
 func releaseCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -38,6 +39,7 @@ func releaseCmd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	releaseURL := fs.String("release-url", "", "where the release files are downloaded, overriding release.url; {{version}} is the tag")
 	skipAudit := fs.Bool("skip-audit", false, "do not run tenon audit first (printed)")
 	offline := fs.Bool("offline", false, "audit without network: govulncheck and OSV become warnings")
+	key := fs.String("key", "", "the signing key file (tenon.key), when release.signing is set; default: the RELEASE_SIGNING_KEY variable")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, `Usage: tenon release [options]
 
@@ -63,7 +65,7 @@ Options:
 		fs.Usage()
 		return fmt.Errorf("tenon release: unexpected argument %q", fs.Arg(0))
 	}
-	o := releaseOptions{Dir: *dir, Out: *out, ReleaseURL: *releaseURL, Push: *push, Offline: *offline}
+	o := releaseOptions{Dir: *dir, Out: *out, ReleaseURL: *releaseURL, Push: *push, Offline: *offline, Key: *key}
 	if *skipAudit {
 		o.SkipAudit = "--skip-audit"
 	}
@@ -88,6 +90,11 @@ type releaseOptions struct {
 	Offline   bool
 	// Env is the CI environment the provenance records; empty outside CI.
 	Env ci.Env
+	// Key is the signing key file; "" uses KeyText.
+	Key string
+	// KeyText is the content of the signing key; "" reads, and removes
+	// from the environment, RELEASE_SIGNING_KEY.
+	KeyText string
 }
 
 // releaseResult is what a release wrote.
@@ -102,6 +109,9 @@ type releaseResult struct {
 // runRelease builds the release of the project in opts.Dir into its output
 // directory and, with opts.Push, pushes the image.
 func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writer) (*releaseResult, error) {
+	if opts.KeyText == "" {
+		opts.KeyText = takeSigningKey()
+	}
 	p, err := project.Load(opts.Dir)
 	if err != nil {
 		return nil, err
@@ -142,6 +152,10 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 	}
 	if !build.Owns(outDir) {
 		return nil, fmt.Errorf("%s was not written by tenon build: move its files, or choose another --out", outDir)
+	}
+	signer, err := signingKey(p, opts.Key, opts.KeyText)
+	if err != nil {
+		return nil, err
 	}
 	if opts.SkipAudit != "" {
 		fmt.Fprintf(stdout, "audit skipped: %s\n", opts.SkipAudit)
@@ -241,6 +255,29 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 		return nil, err
 	}
 	written = append(written, filepath.Join(outDir, "SHA256SUMS"))
+	var signatures []string
+	var imageSig string
+	if signer != nil {
+		if signatures, err = signer.signSums(outDir); err != nil {
+			return nil, err
+		}
+		written = append(written, signatures...)
+		if o.Image != nil {
+			if imageSig, err = signer.signImage(outDir, p.Name, version, o.Image.Repository, index.Digest); err != nil {
+				return nil, err
+			}
+			signatures = append(signatures, imageSig)
+			written = append(written, imageSig)
+		}
+		bundle, err := signer.sigstoreSums(ctx, outDir, stderr)
+		if err != nil {
+			return nil, err
+		}
+		if bundle != "" {
+			signatures = append(signatures, bundle)
+			written = append(written, bundle)
+		}
+	}
 	for _, f := range append(shipped, written...) {
 		rel, _ := filepath.Rel(p.Dir, f)
 		if fi, err := os.Stat(f); err == nil && !fi.IsDir() {
@@ -280,8 +317,21 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 			}
 			fmt.Fprintf(stdout, "pushed sbom %s\n", img.Platform)
 		}
+		if signer != nil {
+			sig, err := os.ReadFile(imageSig)
+			if err != nil {
+				return nil, err
+			}
+			if err := client.PushReferrer(ctx, repo, oci.NewReferrer(sign.MediaType, sig, index), index); err != nil {
+				return nil, fmt.Errorf("image signature: %w", err)
+			}
+			fmt.Fprintf(stdout, "pushed signature %s@%s\n", o.Image.Repository, index.Digest)
+			if err := signer.sigstoreImage(ctx, o.Image.Repository+"@"+index.Digest, stderr); err != nil {
+				return nil, err
+			}
+		}
 	}
-	return &releaseResult{Project: p, Version: version, Assets: append(slices.Clone(shipped), filepath.Join(outDir, "SHA256SUMS"))}, nil
+	return &releaseResult{Project: p, Version: version, Assets: append(append(slices.Clone(shipped), filepath.Join(outDir, "SHA256SUMS")), signatures...)}, nil
 }
 
 // bundle writes the files under dir as a tar.gz whose entries start with

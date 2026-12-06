@@ -25,6 +25,10 @@ type TestOptions struct {
 	Stdout, Stderr io.Writer
 }
 
+// SigningKeyVar is the environment variable holding the content of the
+// release signing key (tenon.key).
+const SigningKeyVar = "RELEASE_SIGNING_KEY"
+
 // Test runs go test -json with a cover profile on every package of the
 // module. It prints the result line of each package and the output of
 // each failed test, writes the reports even when tests fail, and returns
@@ -53,6 +57,13 @@ func Test(ctx context.Context, o TestOptions) ([]string, error) {
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = o.Dir
 	cmd.Stderr = o.Stderr
+	// The tests run the project's code: they never see the release
+	// signing key a tag pipeline holds.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, SigningKeyVar+"=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
 	pipe, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err

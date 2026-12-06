@@ -2,6 +2,7 @@ package oci
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"fmt"
@@ -416,4 +417,96 @@ func matches(p platform, t project.Target) bool {
 		return (p.Variant == "" || p.Variant == "v8") && (want.Variant == "" || want.Variant == "v8")
 	}
 	return false
+}
+
+// Descriptor points at a manifest: one of an index, or a referrer.
+type Descriptor struct {
+	MediaType, Digest, ArtifactType string
+	Size                            int64
+	// Platform is the platform of an index entry; nil for a referrer.
+	Platform *project.Target
+}
+
+func publicDescriptor(d descriptor) Descriptor {
+	out := Descriptor{MediaType: d.MediaType, Digest: d.Digest, ArtifactType: d.ArtifactType, Size: d.Size}
+	if p := d.Platform; p != nil {
+		out.Platform = &project.Target{OS: p.OS, Arch: p.Architecture, Variant: p.Variant}
+	}
+	return out
+}
+
+// Index gets the image index r names (by tag or digest) and its entries.
+func (c *Client) Index(ctx context.Context, r Ref) (Blob, []Descriptor, error) {
+	ref := cmp.Or(r.Digest, r.Tag, "latest")
+	mt, body, err := c.fetch(ctx, c.url(r, "manifests", ref), []string{MediaTypeIndex}, r.Digest)
+	if err != nil {
+		return Blob{}, nil, err
+	}
+	if mt != MediaTypeIndex {
+		return Blob{}, nil, fmt.Errorf("%s is a %s, not an image index", r, mt)
+	}
+	var idx index
+	if err := json.Unmarshal(body, &idx, json.RejectUnknownMembers(false)); err != nil {
+		return Blob{}, nil, fmt.Errorf("index of %s: %w", r, err)
+	}
+	var out []Descriptor
+	for _, d := range idx.Manifests {
+		out = append(out, publicDescriptor(d))
+	}
+	return NewBlob(MediaTypeIndex, body), out, nil
+}
+
+// Referrers lists the referrers of the manifest subject: through the
+// referrers API, else the sha256-<hex> tag index.
+func (c *Client) Referrers(ctx context.Context, r Ref, subject string) ([]Descriptor, error) {
+	read := func(target string) ([]Descriptor, bool, error) {
+		resp, err := c.do(ctx, http.MethodGet, target, http.Header{"Accept": {MediaTypeIndex}}, nil)
+		if err != nil {
+			return nil, false, err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, false, nil
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, false, failed(resp, "referrers of "+subject)
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, maxBlob))
+		if err != nil {
+			return nil, false, err
+		}
+		var idx index
+		if err := json.Unmarshal(b, &idx, json.RejectUnknownMembers(false)); err != nil {
+			return nil, false, fmt.Errorf("referrers of %s: %w", subject, err)
+		}
+		var out []Descriptor
+		for _, d := range idx.Manifests {
+			out = append(out, publicDescriptor(d))
+		}
+		return out, true, nil
+	}
+	out, ok, err := read(c.base + "/v2/" + r.Repository + "/referrers/" + subject)
+	if err != nil || ok {
+		return out, err
+	}
+	out, _, err = read(c.url(r, "manifests", strings.Replace(subject, ":", "-", 1)))
+	return out, err
+}
+
+// Artifact returns the artifact of the referrer manifest at digest: its
+// first layer, both digests checked.
+func (c *Client) Artifact(ctx context.Context, r Ref, digest string) ([]byte, error) {
+	_, body, err := c.fetch(ctx, c.url(r, "manifests", digest), []string{MediaTypeManifest}, digest)
+	if err != nil {
+		return nil, err
+	}
+	var m manifest
+	if err := json.Unmarshal(body, &m, json.RejectUnknownMembers(false)); err != nil {
+		return nil, fmt.Errorf("referrer %s: %w", digest, err)
+	}
+	if len(m.Layers) == 0 {
+		return nil, fmt.Errorf("referrer %s has no artifact", digest)
+	}
+	_, b, err := c.fetch(ctx, c.url(r, "blobs", m.Layers[0].Digest), nil, m.Layers[0].Digest)
+	return b, err
 }

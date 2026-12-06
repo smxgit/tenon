@@ -133,7 +133,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | Server | `server`, `acme` | Timeouts, trusted proxies and PROXY protocol, TLS from files, from an ACME CA (Let's Encrypt, TLS-ALPN-01 or HTTP-01, ARI renewal) or from a local CA |
 | Data | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL on `database/sql` with `?` everywhere, generated repositories (queries from method names, `//tenon:query`, paging, optimistic locking), transactions in the context with retries, embedded migrations with checksums and a lock, SQL sessions |
 | Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez`, `/readyz` and `/openapi.json` on a separate management port |
-| Tooling | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
+| Tooling | `cmd/tenon` | `new`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
 ## Commands
 
@@ -155,7 +155,9 @@ The CLI is declared in each project with the `tool` directive of
 | `audit [--offline] [--format text\|sarif]` | Check the application before it ships: `go.mod`, Tenon's security rules, govulncheck, front-end assets against OSV, committed secrets, licences, `doctor` |
 | `doctor [--profile prod]` | Check the configuration a deployment uses: Go version, TLS, trusted proxies, CSRF, log level; required values left unset are listed as provided at deploy time |
 | `build [--target os/arch] [--size-report]` | Write a static, stripped, reproducible binary to `dist/` and check the size budget |
-| `release [--push] [--release-url u]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, SBOMs and provenance, OCI image, packages, installer and deployment manifests |
+| `release [--push] [--release-url u] [--key f]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, SBOMs and provenance, OCI image, packages, installer and deployment manifests; signed when `release.signing` is set |
+| `keys generate\|rotate` | Write the release signing key (`tenon.key`) and the public keyring (`tenon.pub`), or rotate it |
+| `verify [--key tenon.pub] [--image ref] [dir]` | Check a downloaded release or an image: signature, sums, SBOMs against the binaries, provenance |
 | `ci` | Run the pipeline: generation check, vet, tests with reports, audit, build; on a CI tag, release and publish |
 | `ci init --platform <name>` | Write the CI file of a platform (github, gitlab, forgejo, bitbucket, azure, jenkins, circleci, woodpecker, shell) |
 | `version` | Print the version |
@@ -184,8 +186,29 @@ provenance naming the tag, the commit, the CI run and the SHA-256 of
 every shipped file; all are listed in `SHA256SUMS`, and `--push` attaches
 each platform's SBOM to its image as an OCI referrer.
 
+A release can be signed with a project key. `tenon keys generate` writes
+`tenon.key`, the private key, and `tenon.pub`, the public keyring to
+commit. The key is a hybrid of Ed25519 and ML-DSA-65 (post-quantum), and
+both signatures must verify (ADR 0018). With `release.signing` set,
+`tenon release` refuses to run without the key (`--key`, or the
+`RELEASE_SIGNING_KEY` secret, which tests never see). It signs
+`SHA256SUMS` and the image index, and pushes the image signature beside
+the image. Anyone can then check a download from the project's
+keyring, never from the copy shipped with the release:
+
+```sh
+tenon verify --key tenon.pub ./shop-v1.2.0/
+tenon verify --key tenon.pub --image ghcr.io/acme/shop:v1.2.0
+```
+
+`tenon keys rotate` retires the current key and adds a new one; older
+releases still verify. `release.signing.sigstore: true` also signs with
+`cosign`, whose signatures `tenon verify` reports but does not trust.
+
 ```yaml
-release: { url: "https://github.com/acme/shop/releases/download/{{version}}" }
+release:
+  url: "https://github.com/acme/shop/releases/download/{{version}}"
+  signing: { public-key: tenon.pub }
 build:
   targets: [linux/amd64, linux/arm64, darwin/arm64, windows/amd64]
   outputs:

@@ -34,6 +34,17 @@ type Project struct {
 	ReleaseURL string
 	// Audit is the audit section: what tenon audit blocks on.
 	Audit Audit
+	// Signing is release.signing: how releases are signed.
+	Signing Signing
+}
+
+// Signing is the release.signing section of tenon.yaml.
+type Signing struct {
+	// PublicKey is the keyring the release must be signed for, relative
+	// to the module; "" when releases are not signed.
+	PublicKey string
+	// Sigstore also signs with cosign.
+	Sigstore bool
 }
 
 // Audit is the audit section of tenon.yaml.
@@ -271,9 +282,14 @@ func (p *Project) read(root *yaml.Node) error {
 		}
 	}
 	if pr, ok := top["release"]; ok {
-		r, err := mapping(pr.Value, "release", "url")
+		r, err := mapping(pr.Value, "release", "url", "signing")
 		if err != nil {
 			return err
+		}
+		if pr, ok := r["signing"]; ok {
+			if err := p.readSigning(pr); err != nil {
+				return err
+			}
 		}
 		if pr, ok := r["url"]; ok {
 			if p.ReleaseURL, err = scalar(pr); err != nil {
@@ -594,6 +610,32 @@ func (p *Project) readImage(pr yaml.Pair) (*Image, error) {
 		im.Platforms = append(im.Platforms, t)
 	}
 	return im, nil
+}
+
+func (p *Project) readSigning(pr yaml.Pair) error {
+	s, err := mapping(pr.Value, "release.signing", "public-key", "sigstore")
+	if err != nil {
+		return err
+	}
+	if pr, ok := s["public-key"]; ok {
+		if p.Signing.PublicKey, err = scalar(pr); err != nil {
+			return err
+		}
+	}
+	if pr, ok := s["sigstore"]; ok {
+		v, err := scalar(pr)
+		if err != nil {
+			return err
+		}
+		if v != "true" && v != "false" {
+			return errAt(pr.Line, "release.signing.sigstore: want true or false, not %q", v)
+		}
+		p.Signing.Sigstore = v == "true"
+	}
+	if p.Signing.PublicKey == "" {
+		return errAt(pr.Line, "release.signing: public-key names the keyring releases are signed for, such as tenon.pub")
+	}
+	return nil
 }
 
 func (p *Project) readAudit(pr yaml.Pair) error {
