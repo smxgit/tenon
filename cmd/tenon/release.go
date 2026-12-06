@@ -250,18 +250,26 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 	}
 	written = append(written, filepath.Join(outDir, "SHA256SUMS"))
 	var signatures []string
+	var imageSig string
 	if signer != nil {
 		if signatures, err = signer.signSums(outDir); err != nil {
 			return nil, err
 		}
 		written = append(written, signatures...)
 		if o.Image != nil {
-			sig, err := signer.signImage(outDir, p.Name, version, o.Image.Repository, index.Digest)
-			if err != nil {
+			if imageSig, err = signer.signImage(outDir, p.Name, version, o.Image.Repository, index.Digest); err != nil {
 				return nil, err
 			}
-			signatures = append(signatures, sig)
-			written = append(written, sig)
+			signatures = append(signatures, imageSig)
+			written = append(written, imageSig)
+		}
+		bundle, err := signer.sigstoreSums(ctx, outDir, stderr)
+		if err != nil {
+			return nil, err
+		}
+		if bundle != "" {
+			signatures = append(signatures, bundle)
+			written = append(written, bundle)
 		}
 	}
 	for _, f := range append(shipped, written...) {
@@ -304,7 +312,7 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 			fmt.Fprintf(stdout, "pushed sbom %s\n", img.Platform)
 		}
 		if signer != nil {
-			sig, err := os.ReadFile(signatures[len(signatures)-1])
+			sig, err := os.ReadFile(imageSig)
 			if err != nil {
 				return nil, err
 			}
@@ -312,6 +320,9 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 				return nil, fmt.Errorf("image signature: %w", err)
 			}
 			fmt.Fprintf(stdout, "pushed signature %s@%s\n", o.Image.Repository, index.Digest)
+			if err := signer.sigstoreImage(ctx, o.Image.Repository+"@"+index.Digest, stderr); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return &releaseResult{Project: p, Version: version, Assets: append(append(slices.Clone(shipped), filepath.Join(outDir, "SHA256SUMS")), signatures...)}, nil

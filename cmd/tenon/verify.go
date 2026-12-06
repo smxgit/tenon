@@ -265,6 +265,10 @@ func (v *verifier) dir(dir string) {
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		n := e.Name()
+		if strings.HasSuffix(n, ".cosign.bundle") {
+			v.line("info", "%s: present, not checked (tenon trusts only the project key)", n)
+			continue
+		}
 		if !e.Type().IsRegular() || listed[n] != "" || strings.HasPrefix(n, "SHA256SUMS") || strings.HasPrefix(n, ".") || n == ringFile ||
 			strings.HasSuffix(n, ".sig") || strings.HasSuffix(n, ".bundle") {
 			continue

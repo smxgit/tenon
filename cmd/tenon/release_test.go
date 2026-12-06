@@ -437,3 +437,56 @@ func TestReleaseSigningRefuses(t *testing.T) {
 		t.Errorf("retired key through --key: %v", err)
 	}
 }
+
+// TestReleaseSigstore: with release.signing.sigstore, cosign signs
+// SHA256SUMS; its bundle ships but is not in SHA256SUMS. A fake cosign
+// records its arguments.
+func TestReleaseSigstore(t *testing.T) {
+	dir, key := signedApp(t, "localhost:5000/app")
+	y, _ := os.ReadFile(filepath.Join(dir, "tenon.yaml"))
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(string(y), "public-key: tenon.pub", "public-key: tenon.pub, sigstore: true", 1)), 0o644)
+	retag(t, dir)
+	t.Setenv("RELEASE_SIGNING_KEY", string(key))
+	var path []string
+	for _, tool := range []string{"go", "git"} {
+		p, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skip(err)
+		}
+		path = append(path, filepath.Dir(p))
+	}
+	empty := t.TempDir()
+	t.Setenv("PATH", strings.Join(append([]string{empty}, path...), string(os.PathListSeparator)))
+	err := run(context.Background(), []string{"release", "--dir", dir, "--offline", "--skip-audit"}, &strings.Builder{}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "cosign") {
+		t.Fatalf("no cosign: %v", err)
+	}
+	fake := t.TempDir()
+	log := filepath.Join(t.TempDir(), "cosign.log")
+	script := "#!/bin/sh\necho \"$@\" >> " + log + "\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = --bundle ]; then echo '{\"bundle\":1}' > \"$2\"; fi\n  shift\ndone\n"
+	os.WriteFile(filepath.Join(fake, "cosign"), []byte(script), 0o755)
+	t.Setenv("PATH", strings.Join(append([]string{fake}, path...), string(os.PathListSeparator)))
+	var out, errb strings.Builder
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline", "--skip-audit"}, &out, &errb); err != nil {
+		t.Fatalf("%v\n%s", err, errb.String())
+	}
+	dist := filepath.Join(dir, "dist")
+	got, _ := os.ReadFile(log)
+	if want := "sign-blob --yes --bundle " + filepath.Join(dist, "SHA256SUMS.cosign.bundle") + " " + filepath.Join(dist, "SHA256SUMS") + "\n"; string(got) != want {
+		t.Errorf("cosign ran with %q, want %q", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(dist, "SHA256SUMS.cosign.bundle")); err != nil {
+		t.Error(err)
+	}
+	if sums, _ := os.ReadFile(filepath.Join(dist, "SHA256SUMS")); strings.Contains(string(sums), "bundle") {
+		t.Error("SHA256SUMS lists the cosign bundle")
+	}
+	if !strings.Contains(out.String(), "SHA256SUMS.cosign.bundle") {
+		t.Errorf("output:\n%s", out.String())
+	}
+	pub := filepath.Join(dir, "tenon.pub")
+	vout, err := verify("--key", pub, dist)
+	if err != nil || !strings.Contains(vout, "info SHA256SUMS.cosign.bundle: present, not checked (tenon trusts only the project key)") {
+		t.Errorf("verify: %v\n%s", err, vout)
+	}
+}

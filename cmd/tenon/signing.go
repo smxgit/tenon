@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -18,6 +21,8 @@ import (
 type signer struct {
 	key  *sign.PrivateKey
 	ring []byte // tenon.pub as committed
+	// cosign is the cosign command when release.signing.sigstore is set.
+	cosign string
 }
 
 // signingKey reads the key of a project that signs its releases: from
@@ -59,7 +64,42 @@ func signingKey(p *project.Project, keyFile string) (*signer, error) {
 	if !pub.Retired.IsZero() {
 		return nil, fmt.Errorf("the signing key %s was retired on %s in %s: sign with the current key", k.ID, pub.Retired.Format("2006-01-02"), p.Signing.PublicKey)
 	}
-	return &signer{key: k, ring: ringText}, nil
+	s := &signer{key: k, ring: ringText}
+	if p.Signing.Sigstore {
+		if s.cosign, err = exec.LookPath("cosign"); err != nil {
+			return nil, fmt.Errorf("release.signing.sigstore: cosign is not on the PATH: %w", err)
+		}
+	}
+	return s, nil
+}
+
+// runCosign runs cosign with args, its output to stderr.
+func (s *signer) runCosign(ctx context.Context, stderr io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, s.cosign, args...)
+	cmd.Stdout, cmd.Stderr = stderr, stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("cosign %s: %w", args[0], err)
+	}
+	return nil
+}
+
+// sigstoreSums signs SHA256SUMS with cosign when Sigstore is on, and
+// returns the bundle's path, or "".
+func (s *signer) sigstoreSums(ctx context.Context, outDir string, stderr io.Writer) (string, error) {
+	if s.cosign == "" {
+		return "", nil
+	}
+	bundle := filepath.Join(outDir, "SHA256SUMS.cosign.bundle")
+	return bundle, s.runCosign(ctx, stderr, "sign-blob", "--yes", "--bundle", bundle, filepath.Join(outDir, "SHA256SUMS"))
+}
+
+// sigstoreImage signs the pushed image index with cosign when Sigstore
+// is on.
+func (s *signer) sigstoreImage(ctx context.Context, image string, stderr io.Writer) error {
+	if s.cosign == "" {
+		return nil
+	}
+	return s.runCosign(ctx, stderr, "sign", "--yes", image)
 }
 
 // writeSignature signs msg for context and writes the signature to path.
