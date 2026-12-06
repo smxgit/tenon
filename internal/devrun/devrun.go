@@ -258,7 +258,7 @@ func (r *runner) build(ctx context.Context, batch []watch.Change) error {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	return devbuild.GoBuild(ctx, r.dir, r.o.Pkg, bin, nil)
+	return devbuild.GoBuild(ctx, r.dir, r.o.Pkg, bin, nil, "tenondev")
 }
 
 // generate runs tenon generate on the module, as a build step.

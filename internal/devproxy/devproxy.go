@@ -47,6 +47,7 @@ type Proxy struct {
 	log     *slog.Logger
 	backend atomic.Pointer[backend]
 	problem atomic.Pointer[[]byte] // rendered problem page, nil when healthy
+	ui      atomic.Pointer[http.Handler]
 
 	mu      sync.Mutex
 	gen     uint64
@@ -69,6 +70,13 @@ type event struct {
 func New(log *slog.Logger) *Proxy {
 	return &Proxy{log: log, clients: make(map[chan event]struct{})}
 }
+
+// UIPrefix is the path under which the proxy serves the Dev UI.
+const UIPrefix = "/_tenon"
+
+// SetUI serves every path under /_tenon other than the reload script and
+// events with h. Without a UI those paths answer 404.
+func (p *Proxy) SetUI(h http.Handler) { p.ui.Store(&h) }
 
 // SetBackend sends new requests to the application listening on the unix
 // socket path. Requests in flight finish on the previous instance.
@@ -164,6 +172,14 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case EventsPath:
 		p.events(w, r)
+		return
+	}
+	if r.URL.Path == UIPrefix || strings.HasPrefix(r.URL.Path, UIPrefix+"/") {
+		if h := p.ui.Load(); h != nil {
+			(*h).ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
 		return
 	}
 	if page := p.problem.Load(); page != nil {

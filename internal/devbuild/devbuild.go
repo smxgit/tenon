@@ -73,9 +73,14 @@ func Run(ctx context.Context, dir string, env []string, step string, parse func(
 	return nil
 }
 
-// GoBuild compiles pkg (relative to dir, such as ".") into the binary out.
-func GoBuild(ctx context.Context, dir, pkg, out string, env []string) error {
-	return Run(ctx, dir, env, "go build", ParseGo, "go", "build", "-o", out, pkg)
+// GoBuild compiles pkg (relative to dir, such as ".") into the binary out,
+// with the build tags given.
+func GoBuild(ctx context.Context, dir, pkg, out string, env []string, tags ...string) error {
+	args := []string{"go", "build"}
+	if len(tags) > 0 {
+		args = append(args, "-tags", strings.Join(tags, ","))
+	}
+	return Run(ctx, dir, env, "go build", ParseGo, append(args, "-o", out, pkg)...)
 }
 
 // TemplCommand returns the command that runs templ generate in dir: the
