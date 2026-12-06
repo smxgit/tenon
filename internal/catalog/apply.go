@@ -1,0 +1,473 @@
+package catalog
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"path"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+const tenonPath = "github.com/smxgit/tenon"
+
+// ConfigFile is where Apply appends an entry's keys.
+const ConfigFile = "config/application.yaml"
+
+// Project is the files Apply reads, by slash path from the module root.
+type Project map[string][]byte
+
+// Change is a file Apply changes; Old is nil for a file it creates.
+type Change struct {
+	Path     string
+	Old, New []byte
+}
+
+// Result is what Apply would change.
+type Result struct {
+	Changes []Change
+	// Installed reports an entry already there: Changes is empty.
+	Installed bool
+	// Snippet is code to paste by hand: for a Snippet entry, or when the
+	// wiring function cannot be found.
+	Snippet string
+	// Note says why the snippet is printed, "" otherwise.
+	Note string
+}
+
+// pkgFile is a parsed Go file of the main package.
+type pkgFile struct {
+	path string
+	src  []byte
+	file *ast.File
+}
+
+// wiring is the wiring function found in the main package.
+type wiring struct {
+	f     *pkgFile
+	body  *ast.BlockStmt
+	app   string // name of its *tenon.App parameter
+	tenon string // local name of the tenon import in its file
+}
+
+type parsed struct {
+	fset  *token.FileSet
+	files []*pkgFile
+}
+
+func parsePkg(p Project, mainPkg string) (*parsed, error) {
+	dir := path.Clean(mainPkg)
+	ps := &parsed{fset: token.NewFileSet()}
+	var names []string
+	for name := range p {
+		if path.Dir(name) == dir && strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		f, err := parser.ParseFile(ps.fset, name, p[name], parser.ParseComments)
+		if err != nil {
+			return nil, err
+		}
+		ps.files = append(ps.files, &pkgFile{path: name, src: p[name], file: f})
+	}
+	return ps, nil
+}
+
+// localName returns the name file uses for the import path, "" if it does
+// not import it.
+func localName(f *ast.File, importPath string) string {
+	for _, imp := range f.Imports {
+		if p, _ := strconv.Unquote(imp.Path.Value); p == importPath {
+			if imp.Name != nil {
+				return imp.Name.Name
+			}
+			return path.Base(p)
+		}
+	}
+	return ""
+}
+
+// findWiring finds the function passed to tenon.Run or tenon.RunContext.
+func (ps *parsed) findWiring() *wiring {
+	for _, pf := range ps.files {
+		tn := localName(pf.file, tenonPath)
+		if tn == "" {
+			continue
+		}
+		var arg ast.Expr
+		ast.Inspect(pf.file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || arg != nil {
+				return arg == nil
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if x, ok := sel.X.(*ast.Ident); ok && x.Name == tn {
+				switch {
+				case sel.Sel.Name == "Run" && len(call.Args) >= 1:
+					arg = call.Args[0]
+				case sel.Sel.Name == "RunContext" && len(call.Args) >= 2:
+					arg = call.Args[1]
+				}
+			}
+			return true
+		})
+		switch a := arg.(type) {
+		case *ast.FuncLit:
+			return newWiring(pf, a.Type, a.Body, tn)
+		case *ast.Ident:
+			for _, other := range ps.files {
+				for _, d := range other.file.Decls {
+					if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == a.Name && fd.Body != nil {
+						return newWiring(other, fd.Type, fd.Body, localName(other.file, tenonPath))
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func newWiring(pf *pkgFile, ft *ast.FuncType, body *ast.BlockStmt, tn string) *wiring {
+	if tn == "" || ft.Params == nil || len(ft.Params.List) != 1 || len(ft.Params.List[0].Names) != 1 {
+		return nil
+	}
+	return &wiring{f: pf, body: body, app: ft.Params.List[0].Names[0].Name, tenon: tn}
+}
+
+// detected reports a call of the entry's Detect selector in the package.
+func (ps *parsed) detected(w Wiring) bool {
+	_, fn, ok := strings.Cut(w.Detect, ".")
+	if !ok {
+		return false
+	}
+	for _, pf := range ps.files {
+		locals := map[string]bool{}
+		for _, imp := range w.Imports {
+			if n := localName(pf.file, imp); n != "" {
+				locals[n] = true
+			}
+		}
+		found := false
+		ast.Inspect(pf.file, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok && sel.Sel.Name == fn {
+				if x, ok := sel.X.(*ast.Ident); ok && locals[x.Name] {
+					found = true
+				}
+			}
+			return !found
+		})
+		if found {
+			return true
+		}
+	}
+	return false
+}
+
+// isInstalled reports whether e is already in the project.
+func isInstalled(p Project, ps *parsed, e Entry) bool {
+	switch e.Wiring.Kind {
+	case Core:
+		return true
+	case ConfigOnly:
+		return bytes.Contains(p[ConfigFile], []byte("## "+e.Name+": "))
+	}
+	return ps.detected(e.Wiring)
+}
+
+// Installed returns the names of the catalog entries the project has.
+func Installed(p Project, mainPkg string) ([]string, error) {
+	ps, err := parsePkg(p, mainPkg)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range All() {
+		if isInstalled(p, ps, e) {
+			out = append(out, e.Name)
+		}
+	}
+	return out, nil
+}
+
+// Apply returns the changes that add e to the project: the wiring line,
+// its imports and embedded files, and its keys, commented, in
+// config/application.yaml. mainPkg is the main package directory;
+// migrationsREADME is the README a new migrations directory gets.
+func Apply(p Project, mainPkg string, e Entry, migrationsREADME []byte) (Result, error) {
+	ps, err := parsePkg(p, mainPkg)
+	if err != nil {
+		return Result{}, err
+	}
+	if isInstalled(p, ps, e) {
+		return Result{Installed: true}, nil
+	}
+	var r Result
+	if e.Wiring.Kind == Snippet {
+		r.Snippet = e.Wiring.Code
+	} else if e.Wiring.Kind == Install || e.Wiring.Kind == Database {
+		w := ps.findWiring()
+		if w == nil {
+			r.Snippet = snippet(e, "a")
+			r.Note = "no call to tenon.Run or tenon.RunContext with a wiring function was found in package " + mainPkg + ": add this line to the wiring function yourself"
+		} else {
+			changes, err := ps.wire(p, w, e, migrationsREADME)
+			if err != nil {
+				return Result{}, err
+			}
+			r.Changes = append(r.Changes, changes...)
+		}
+	}
+	if c, ok := yamlChange(p, e); ok {
+		r.Changes = append(r.Changes, c)
+	}
+	return r, nil
+}
+
+func snippet(e Entry, app string) string {
+	if e.Wiring.Kind == Database {
+		return "db := " + app + ".Database(" + e.Wiring.Code + ")"
+	}
+	return app + ".Install(" + e.Wiring.Code + ")"
+}
+
+func yamlChange(p Project, e Entry) (Change, bool) {
+	block := e.YAML()
+	if block == "" {
+		return Change{}, false
+	}
+	old, ok := p[ConfigFile]
+	if !ok {
+		return Change{Path: ConfigFile, New: []byte(block)}, true
+	}
+	if bytes.Contains(old, []byte("## "+e.Name+": ")) {
+		return Change{}, false
+	}
+	n := slices.Clone(old)
+	if len(n) > 0 && n[len(n)-1] != '\n' {
+		n = append(n, '\n')
+	}
+	n = append(n, '\n')
+	n = append(n, block...)
+	return Change{Path: ConfigFile, Old: old, New: n}, true
+}
+
+// edit is an insertion at a byte offset of a file.
+type edit struct {
+	at   int
+	text string
+}
+
+func (ps *parsed) offset(pos token.Pos) int { return ps.fset.Position(pos).Offset }
+
+// wire returns the changes of the Go files for an Install or Database entry.
+func (ps *parsed) wire(p Project, w *wiring, e Entry, readme []byte) ([]Change, error) {
+	var edits []edit
+	imports := slices.Clone(e.Wiring.Imports)
+	var created []Change
+	at := ps.insertionPoint(w)
+	if e.Wiring.Kind == Install {
+		edits = append(edits, edit{at, "\n\t" + w.app + ".Install(" + e.Wiring.Code + ")"})
+		if e.Wiring.Embed != "" && !declared(w.f.file, e.Wiring.Var) {
+			edits = append(edits, ps.embedVar(w.f, e.Wiring.Var, e.Wiring.Embed,
+				"// "+e.Wiring.Var+" are the files of "+e.Name+".\n//\n"))
+			imports = append(imports, "embed")
+		}
+	} else if call := ps.databaseCall(w); call != nil {
+		text := e.Wiring.Code
+		if len(call.Args) > 0 {
+			text = ", " + text
+		}
+		edits = append(edits, edit{ps.offset(call.Rparen), text})
+	} else {
+		a := w.app
+		edits = append(edits, edit{at, "\n\n\tdb := " + a + ".Database(" + e.Wiring.Code + ")\n" +
+			"\tsub, err := fs.Sub(migrations, \"migrations\")\n\tif err != nil {\n\t\treturn err\n\t}\n" +
+			"\t" + a + ".Migrations(sub)\n" +
+			"\t_ = db // tenon gen resource prints the line that mounts a resource on db"})
+		imports = append(imports, "io/fs")
+		if !declared(w.f.file, "migrations") {
+			edits = append(edits, ps.embedVar(w.f, "migrations", "migrations",
+				"// migrations are the SQL migrations, applied in order: see their README.\n//\n"))
+			imports = append(imports, "embed")
+		}
+		if _, ok := p["migrations/README.md"]; !ok {
+			created = append(created, Change{Path: "migrations/README.md", New: readme})
+		}
+	}
+	edits = append(edits, ps.importEdits(w.f, imports)...)
+	src, err := apply(w.f.src, edits)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", w.f.path, err)
+	}
+	return append([]Change{{Path: w.f.path, Old: w.f.src, New: src}}, created...), nil
+}
+
+// insertionPoint is the end of the last leading a.Install, a.Access or
+// a.Layout call of the wiring function, or the start of its body.
+func (ps *parsed) insertionPoint(w *wiring) int {
+	at := ps.offset(w.body.Lbrace) + 1
+	for _, st := range w.body.List {
+		es, ok := st.(*ast.ExprStmt)
+		if !ok {
+			break
+		}
+		call, ok := es.X.(*ast.CallExpr)
+		if !ok {
+			break
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			break
+		}
+		x, ok := sel.X.(*ast.Ident)
+		if !ok || x.Name != w.app || !slices.Contains([]string{"Install", "Access", "Layout"}, sel.Sel.Name) {
+			break
+		}
+		at = ps.offset(st.End())
+	}
+	return at
+}
+
+// databaseCall finds a.Database(...) in the wiring function.
+func (ps *parsed) databaseCall(w *wiring) *ast.CallExpr {
+	var found *ast.CallExpr
+	ast.Inspect(w.body, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok && found == nil {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Database" {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == w.app {
+					found = call
+				}
+			}
+		}
+		return found == nil
+	})
+	return found
+}
+
+// declared reports a top-level variable called name.
+func declared(f *ast.File, name string) bool {
+	for _, d := range f.Decls {
+		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.VAR {
+			for _, sp := range gd.Specs {
+				for _, id := range sp.(*ast.ValueSpec).Names {
+					if id.Name == name {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// embedVar declares an embedded directory after the last embed variable,
+// or after the imports.
+func (ps *parsed) embedVar(pf *pkgFile, name, dir, comment string) edit {
+	var after ast.Node
+	for _, d := range pf.file.Decls {
+		gd, ok := d.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		if gd.Tok == token.IMPORT {
+			if after == nil {
+				after = gd
+			}
+			continue
+		}
+		if gd.Tok == token.VAR && gd.Doc != nil && strings.Contains(gd.Doc.Text(), "go:embed") || gd.Tok == token.VAR && hasEmbed(gd) {
+			after = gd
+		}
+	}
+	at := 0
+	if after != nil {
+		at = ps.offset(after.End())
+	} else {
+		at = ps.offset(pf.file.Name.End())
+	}
+	return edit{at, "\n\n" + comment + "//go:embed " + dir + "\nvar " + name + " embed.FS"}
+}
+
+// hasEmbed reports a var declaration whose doc has a //go:embed
+// directive (Doc.Text drops directives).
+func hasEmbed(gd *ast.GenDecl) bool {
+	if gd.Doc == nil {
+		return false
+	}
+	for _, c := range gd.Doc.List {
+		if strings.HasPrefix(c.Text, "//go:embed ") {
+			return true
+		}
+	}
+	return false
+}
+
+// importEdits adds the missing imports: the standard library in the first
+// group, the others in the last.
+func (ps *parsed) importEdits(pf *pkgFile, imports []string) []edit {
+	var std, other []string
+	for _, imp := range imports {
+		if localName(pf.file, imp) != "" || slices.Contains(std, imp) || slices.Contains(other, imp) {
+			continue
+		}
+		if first, _, _ := strings.Cut(imp, "/"); strings.Contains(first, ".") {
+			other = append(other, imp)
+		} else {
+			std = append(std, imp)
+		}
+	}
+	if len(std)+len(other) == 0 {
+		return nil
+	}
+	lines := func(paths []string) string {
+		var b strings.Builder
+		for _, p := range paths {
+			b.WriteString("\n\t" + strconv.Quote(p))
+		}
+		return b.String()
+	}
+	var decl *ast.GenDecl
+	for _, d := range pf.file.Decls {
+		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.IMPORT {
+			decl = gd
+			break
+		}
+	}
+	if decl == nil {
+		return []edit{{ps.offset(pf.file.Name.End()), "\n\nimport (" + lines(std) + lines(other) + "\n)"}}
+	}
+	if !decl.Lparen.IsValid() {
+		// import "x": make it a block.
+		return []edit{
+			{ps.offset(decl.TokPos) + len("import"), " (" + lines(std) + "\n\t"},
+			{ps.offset(decl.End()), lines(other) + "\n)"},
+		}
+	}
+	return []edit{
+		{ps.offset(decl.Lparen) + 1, lines(std)},
+		{ps.offset(decl.Rparen), strings.TrimPrefix(lines(other)+"\n", "\n")},
+	}
+}
+
+// apply inserts the edits and formats the result.
+func apply(src []byte, edits []edit) ([]byte, error) {
+	slices.SortStableFunc(edits, func(a, b edit) int { return b.at - a.at })
+	out := slices.Clone(src)
+	for _, e := range edits {
+		if e.text == "" {
+			continue
+		}
+		out = slices.Insert(out, e.at, []byte(e.text)...)
+	}
+	return format.Source(out)
+}
