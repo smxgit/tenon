@@ -64,9 +64,8 @@ type PasskeyOptions struct {
 	Now func() time.Time
 }
 
-// NewPasskeys returns passkey (WebAuthn) login for the site o describes:
-// sign-in without password, with the device's biometrics or PIN. It
-// checks o first.
+// NewPasskeys returns passkey (WebAuthn) login: sign-in without password,
+// with the device's biometrics or PIN. It checks the options o first.
 func NewPasskeys(o PasskeyOptions) (*Passkeys, error) {
 	id := o.RPID
 	if id == "" || id != strings.ToLower(id) || strings.ContainsAny(id, ":/ ") || strings.Trim(id, ".") != id {

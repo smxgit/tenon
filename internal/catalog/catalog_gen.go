@@ -192,8 +192,8 @@ var entries = []Entry{
 	{
 		Name:        "passkeys",
 		Category:    "security",
-		Summary:     "Returns passkey (WebAuthn) login for the site o describes: sign-in without password, with the device's biometrics or PIN.",
-		Description: "It checks o first.",
+		Summary:     "Returns passkey (WebAuthn) login: sign-in without password, with the device's biometrics or PIN.",
+		Description: "It checks the options o first.",
 		Wiring: Wiring{
 			Kind:    Snippet,
 			Code:    "passkeys, err := security.NewPasskeys(security.PasskeyOptions{RPID: \"example.com\"})",

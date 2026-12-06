@@ -16,7 +16,8 @@ import (
 
 const tenonPath = "github.com/smxgit/tenon"
 
-// ConfigFile is where Apply appends an entry's keys.
+// ConfigFile is where Apply appends an entry's keys, in the main
+// package's directory (the configuration is embedded from there).
 const ConfigFile = "config/application.yaml"
 
 // Project is the files Apply reads, by slash path from the module root.
@@ -56,13 +57,14 @@ type wiring struct {
 }
 
 type parsed struct {
+	dir   string // the main package directory
 	fset  *token.FileSet
 	files []*pkgFile
 }
 
 func parsePkg(p Project, mainPkg string) (*parsed, error) {
 	dir := path.Clean(mainPkg)
-	ps := &parsed{fset: token.NewFileSet()}
+	ps := &parsed{dir: dir, fset: token.NewFileSet()}
 	var names []string
 	for name := range p {
 		if path.Dir(name) == dir && strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") {
@@ -179,7 +181,7 @@ func isInstalled(p Project, ps *parsed, e Entry) bool {
 	case Core:
 		return true
 	case ConfigOnly:
-		return bytes.Contains(p[ConfigFile], []byte("## "+e.Name+": "))
+		return bytes.Contains(p[path.Join(ps.dir, ConfigFile)], []byte("## "+e.Name+": "))
 	}
 	return ps.detected(e.Wiring)
 }
@@ -227,7 +229,7 @@ func Apply(p Project, mainPkg string, e Entry, migrationsREADME []byte) (Result,
 			r.Changes = append(r.Changes, changes...)
 		}
 	}
-	if c, ok := yamlChange(p, e); ok {
+	if c, ok := yamlChange(p, path.Join(ps.dir, ConfigFile), e); ok {
 		r.Changes = append(r.Changes, c)
 	}
 	return r, nil
@@ -240,14 +242,14 @@ func snippet(e Entry, app string) string {
 	return app + ".Install(" + e.Wiring.Code + ")"
 }
 
-func yamlChange(p Project, e Entry) (Change, bool) {
+func yamlChange(p Project, file string, e Entry) (Change, bool) {
 	block := e.YAML()
 	if block == "" {
 		return Change{}, false
 	}
-	old, ok := p[ConfigFile]
+	old, ok := p[file]
 	if !ok {
-		return Change{Path: ConfigFile, New: []byte(block)}, true
+		return Change{Path: file, New: []byte(block)}, true
 	}
 	if bytes.Contains(old, []byte("## "+e.Name+": ")) {
 		return Change{}, false
@@ -258,7 +260,7 @@ func yamlChange(p Project, e Entry) (Change, bool) {
 	}
 	n = append(n, '\n')
 	n = append(n, block...)
-	return Change{Path: ConfigFile, Old: old, New: n}, true
+	return Change{Path: file, Old: old, New: n}, true
 }
 
 // edit is an insertion at a byte offset of a file.
@@ -300,8 +302,9 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, readme []byte) ([]Change, 
 				"// migrations are the SQL migrations, applied in order: see their README.\n//\n"))
 			imports = append(imports, "embed")
 		}
-		if _, ok := p["migrations/README.md"]; !ok {
-			created = append(created, Change{Path: "migrations/README.md", New: readme})
+		readmePath := path.Join(ps.dir, "migrations/README.md")
+		if _, ok := p[readmePath]; !ok {
+			created = append(created, Change{Path: readmePath, New: readme})
 		}
 	}
 	edits = append(edits, ps.importEdits(w.f, imports)...)

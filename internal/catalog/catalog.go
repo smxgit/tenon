@@ -124,12 +124,30 @@ func (e Entry) YAML() string {
 			b.WriteString(indent + "# " + comment + "\n")
 		}
 		line := indent + segs[len(segs)-1] + ":"
-		if k.Default != "" {
-			line += " " + yamlScalar(k.Default)
+		if v := k.Default; v != "" {
+			line += " " + yamlScalar(v)
+		} else if v := zero(k.Type); v != "" {
+			line += " " + v
 		}
 		b.WriteString(line + "\n")
 	}
 	return b.String()
+}
+
+// zero is the value a key without default has, written so that the
+// uncommented line still binds; "" for a string, which stays empty.
+func zero(typ string) string {
+	switch {
+	case typ == "bool":
+		return "false"
+	case typ == "int", typ == "float":
+		return "0"
+	case typ == "duration":
+		return "0s"
+	case strings.HasPrefix(typ, "list of "):
+		return "[]"
+	}
+	return ""
 }
 
 // yamlScalar quotes a default that YAML would not read back as written.

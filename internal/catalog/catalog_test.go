@@ -91,7 +91,7 @@ func TestYAMLBlock(t *testing.T) {
 	if !strings.HasPrefix(y, head) {
 		t.Fatalf("YAML() =\n%s\nwant prefix\n%s", y, head)
 	}
-	if !strings.Contains(y, "#   max-open-conns: 10\n") || !strings.Contains(y, "# data:\n") {
+	if !strings.Contains(y, "#   max-open-conns: 10\n") || !strings.Contains(y, "# data:\n") || !strings.Contains(y, "#   migrate-on-start: false\n") {
 		t.Errorf("YAML() =\n%s", y)
 	}
 	for _, entry := range All() {
