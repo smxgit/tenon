@@ -153,6 +153,39 @@ func CheckDeny(deny []string) error {
 	return fmt.Errorf("audit.licenses.deny: unknown licence %s; tenon audit recognizes %s (with -only, -or-later)", strings.Join(unknown, ", "), strings.Join(known, ", "))
 }
 
+// ModuleLicenses returns the sorted identifiers of the licences found in
+// the licence files at the root of dir; nil when none is recognized.
+func ModuleLicenses(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	ids, _ := classifyDir(dir, entries)
+	return ids
+}
+
+// classifyDir classifies the licence files among entries of dir: the
+// sorted licences found, and the names of the files read.
+func classifyDir(dir string, entries []os.DirEntry) (ids, files []string) {
+	for _, e := range entries {
+		if e.IsDir() || !licenseFile.MatchString(e.Name()) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		files = append(files, e.Name())
+		for _, id := range Classify(b) {
+			if !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	slices.Sort(ids)
+	return ids, files
+}
+
 func checkLicenses(mods []modDir, deny []string) []Finding {
 	var denied []string
 	for _, id := range deny {
@@ -176,22 +209,7 @@ func checkLicenses(mods []modDir, deny []string) []Finding {
 			unknown(err.Error())
 			continue
 		}
-		var ids, files []string
-		for _, e := range entries {
-			if e.IsDir() || !licenseFile.MatchString(e.Name()) {
-				continue
-			}
-			b, err := os.ReadFile(filepath.Join(m.Dir, e.Name()))
-			if err != nil {
-				continue
-			}
-			files = append(files, e.Name())
-			for _, id := range Classify(b) {
-				if !slices.Contains(ids, id) {
-					ids = append(ids, id)
-				}
-			}
-		}
+		ids, files := classifyDir(m.Dir, entries)
 		switch {
 		case len(files) == 0:
 			unknown("no licence file")

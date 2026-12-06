@@ -22,6 +22,9 @@ type Asset struct {
 	Name, Ecosystem, Version string
 	// File is the file's slash path, relative to the module that embeds it.
 	File string
+	// SHA256 is the hex digest of the file and License its SPDX
+	// identifier, as assets.lock records them; empty when it does not.
+	SHA256, License string
 }
 
 // ReadAssetsLock reads the entries of an assets.lock file.
@@ -50,7 +53,8 @@ func ReadAssetsLock(b []byte) ([]Asset, error) {
 				f[p.Key] = p.Value.Value
 			}
 		}
-		a := Asset{Name: f["name"], Ecosystem: f["ecosystem"], Version: f["version"], File: f["file"]}
+		a := Asset{Name: f["name"], Ecosystem: f["ecosystem"], Version: f["version"], File: f["file"],
+			SHA256: f["sha256"], License: f["license"]}
 		if a.Name == "" || a.Ecosystem == "" || a.Version == "" {
 			return nil, fmt.Errorf("assets.lock:%d: an entry needs name, ecosystem and version", it.Line)
 		}

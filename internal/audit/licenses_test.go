@@ -105,3 +105,15 @@ func TestDenyIDs(t *testing.T) {
 		t.Errorf("unknown id: %v", err)
 	}
 }
+
+func TestModuleLicenses(t *testing.T) {
+	if got := ModuleLicenses("testdata/mods/dual"); !slices.Equal(got, []string{"AGPL-3.0", "MIT"}) {
+		t.Errorf("dual: %v", got)
+	}
+	if got := ModuleLicenses("testdata/mods/none"); got != nil {
+		t.Errorf("none: %v", got)
+	}
+	if got := ModuleLicenses("../.."); !slices.Equal(got, []string{"Apache-2.0"}) {
+		t.Errorf("tenon: %v", got)
+	}
+}
