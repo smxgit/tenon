@@ -29,7 +29,7 @@ func TestConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.User != "app" || cfg.Passwd != "p@ss/w" || cfg.Addr != "db.internal:3306" || cfg.DBName != "notes" ||
-		!cfg.ParseTime || cfg.Loc.String() != "UTC" || cfg.TLSConfig != "skip-verify" || cfg.Timeout.Seconds() != 5 {
+		!cfg.ParseTime || !cfg.ClientFoundRows || cfg.Loc.String() != "UTC" || cfg.TLSConfig != "skip-verify" || cfg.Timeout.Seconds() != 5 {
 		t.Errorf("config = %+v", cfg)
 	}
 	for _, bad := range []string{"postgres://x/y", "mysql:///x", "mysql://h/db?timeout=nope"} {

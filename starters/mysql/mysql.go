@@ -31,7 +31,9 @@ func Driver() data.Driver {
 var Dialect data.Dialect = dialect{}
 
 // Config turns a datasource URL into the driver's configuration: times
-// read as time.Time in UTC, as data writes them.
+// read as time.Time in UTC, as data writes them, and the rows an UPDATE
+// matched counted as affected (clientFoundRows), as on the other
+// databases, so that an update that changes nothing is not a missing row.
 func Config(rawURL string) (*driver.Config, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || u.Scheme != "mysql" || u.Host == "" {
@@ -45,7 +47,7 @@ func Config(rawURL string) (*driver.Config, error) {
 		cfg.Addr = net.JoinHostPort(u.Hostname(), "3306")
 	}
 	cfg.DBName = strings.TrimPrefix(u.Path, "/")
-	cfg.ParseTime, cfg.Loc = true, time.UTC
+	cfg.ParseTime, cfg.Loc, cfg.ClientFoundRows = true, time.UTC, true
 	if u.RawQuery != "" {
 		// The driver parses its own options; credentials stay out of
 		// the string it may quote in errors.
@@ -59,6 +61,9 @@ func Config(rawURL string) (*driver.Config, error) {
 		}
 		if !u.Query().Has("loc") {
 			opts.Loc = time.UTC
+		}
+		if !u.Query().Has("clientFoundRows") {
+			opts.ClientFoundRows = true
 		}
 		cfg = opts
 	}

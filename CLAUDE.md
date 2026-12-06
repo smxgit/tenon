@@ -35,8 +35,9 @@ starting any task, and never change that file unless asked.
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **v0.5 Data** (ADR 0011): 5a data package, starters,
-  migrations, example on SQL; 5b `tenon gen resource`.
+  Current phase: **v0.5 Data** (ADR 0011, 0012): 5a data package, starters,
+  migrations, example on SQL; 5b generated repositories; 5c
+  `tenon gen resource`.
   v0.1.0 to v0.4.0 are tagged.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.

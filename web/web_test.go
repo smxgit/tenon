@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -102,6 +103,9 @@ func TestAPITypedHandlers(t *testing.T) {
 		if in.ID == 500 {
 			return user{}, fmt.Errorf("db: password=hunter2 refused")
 		}
+		if in.ID == 410 {
+			return user{}, fmt.Errorf("find user: %w", sql.ErrNoRows)
+		}
 		if in.ID == 422 {
 			return user{}, Invalid(map[string]string{"name": "required", "email": "invalid"})
 		}
@@ -127,6 +131,13 @@ func TestAPITypedHandlers(t *testing.T) {
 		if rec.Code != 404 || p.Status != 404 || p.Code != "not_found" || p.Detail != "no such user" ||
 			p.Title != "Not Found" || p.RequestID != "req-1" {
 			t.Fatalf("problem = %+v", p)
+		}
+	})
+	t.Run("no rows", func(t *testing.T) {
+		logs.Reset()
+		rec := do(r, "GET", "/api/users/410", "")
+		if p := decodeProblem(t, rec); rec.Code != 404 || p.Code != "not_found" || strings.Contains(logs.String(), "find user") {
+			t.Fatalf("problem = %+v, logs %s", p, logs.String())
 		}
 	})
 	t.Run("internal error hidden", func(t *testing.T) {
