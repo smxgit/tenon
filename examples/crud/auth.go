@@ -83,7 +83,10 @@ func (p *AuthPages) Login(ctx context.Context, in LoginInput) (web.View, error) 
 	if err != nil {
 		return nil, err
 	}
-	usr, _ := p.users.Get(u.ID)
+	usr, err := p.users.Get(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	if usr.TOTPSecret == nil {
 		if err := security.SetUser(ctx, u); err != nil {
 			return nil, err
@@ -107,7 +110,8 @@ func (p *AuthPages) pendingMFA(ctx context.Context) (User, bool) {
 	if !ok || err != nil || time.Since(time.Unix(t, 0)) > 5*time.Minute {
 		return User{}, false
 	}
-	return p.users.Get(id)
+	usr, err := p.users.Get(ctx, id)
+	return usr, err == nil
 }
 
 // TOTPPage asks for the code of the authenticator app.
@@ -137,10 +141,15 @@ func (p *AuthPages) TOTP(ctx context.Context, in CodeInput) (web.View, error) {
 		p.totpTries.Fail(key)
 		return web.Template(templates, "totp", formData{Error: "Wrong code."}), nil
 	}
-	p.totpTries.Reset(key)
-	if err := p.users.Update(usr.ID, func(u *User) { u.TOTPStep = step }); err != nil {
+	// Recorded only if newer: two requests with the same code cannot both
+	// pass, whatever the instance that serves them.
+	if fresh, err := p.users.UseTOTPStep(ctx, usr.ID, step); err != nil {
 		return nil, err
+	} else if !fresh {
+		p.totpTries.Fail(key)
+		return web.Template(templates, "totp", formData{Error: "Wrong code."}), nil
 	}
+	p.totpTries.Reset(key)
 	s := security.SessionOf(ctx)
 	s.Delete(keyMFAUser)
 	s.Delete(keyMFASince)
@@ -165,7 +174,7 @@ func (p *AuthPages) Signup(ctx context.Context, in SignupInput) (web.View, error
 	if err != nil {
 		return nil, err
 	}
-	u, err := p.users.Create(in.Email, hash)
+	u, err := p.users.Create(ctx, in.Email, hash)
 	if e, ok := errors.AsType[*web.Error](err); ok && e.Fields != nil {
 		return web.Template(templates, "signup", formData{Email: in.Email, Error: "This email is already registered."}), nil
 	}
@@ -199,12 +208,12 @@ type accountData struct {
 // current returns the logged-in account.
 func (p *AuthPages) current(ctx context.Context) (User, error) {
 	u, _ := security.CurrentUser(ctx)
-	usr, ok := p.users.Get(u.ID)
-	if !ok {
+	usr, err := p.users.Get(ctx, u.ID)
+	if e, ok := errors.AsType[*web.Error](err); ok && e.Status == 404 {
 		security.Logout(ctx)
 		return User{}, web.Unauthorized("login required")
 	}
-	return usr, nil
+	return usr, err
 }
 
 func (p *AuthPages) account(usr User, data accountData) web.View {
@@ -260,7 +269,7 @@ func (p *AuthPages) ConfirmTOTP(ctx context.Context, in CodeInput) (web.View, er
 		}), nil
 	}
 	s.Delete(keyTOTPSetup)
-	if err := p.users.Update(usr.ID, func(u *User) { u.TOTPSecret, u.TOTPStep = secret, step }); err != nil {
+	if err := p.users.SetTOTP(ctx, usr.ID, secret, step); err != nil {
 		return nil, err
 	}
 	return web.Redirect("/account"), nil

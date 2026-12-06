@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
@@ -118,14 +119,22 @@ func Invalid(fields map[string]string) *Error {
 	return e
 }
 
+// errNoRows is the 404 of a missing row.
+var errNoRows = NotFound("not found")
+
 // internalError is what the client sees for any unexpected error.
 var internalError = NewError(http.StatusInternalServerError, "internal", "internal error")
 
 // clientError turns any error into the error sent to the client, and
-// reports whether it must be logged as a server failure.
+// reports whether it must be logged as a server failure. A query that found
+// no row (sql.ErrNoRows, which data.ErrNotFound is) is a 404: handlers can
+// return what a repository's FindByID returns.
 func clientError(err error) (*Error, bool) {
 	if e, ok := errors.AsType[*Error](err); ok {
 		return e, e.Status >= 500
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNoRows, false
 	}
 	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return NewError(http.StatusRequestEntityTooLarge, "too_large",

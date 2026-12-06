@@ -26,14 +26,19 @@ starting any task, and never change that file unless asked.
 - Tests: `go test -race ./...`
 - Benchmarks: `go test -run='^$' -bench=. -benchmem ./...`
 - Zero-dependency check: `go list -m all` in the root module prints only the module itself.
+- Starters and `examples/crud` are separate modules: run vet and tests in each
+  (`for m in starters/* examples/crud; do (cd $m && go test -race ./...); done`).
+- SQL tests: `compose.yaml` (the user starts it), then `TENON_TEST_PG_URL` and
+  `TENON_TEST_MYSQL_URL`; the example takes `TENON_TEST_DB=sqlite|pg|mysql`.
 - Vulnerabilities: `go run golang.org/x/vuln/cmd/govulncheck@latest ./...`
 
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **v0.4 Generation**, finished (ADR 0009 generated JSON
-  codecs, ADR 0010 OpenAPI and inspection), to tag v0.4.0 once merged.
-  v0.1.0, v0.2.0 and v0.3.0 are tagged.
+  Current phase: **v0.5 Data** (ADR 0011, 0012): 5a data package, starters,
+  migrations, example on SQL; 5b generated repositories; 5c
+  `tenon gen resource`.
+  v0.1.0 to v0.4.0 are tagged.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
 - Every exported identifier has a godoc comment; add `Example` tests for key APIs.

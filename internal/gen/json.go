@@ -867,10 +867,19 @@ func (j *jsonGen) handlers(files []*ast.File) {
 		if sig == nil || sig.Params().Len() != 2 || sig.Results().Len() != 2 {
 			return
 		}
-		// A handler input is a struct: methods such as
-		// Account(ctx, login string) are not handlers.
-		if _, ok := sig.Params().At(1).Type().Underlying().(*types.Struct); !ok {
+		// A handler input is a struct with a Bind method, or one of this
+		// package, whose Bind tenon generate writes: methods such as
+		// Account(ctx, login string) or Save(ctx, security.Passkey) are
+		// not handlers.
+		in := sig.Params().At(1).Type()
+		if _, ok := in.Underlying().(*types.Struct); !ok {
 			return
+		}
+		if obj, _, _ := types.LookupFieldOrMethod(types.NewPointer(in), true, nil, "Bind"); obj == nil {
+			n, ok := types.Unalias(in).(*types.Named)
+			if !ok || n.Obj().Pkg() != j.pkg {
+				return
+			}
 		}
 		if !isNamed(sig.Params().At(0).Type(), "context", "Context") ||
 			!types.Identical(sig.Results().At(1).Type(), types.Universe.Lookup("error").Type()) {

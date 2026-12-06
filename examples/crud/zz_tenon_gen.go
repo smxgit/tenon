@@ -3,14 +3,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 	"uuid"
 
+	"github.com/smxgit/tenon/data"
 	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/web"
 	"github.com/smxgit/tenon/web/bind"
@@ -162,6 +166,132 @@ func (c *PasskeyAPI) Routes(g *web.Group) {
 	g.POST("/account/passkeys", c.Register)
 	g.POST("/login/passkey/options", c.LoginOptions, web.Public())
 	g.POST("/login/passkey", c.Login, web.Public())
+}
+
+// tenonScanNote reads a row of Note: id, title, body, created_at.
+func tenonScanNote(r data.Row, e *Note) error {
+	return r.Scan(&e.ID, &e.Title, &e.Body, &e.CreatedAt)
+}
+
+// tenonNamedNote scans the columns of Note a query returns, by name.
+func tenonNamedNote(cols []string) (func(data.Row, *Note) error, error) {
+	idx := make([]int, len(cols))
+	for i, c := range cols {
+		switch c {
+		case "id":
+			idx[i] = 0
+		case "title":
+			idx[i] = 1
+		case "body":
+			idx[i] = 2
+		case "created_at":
+			idx[i] = 3
+		default:
+			return nil, fmt.Errorf("column %q is not a field of Note", c)
+		}
+	}
+	return func(r data.Row, e *Note) error {
+		dest := make([]any, len(idx))
+		for i, k := range idx {
+			switch k {
+			case 0:
+				dest[i] = &e.ID
+			case 1:
+				dest[i] = &e.Title
+			case 2:
+				dest[i] = &e.Body
+			case 3:
+				dest[i] = &e.CreatedAt
+			}
+		}
+		if err := r.Scan(dest...); err != nil {
+			return err
+		}
+		return nil
+	}, nil
+}
+
+// NewNoteRepo returns the NoteRepo of the database db, on table notes.
+func NewNoteRepo(db *data.DB) NoteRepo { return &tenonNoteRepo{db: db} }
+
+// tenonNoteRepo implements NoteRepo.
+type tenonNoteRepo struct{ db *data.DB }
+
+// FindByID implements NoteRepo.FindByID.
+func (r *tenonNoteRepo) FindByID(ctx context.Context, id uuid.UUID) (Note, error) {
+	return data.One(ctx, r.db, tenonScanNote, "SELECT id, title, body, created_at FROM notes WHERE id = ?", id)
+}
+
+// FindAll implements NoteRepo.FindAll.
+func (r *tenonNoteRepo) FindAll(ctx context.Context) ([]Note, error) {
+	return data.All(ctx, r.db, tenonScanNote, "SELECT id, title, body, created_at FROM notes ORDER BY id")
+}
+
+// Count implements NoteRepo.Count.
+func (r *tenonNoteRepo) Count(ctx context.Context) (int64, error) {
+	var n int64
+	err := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM notes").Scan(&n)
+	return n, err
+}
+
+// ExistsByID implements NoteRepo.ExistsByID.
+func (r *tenonNoteRepo) ExistsByID(ctx context.Context, id uuid.UUID) (bool, error) {
+	return tenonExists(ctx, r.db, "SELECT 1 FROM notes WHERE id = ?", id)
+}
+
+// DeleteByID implements NoteRepo.DeleteByID.
+func (r *tenonNoteRepo) DeleteByID(ctx context.Context, id uuid.UUID) error {
+	return data.Affected(r.db.Exec(ctx, "DELETE FROM notes WHERE id = ?", id))
+}
+
+// Insert implements NoteRepo.Insert.
+func (r *tenonNoteRepo) Insert(ctx context.Context, e *Note) error {
+	v := *e
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	v.CreatedAt = now
+	if v.ID == (uuid.UUID{}) {
+		v.ID = uuid.NewV7()
+	}
+	if _, err := r.db.Exec(ctx, "INSERT INTO notes (id, title, body, created_at) VALUES (?, ?, ?, ?)", v.ID, v.Title, v.Body, v.CreatedAt); err != nil {
+		return err
+	}
+	*e = v
+	return nil
+}
+
+// Update implements NoteRepo.Update.
+func (r *tenonNoteRepo) Update(ctx context.Context, e *Note) error {
+	v := *e
+	err := data.Affected(r.db.Exec(ctx, "UPDATE notes SET title = ?, body = ? WHERE id = ?", v.Title, v.Body, v.ID))
+	if err != nil {
+		return err
+	}
+	*e = v
+	return nil
+}
+
+// Save implements NoteRepo.Save.
+func (r *tenonNoteRepo) Save(ctx context.Context, e *Note) error {
+	var zero uuid.UUID
+	if e.ID == zero {
+		return r.Insert(ctx, e)
+	}
+	return r.Update(ctx, e)
+}
+
+// FindAllByOrderByCreatedAtDescIDDesc implements NoteRepo.FindAllByOrderByCreatedAtDescIDDesc.
+func (r *tenonNoteRepo) FindAllByOrderByCreatedAtDescIDDesc(ctx context.Context) ([]Note, error) {
+	return data.All(ctx, r.db, tenonScanNote, "SELECT id, title, body, created_at FROM notes ORDER BY created_at DESC, id DESC")
+}
+
+// tenonExists reports whether a query returns a row.
+func tenonExists(ctx context.Context, db *data.DB, q string, args ...any) (bool, error) {
+	var one int64
+	err := db.QueryRow(ctx, q, args...).Scan(&one)
+	if errors.Is(err, data.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // tenonDecodeBodyNoteInput reads the JSON body of NoteInput.

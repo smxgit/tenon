@@ -8,8 +8,8 @@ bibliothèque standard de Go, et il fonctionne de la même façon en binaire
 seul, en conteneur ou sur Kubernetes, derrière un proxy ou exposé
 directement sur Internet.
 
-> **État :** avant la 1.0, l'API évolue encore. v0.2.0 est taguée ; la
-> v0.3 (sécurité et HTTPS) est en cours de fusion. Voir la
+> **État :** avant la 1.0, l'API évolue encore. v0.4.0 est taguée ; la
+> v0.5 (données) est en cours. Voir la
 > [feuille de route](#feuille-de-route).
 
 ## Principes
@@ -46,36 +46,52 @@ func main() {
 }
 
 func wire(a *tenon.App) error {
-	a.Access(security.LoggedIn()) // refus par défaut
-	store := NewStore()
-	a.Add("store", store)          // démarré, arrêté et surveillé par la santé
-	a.Mount(&NoteAPI{store: store})
+	a.Access(security.LoggedIn()) // deny by default
+	db := a.Database(pg.Driver())  // from datasource.url, health-checked
+	a.Migrations(migrations)       // embedded 0001_notes.up.sql...
+	a.Mount(&NoteAPI{notes: NewNoteRepo(db)})
 	return nil
 }
 
-// NoteAPI est le contrôleur JSON.
+// Note is a row of table notes, and the JSON of the API.
+type Note struct {
+	ID        uuid.UUID `json:"id" db:",pk"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at" db:",created"`
+}
+
+// NoteRepo is implemented by tenon generate, queries included.
+//
+//tenon:repository notes
+type NoteRepo interface {
+	data.CRUD[Note, uuid.UUID]
+	FindByTitleContainingIgnoreCase(ctx context.Context, s string) ([]Note, error)
+}
+
+// NoteAPI is the JSON controller.
 //
 //tenon:controller /api/notes
-type NoteAPI struct{ store *Store }
+type NoteAPI struct{ notes NoteRepo }
 
-// NoteID est rempli depuis le chemin par la méthode Bind générée.
+// NoteID is filled from the path by the generated Bind method.
 type NoteID struct {
 	ID uuid.UUID `path:"id"`
 }
 
-// Get renvoie une note.
+// Get returns one note.
 //
 //tenon:get /{id}
-func (c *NoteAPI) Get(_ context.Context, in NoteID) (Note, error) {
-	return c.store.Get(in.ID)
+func (c *NoteAPI) Get(ctx context.Context, in NoteID) (Note, error) {
+	return c.notes.FindByID(ctx, in.ID)
 }
 ```
 
 `tenon generate` écrit les méthodes `Bind` et `Validate` des structures
 d'entrée à partir de leurs tags (`path`, `query`, `form`, `header`,
-`cookie`, `json`, `default`, `validate`), et les codecs JSON des types
-que renvoient les handlers avec leurs schémas JSON, dans
-`zz_tenon_gen.go` : aucune réflexion ne s'exécute par requête. Le
+`cookie`, `json`, `default`, `validate`), les codecs JSON des types que
+renvoient les handlers avec leurs schémas JSON, et l'implémentation des
+interfaces de repository, SQL compris, dans `zz_tenon_gen.go` : aucune
+réflexion ne s'exécute par requête. Le
 document OpenAPI 3.1 des routes JSON est assemblé au démarrage et servi
 sur `/openapi.json` du port de management.
 
@@ -109,8 +125,9 @@ TENON_PROFILE=dev go run ./examples/crud
 | HTTP | `web` | Handlers typés `func(ctx, In) (Out, error)`, contrôleurs, codecs JSON générés (aucune réflexion par requête), vues HTML et fragments htmx, erreurs RFC 9457, htmx embarqué |
 | Sécurité | `security` | CSP avec nonces et en-têtes usuels, CSRF (`http.CrossOriginProtection`), sessions, connexion par mot de passe (PBKDF2, starter argon2), TOTP, passkeys (WebAuthn), limitation des tentatives, règles d'accès |
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
+| Données | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL sur `database/sql` avec `?` partout, repositories générés (requêtes déduites du nom des méthodes, `//tenon:query`, pagination, verrou optimiste), transactions portées par le contexte avec rejeu, migrations embarquées avec empreintes et verrou, sessions en SQL |
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
-| Outils | `cmd/tenon` | `new`, `dev`, `generate`, `routes`, `openapi`, `config`, `cert`, `version` |
+| Outils | `cmd/tenon` | `new`, `dev`, `generate`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
 
 ## Déploiement
 
@@ -128,8 +145,14 @@ La configuration choisit le mode TLS dans `server.tls.mode` :
 Sans mode, le serveur refuse de démarrer, sauf sous le profil `dev`, où
 il sert du HTTP simple sur localhost.
 
+La base vient de `datasource.url` (`postgres://`, `mysql://` ou
+`sqlite:`). Les migrations s'exécutent comme une étape du déploiement avec
+`TENON_MIGRATE=up` (initContainer, service Compose ponctuel,
+`ExecStartPre`), ou au démarrage avec `data.migrate-on-start: true`.
+
 `examples/crud` contient un `Dockerfile` (binaire statique sur `scratch`,
-utilisateur non root) et un manifeste Kubernetes dans `deploy/`.
+utilisateur non root) et un manifeste Kubernetes dans `deploy/`, avec un
+initContainer de migration.
 
 ## Organisation du dépôt
 
@@ -140,10 +163,11 @@ web/                routage, handlers, vues, erreurs
 security/           en-têtes, sessions, connexion, TOTP, passkeys
 server/, acme/      serveur HTTP, TLS, client ACME
 observe/            logs et santé
+data/               accès SQL, transactions, migrations
 cmd/tenon/          outil en ligne de commande
 internal/           parseurs, générateur, CA locale, mode dev
-starters/           modules optionnels avec dépendances (argon2)
-examples/crud/      application de notes : API, pages, comptes, passkeys, plan ZAP
+starters/           modules optionnels avec dépendances (argon2, pg, mysql, sqlite)
+examples/crud/      application de notes sur SQL : API, pages, comptes, passkeys, plan ZAP
 docs/               architecture et décisions (docs/adr)
 ```
 
@@ -154,6 +178,13 @@ go build ./... && go vet ./...
 go test -race ./...
 go test -run='^$' -bench=. -benchmem ./...
 go list -m all        # ne doit afficher que github.com/smxgit/tenon
+
+# Les starters et l'exemple sont des modules à part :
+for m in starters/* examples/crud; do (cd $m && go vet ./... && go test -race ./...); done
+
+# Tests PostgreSQL et MySQL sur compose.yaml (voir son en-tête) :
+docker compose up -d
+for db in sqlite pg mysql; do (cd examples/crud && TENON_TEST_DB=$db go test ./...); done
 ```
 
 Les décisions structurantes sont consignées dans [`docs/adr`](docs/adr)
@@ -164,9 +195,9 @@ Les décisions structurantes sont consignées dans [`docs/adr`](docs/adr)
 
 1. v0.1 Noyau — fait
 2. v0.2 Mode dev — fait
-3. v0.3 Sécurité et HTTPS — fait, en cours de fusion
-4. v0.4 Génération : OpenAPI, `tenon routes`
-5. v0.5 Données : migrations, transactions, starters SQL
+3. v0.3 Sécurité et HTTPS — fait
+4. v0.4 Génération : OpenAPI, `tenon routes` — fait
+5. v0.5 Données : migrations, transactions, starters SQL, `tenon gen resource` — en cours
 6. v0.6 Build et distribution : builds minimaux, images OCI, paquets
 7. v0.7 Audit et chaîne d'approvisionnement : `tenon audit`, SBOM, signatures
 8. v0.8 Dev UI, tests continus, fonctionnalités transverses

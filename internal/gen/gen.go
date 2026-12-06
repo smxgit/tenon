@@ -63,13 +63,18 @@ func Generate(dir string) ([]byte, error) {
 		return nil, err
 	}
 	g := &generator{pkg: pkg, fset: fset, imports: map[string]string{}}
-	if pkg.handlers && len(pkg.errs) == 0 {
+	if (pkg.handlers || len(pkg.repos) > 0) && len(pkg.errs) == 0 {
 		tpkg, info, err := typeCheck(fset, dir, pkg.files)
 		if err != nil {
 			return nil, err
 		}
-		g.json = newJSONGen(g, tpkg, info)
-		g.json.handlers(pkg.files)
+		if pkg.handlers {
+			g.json = newJSONGen(g, tpkg, info)
+			g.json.handlers(pkg.files)
+		}
+		if len(pkg.repos) > 0 {
+			g.repos = &repoGen{g: g, pkg: tpkg, entities: map[string]*entity{}}
+		}
 	}
 	return g.run()
 }
@@ -87,6 +92,7 @@ type pkgInfo struct {
 	handlers bool
 	dir      string
 	ctrls    map[string]*controller
+	repos    []repoDir
 	errs     []error
 }
 
@@ -151,8 +157,24 @@ func (p *pkgInfo) typeDirectives(fset *token.FileSet, d *ast.GenDecl, ts *ast.Ty
 	}
 	for _, c := range directives(doc) {
 		words := strings.Fields(strings.TrimPrefix(c.Text, directive))
+		if len(words) > 0 && words[0] == "repository" {
+			it, ok := ts.Type.(*ast.InterfaceType)
+			switch {
+			case !ok:
+				p.errorf(fset, c.Pos(), "%s: //tenon:repository goes on an interface", ts.Name.Name)
+			case len(words) < 2 || len(words) > 3:
+				p.errorf(fset, c.Pos(), "%s: //tenon:repository takes a table and an optional entity: //tenon:repository notes [Note]", ts.Name.Name)
+			default:
+				d := repoDir{name: ts.Name.Name, table: words[1], pos: c.Pos(), iface: it}
+				if len(words) == 3 {
+					d.entity = words[2]
+				}
+				p.repos = append(p.repos, d)
+			}
+			continue
+		}
 		if len(words) == 0 || words[0] != "controller" {
-			p.errorf(fset, c.Pos(), "%s: only //tenon:controller goes on a type", ts.Name.Name)
+			p.errorf(fset, c.Pos(), "%s: only //tenon:controller or //tenon:repository goes on a type", ts.Name.Name)
 			continue
 		}
 		ctl := p.ctrl(ts.Name.Name)
@@ -379,7 +401,10 @@ type generator struct {
 	body    bytes.Buffer
 	errs    []error
 	json    *jsonGen // nil when the package has no handler
+	repos   *repoGen // nil when the package has no repository
 	inits   strings.Builder
+	// needExists is set when a repository method uses tenonExists.
+	needExists bool
 }
 
 // importPath records an import and returns the name the generated file
@@ -416,6 +441,9 @@ func (g *generator) run() ([]byte, error) {
 		g.input(name, g.pkg.types[name].Type.(*ast.StructType))
 	}
 	g.controllers()
+	if g.repos != nil {
+		g.repos.run(g.pkg.repos)
+	}
 	if g.json != nil {
 		g.inits.WriteString(g.json.register())
 		g.json.emit() // the types input bodies reach

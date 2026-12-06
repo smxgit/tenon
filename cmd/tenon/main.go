@@ -52,6 +52,7 @@ Commands:
   config    print the resolved configuration and where each value comes from
   dev       run the application with rebuild and browser reload
   generate  write Bind, Validate, JSON codecs and schemas from the types
+  migrate   apply, revert or list the database migrations (up, down, status)
   new app   create a new application
   openapi   print the OpenAPI document of the JSON routes
   routes    list the routes: method, pattern, access, input and output
@@ -75,6 +76,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return newCmd(ctx, args[1:], stdout, stderr)
 	case "generate":
 		return generateCmd(args[1:], stdout, stderr)
+	case "migrate":
+		return migrateCmd(ctx, args[1:], stdout, stderr)
 	case "routes", "openapi", "config":
 		return inspectCmd(ctx, args[0], args[1:], stdout, stderr)
 	case "version":

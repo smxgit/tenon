@@ -43,13 +43,23 @@ type FormInput struct {
 //
 //tenon:get /
 func (p *NotePages) List(ctx context.Context, _ web.NoInput) (web.View, error) {
-	return web.Template(templates, "list", listData{Email: p.email(ctx), Notes: p.store.List()}), nil
+	return p.list(ctx, &listData{})
+}
+
+// list renders the list page with data, completed with the notes.
+func (p *NotePages) list(ctx context.Context, d *listData) (web.View, error) {
+	notes, err := p.store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	d.Email, d.Notes = p.email(ctx), notes
+	return web.Template(templates, "list", d), nil
 }
 
 // email returns the address of the logged-in user.
 func (p *NotePages) email(ctx context.Context) string {
 	u, _ := security.CurrentUser(ctx)
-	usr, _ := p.users.Get(u.ID)
+	usr, _ := p.users.Get(ctx, u.ID)
 	return usr.Email
 }
 
@@ -57,9 +67,9 @@ func (p *NotePages) email(ctx context.Context) string {
 //
 //tenon:post /notes
 func (p *NotePages) Create(ctx context.Context, in FormInput) (web.View, error) {
-	_, err := p.store.Create(in.Title, in.Body)
+	_, err := p.store.Create(ctx, in.Title, in.Body)
 	if e, ok := errors.AsType[*web.Error](err); ok && e.Fields != nil {
-		return web.Template(templates, "list", listData{Email: p.email(ctx), Notes: p.store.List(), Title: in.Title, Body: in.Body, Errors: e.Fields}), nil
+		return p.list(ctx, &listData{Title: in.Title, Body: in.Body, Errors: e.Fields})
 	}
 	if err != nil {
 		return nil, err
@@ -70,8 +80,8 @@ func (p *NotePages) Create(ctx context.Context, in FormInput) (web.View, error) 
 // Delete removes a note.
 //
 //tenon:post /notes/{id}/delete
-func (p *NotePages) Delete(_ context.Context, in NoteID) (web.View, error) {
-	if err := p.store.Delete(in.ID); err != nil {
+func (p *NotePages) Delete(ctx context.Context, in NoteID) (web.View, error) {
+	if err := p.store.Delete(ctx, in.ID); err != nil {
 		return nil, err
 	}
 	return web.Redirect("/"), nil

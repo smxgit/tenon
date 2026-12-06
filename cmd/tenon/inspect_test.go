@@ -39,11 +39,29 @@ func TestInspectExample(t *testing.T) {
 		t.Skip("go not on PATH")
 	}
 	t.Chdir("../../examples/crud")
+	t.Setenv("TENON_DATASOURCE_URL", "sqlite:unused.db") // wiring opens no connection
 	var out, errs bytes.Buffer
 	if err := run(context.Background(), []string{"routes", "-profile", "prod"}, &out, &errs); err != nil {
 		t.Fatalf("%v\n%s", err, errs.String())
 	}
 	if !strings.Contains(out.String(), "/api/notes/{id}") || !strings.Contains(out.String(), "main.NoteID") {
 		t.Errorf("routes:\n%s", out.String())
+	}
+}
+
+func TestPrintMigrations(t *testing.T) {
+	var out bytes.Buffer
+	st := `[{"version":1,"name":"create_notes","applied":true,"applied_at":"2026-12-06T10:00:00Z"},{"version":2,"name":"add_users","applied":false}]`
+	if err := printMigrations("status", []byte(st), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "0001     create_notes  2026-12-06T10:00:00Z") || !strings.Contains(out.String(), "add_users     pending") {
+		t.Errorf("status:\n%s", out.String())
+	}
+	out.Reset()
+	_ = printMigrations("up", []byte(`[]`), &out)
+	_ = printMigrations("down", []byte(`[{"version":2,"name":"add_users"}]`), &out)
+	if out.String() != "nothing to do\nreverted 0002_add_users\n" {
+		t.Errorf("up/down: %q", out.String())
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/pprof"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -130,11 +131,44 @@ func profileRound(t *testing.T, clients []*client, work func(*client)) int {
 		handled++
 		// json/v2 frames run its reflection-based arshalers; generated
 		// codecs only call jsontext.
-		if (strings.Contains(trace, " reflect.") || strings.Contains(trace, " encoding/json/v2.")) && !htmlTemplate(trace) {
+		if reflective(trace) && !htmlTemplate(trace) {
 			t.Errorf("reflection while serving a request:\n%s", trace)
 		}
 	}
 	return handled
+}
+
+// jsonOptions are functions of encoding/json/v2 that read or build
+// options, without reflection: generated codecs call them.
+var jsonOptions = []string{"GetOption", "RejectUnknownMembers", "Deterministic", "DefaultOptionsV2", "JoinOptions"}
+
+// drivers are the SQL drivers: their own code may reflect (pgx looks up a
+// scan plan by the destination's type), which is theirs, not Tenon's. A
+// reflect call made directly from one of them is allowed; one reached
+// through database/sql's conversions, or from Tenon or generated code, is
+// not.
+var drivers = []string{" github.com/jackc/", " github.com/go-sql-driver/", " modernc.org/"}
+
+// reflective reports a stack in package reflect, or in encoding/json/v2
+// beyond its options (its arshalers walk values by reflection). The
+// trace lists the innermost frame first.
+func reflective(trace string) bool {
+	inReflect := false
+	for line := range strings.Lines(trace) {
+		if strings.Contains(line, " reflect.") {
+			inReflect = true
+			continue
+		}
+		if inReflect {
+			// The first frame outside reflect is its caller.
+			return !slices.ContainsFunc(drivers, func(d string) bool { return strings.Contains(line, d) })
+		}
+		_, fn, ok := strings.Cut(line, " encoding/json/v2.")
+		if ok && !slices.ContainsFunc(jsonOptions, func(o string) bool { return strings.HasPrefix(fn, o) }) {
+			return true
+		}
+	}
+	return inReflect
 }
 
 // htmlTemplate reports a stack in html/template or text/template, the
