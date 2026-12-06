@@ -39,16 +39,12 @@ starting any task, and never change that file unless asked.
 ## How to work
 
 - Follow the roadmap in `docs/ARCHITECTURE.md`, one phase at a time.
-  Current phase: **v0.6 Build and distribution** (design in
+  Current phase: **v0.7 Audit and supply chain** (`tenon audit`, SBOM,
+  provenance, signatures, `tenon verify`); exit criterion: a release
+  verifiable end-to-end with `tenon verify`. v0.6.0 is tagged and
+  published (design in
   `docs/superpowers/specs/2026-12-06-v0.6-build-distribution-design.md`,
-  ADR 0014): PR 1 `tenon.yaml` and `tenon build`; PR 2 archives and OCI
-  image; PR 3 packages and manifests; PR 4 `tenon ci` and publishing
-  (ADR 0016). Then the exit criterion: a demo repository released by
-  `tenon ci` from GitHub, GitLab and Codeberg, before tagging v0.6.0.
-  Note (2026-12-06): the demo ran on a self-hosted Forgejo
-  (`smxgit.dev`) instead of Codeberg; tenon itself does not depend on
-  the choice, the criterion is "three forges: GitHub, GitLab, a
-  self-hosted Forgejo". v0.1.0 to v0.5.1 and v0.6.0-rc.1 are tagged. On every release tag, also tag
+  ADRs 0014–0016). On every release tag, also tag
   `starters/{argon2,sqlite,pg,mysql}` with the same version.
 - Small increments: one package at a time, each with tests.
 - Parsers (YAML subset, binders, cookies, headers) get fuzz tests.
