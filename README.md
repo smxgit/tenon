@@ -43,16 +43,31 @@ func main() {
 
 func wire(a *tenon.App) error {
 	a.Access(security.LoggedIn()) // deny by default
-	store := NewStore()
-	a.Add("store", store)          // started, stopped and health-checked
-	a.Mount(&NoteAPI{store: store})
+	db := a.Database(pg.Driver())  // from datasource.url, health-checked
+	a.Migrations(migrations)       // embedded 0001_notes.up.sql...
+	a.Mount(&NoteAPI{notes: NewNoteRepo(db)})
 	return nil
+}
+
+// Note is a row of table notes, and the JSON of the API.
+type Note struct {
+	ID        uuid.UUID `json:"id" db:",pk"`
+	Title     string    `json:"title"`
+	CreatedAt time.Time `json:"created_at" db:",created"`
+}
+
+// NoteRepo is implemented by tenon generate, queries included.
+//
+//tenon:repository notes
+type NoteRepo interface {
+	data.CRUD[Note, uuid.UUID]
+	FindByTitleContainingIgnoreCase(ctx context.Context, s string) ([]Note, error)
 }
 
 // NoteAPI is the JSON controller.
 //
 //tenon:controller /api/notes
-type NoteAPI struct{ store *Store }
+type NoteAPI struct{ notes NoteRepo }
 
 // NoteID is filled from the path by the generated Bind method.
 type NoteID struct {
@@ -62,16 +77,17 @@ type NoteID struct {
 // Get returns one note.
 //
 //tenon:get /{id}
-func (c *NoteAPI) Get(_ context.Context, in NoteID) (Note, error) {
-	return c.store.Get(in.ID)
+func (c *NoteAPI) Get(ctx context.Context, in NoteID) (Note, error) {
+	return c.notes.FindByID(ctx, in.ID)
 }
 ```
 
 `tenon generate` writes the `Bind` and `Validate` methods of input
 structs from their tags (`path`, `query`, `form`, `header`, `cookie`,
-`json`, `default`, `validate`), and JSON codecs for the types handlers
-return, with their JSON Schemas, into `zz_tenon_gen.go`: no reflection
-runs per request. The OpenAPI 3.1 document of the JSON routes is built at
+`json`, `default`, `validate`), JSON codecs for the types handlers
+return, with their JSON Schemas, and the implementation of repository
+interfaces, SQL included, into `zz_tenon_gen.go`: no reflection runs per
+request. The OpenAPI 3.1 document of the JSON routes is built at
 startup and served at `/openapi.json` on the management port.
 
 `tenon routes`, `tenon openapi` and `tenon config` run the application's
@@ -104,7 +120,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | HTTP | `web` | Typed handlers `func(ctx, In) (Out, error)`, controllers, generated JSON codecs (no reflection per request), HTML views and htmx fragments, RFC 9457 errors, embedded htmx |
 | Security | `security` | CSP with nonces and the usual headers, CSRF (`http.CrossOriginProtection`), sessions, password login (PBKDF2, argon2 starter), TOTP, passkeys (WebAuthn), rate limits, access rules |
 | Server | `server`, `acme` | Timeouts, trusted proxies and PROXY protocol, TLS from files, from an ACME CA (Let's Encrypt, TLS-ALPN-01 or HTTP-01, ARI renewal) or from a local CA |
-| Data | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL on `database/sql` with `?` everywhere, transactions in the context with retries, embedded migrations with checksums and a lock, SQL sessions |
+| Data | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL on `database/sql` with `?` everywhere, generated repositories (queries from method names, `//tenon:query`, paging, optimistic locking), transactions in the context with retries, embedded migrations with checksums and a lock, SQL sessions |
 | Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez`, `/readyz` and `/openapi.json` on a separate management port |
 | Tooling | `cmd/tenon` | `new`, `dev`, `generate`, `routes`, `openapi`, `config`, `migrate`, `cert`, `version` |
 

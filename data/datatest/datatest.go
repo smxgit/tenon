@@ -26,6 +26,7 @@ func Run(t *testing.T, db *data.DB) {
 	t.Run("Unique", func(t *testing.T) { testUnique(t, db) })
 	t.Run("ConcurrentMigrate", func(t *testing.T) { testConcurrentMigrate(t, db) })
 	t.Run("Sessions", func(t *testing.T) { runSessions(t, db) })
+	t.Run("Repositories", func(t *testing.T) { runRepositories(t, db) })
 }
 
 // schema is portable: TEXT and VARCHAR, BIGINT, timestamps as
