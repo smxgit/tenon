@@ -157,10 +157,10 @@ La CLI est déclarée dans chaque projet par la directive `tool` du
 | `config [--profile p]` | Affiche la configuration résolue et la source de chaque valeur, secrets masqués |
 | `migrate up\|down\|status` | Applique, annule ou liste les migrations de la base |
 | `cert install\|uninstall\|path` | Gère la CA locale de développement (`server.tls.mode: local`) |
-| `audit [--offline] [--format text\|sarif]` | Contrôle l'application avant sa livraison : `go.mod`, règles de sécurité de Tenon, govulncheck, assets front-end auprès d'OSV, secrets commités, licences, `doctor` |
+| `audit [--offline] [--format text\|sarif] [--binary f]` | Contrôle l'application avant sa livraison : `go.mod`, règles de sécurité de Tenon, govulncheck, assets front-end auprès d'OSV, secrets commités, licences, `doctor` ; `--binary` audite de nouveau un binaire livré ou son résumé `.vulns` |
 | `doctor [--profile prod]` | Contrôle la configuration d'un déploiement : version de Go, TLS, proxys de confiance, CSRF, niveau de log ; les valeurs requises absentes sont listées comme fournies au déploiement |
 | `build [--target os/arch] [--size-report]` | Écrit un binaire statique, dépouillé et reproductible dans `dist/` et contrôle le budget de taille |
-| `release [--push] [--release-url u] [--key f]` | Construit toutes les cibles de `tenon.yaml` : archives, `SHA256SUMS`, SBOM et provenance, image OCI, paquets, manifestes d'installation et de déploiement ; signée quand `release.signing` est défini |
+| `release [--push] [--release-url u] [--key f]` | Construit toutes les cibles de `tenon.yaml` : archives, `SHA256SUMS`, SBOM, provenance et résumés govulncheck, image OCI, paquets, manifestes d'installation et de déploiement ; signée quand `release.signing` est défini |
 | `keys generate\|rotate` | Écrit la clé de signature des releases (`tenon.key`) et le trousseau public (`tenon.pub`), ou la renouvelle |
 | `verify [--key tenon.pub] [--image ref] [dir]` | Vérifie une release téléchargée ou une image : signature, empreintes, SBOM face aux binaires, provenance |
 | `ci` | Lance le pipeline : contrôle de la génération, vet, tests avec rapports, audit, build ; sur un tag en CI, release et publication |
@@ -238,6 +238,17 @@ registre de la forge et publie la release avec ses fichiers ;
 `tenon ci init --platform github` (ou `gitlab`, `forgejo`, `bitbucket`,
 `azure`, `jenkins`, `circleci`, `woodpecker`, `shell`) écrit un fichier
 de CI qui ne fait que lancer `go tool tenon ci`.
+
+Une release continue de tourner après sa livraison, et de nouvelles
+vulnérabilités sont publiées chaque jour. Chaque release livre donc un
+résumé govulncheck par cible (`<name>_<ver>_<os>_<arch>.vulns`) que
+`tenon audit --binary` revérifie à tout moment. Sur un pipeline
+planifié, `tenon ci` ne fait qu'auditer le dernier tag `v*` ; les
+fichiers GitHub et Forgejo le lancent chaque jour, et sur GitLab c'est
+une planification de pipeline. La clé de signature n'atteint que les
+jobs de tag : les fichiers GitHub et Forgejo ne transmettent
+`RELEASE_SIGNING_KEY` que sur un tag, et sur GitLab c'est une variable
+protégée, que seuls les tags protégés voient.
 
 `tenon audit` bloque le pipeline et `tenon release` sur l'un de ces
 constats :
