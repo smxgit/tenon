@@ -14,6 +14,7 @@
   {{with .Profile}}<span class="chip">profile {{.}}</span>{{end}}
   <span class="addr">{{.Addr}}</span>
   <span class="badge {{if not .Build}}wait{{else if .Build.OK}}ok{{else}}fail{{end}}">{{badge .Build}}</span>
+  {{with .TestsBadge}}<a class="badge {{$.TestsClass}}" href="/_tenon/tests">{{.}}</a>{{end}}
   <a class="open" href="/" target="_blank" rel="noopener noreferrer">Open the app ↗</a>
 </header>
 <div class="frame">
@@ -22,6 +23,7 @@
   <a href="/_tenon/routes" {{if eq .Nav "routes"}}aria-current="page"{{end}}>Routes</a>
   <a href="/_tenon/config" {{if eq .Nav "config"}}aria-current="page"{{end}}>Configuration</a>
   <a href="/_tenon/database" {{if eq .Nav "database"}}aria-current="page"{{end}}>Database</a>
+  <a href="/_tenon/tests" {{if eq .Nav "tests"}}aria-current="page"{{end}}>Tests</a>
   <a href="/_tenon/modules" {{if eq .Nav "modules"}}aria-current="page"{{end}}>Modules</a>
   <a href="/_tenon/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>Audit</a>
 </nav>

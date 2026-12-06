@@ -1,0 +1,35 @@
+{{define "content"}}
+{{with .Data}}
+{{if .Off}}
+<p>Continuous tests are off: <code class="code">tenon dev</code> runs with <code class="code">--no-tests</code>.</p>
+{{else}}
+<div class="row">
+  {{if .Summary}}<p><strong>{{.Summary}}</strong>{{with .At}} <span class="origin">· last run {{.}}{{with $.Data.Took}}, {{.}}{{end}}</span>{{end}}</p>{{else if not .Running}}<p>No run yet: tests run after each change that goes live.</p>{{end}}
+  {{if .Running}}<p class="chip">running…</p>{{end}}
+  {{if .CanRun}}<form method="post" action="/_tenon/tests/run"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Run all</button></form>{{end}}
+</div>
+{{with .Total}}<p>Coverage {{.}}</p>{{end}}
+{{if .Packages}}
+<table>
+<thead><tr><th>Package</th><th>Result</th><th>Passed</th><th>Coverage</th><th>Time</th></tr></thead>
+<tbody>
+{{range .Packages}}<tr>
+  <td class="code">{{.Path}}</td>
+  <td><span class="chip st-{{.Status}}">{{.Status}}</span></td>
+  <td>{{.Passed}}</td>
+  <td>{{if .Cov}}<a href="/_tenon/tests/cover?pkg={{.Path}}">{{.Cov}}</a>{{else}}—{{end}}</td>
+  <td class="origin">{{printf "%.2f s" .Elapsed.Seconds}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{range .Packages}}{{$pkg := .Path}}{{range .Failures}}
+<section class="failure">
+  <h2>{{if .Test}}{{.Test}}{{else}}{{$pkg}}{{end}} <span class="origin">{{$pkg}}</span></h2>
+  {{if .Link}}<a href="{{.Link}}">{{.Where}}</a>{{else}}{{.Where}}{{end}}
+  <pre>{{.Output}}</pre>
+</section>
+{{end}}{{end}}
+{{end}}
+{{end}}
+{{end}}
+{{end}}
