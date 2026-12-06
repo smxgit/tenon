@@ -95,7 +95,9 @@ type TLSConfig struct {
 	LocalCADir string `cfg:"local-ca-dir"`
 }
 
-// ACMEConfig is the "server.tls.acme" section.
+// ACMEConfig obtains and renews certificates from an ACME CA such as
+// Let's Encrypt, with server.tls.mode acme. It is the "server.tls.acme"
+// section.
 type ACMEConfig struct {
 	// Email is the account contact, for the CA's expiry and policy mail.
 	Email string `cfg:"email"`
@@ -117,8 +119,9 @@ type ACMEConfig struct {
 	CAFile string `cfg:"ca-file"`
 }
 
-// ManagementConfig is the "management" section: the port that serves
-// /livez and /readyz, separate from application traffic.
+// ManagementConfig sets the management port, which serves /livez and
+// /readyz separate from application traffic. It is the "management"
+// section.
 type ManagementConfig struct {
 	// Addr is host:port. The default listens on loopback only; set it to
 	// :9090 for probes that come from outside the host, such as Kubernetes.

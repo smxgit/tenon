@@ -110,6 +110,12 @@ func Write(o Options) ([]string, error) {
 	return written, nil
 }
 
+// MigrationsREADME returns the README of the migrations directory that
+// tenon new writes for an application called name.
+func MigrationsREADME(name string) ([]byte, error) {
+	return render("files/db/migrations/README.md.tmpl", data{Name: name})
+}
+
 // outputName maps a template name to the file it creates:
 // "_gitignore.tmpl" becomes ".gitignore".
 func outputName(rel string) string {

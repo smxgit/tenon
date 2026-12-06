@@ -39,3 +39,20 @@ func ExampleRun() {
 func ExampleVersion() {
 	slog.Info("starting", "version", tenon.Version())
 }
+
+// Clock is a module: one line in the wiring function switches it on.
+type Clock struct{}
+
+// Install registers the module's route.
+func (Clock) Install(a *tenon.App) error {
+	a.GET("/time", func(context.Context, web.NoInput) (string, error) { return "now", nil }, web.Public())
+	return nil
+}
+
+// A module is installed during wiring, before the code that uses it.
+func ExampleApp_Install() {
+	tenon.Run(func(a *tenon.App) error {
+		a.Install(Clock{})
+		return nil
+	})
+}

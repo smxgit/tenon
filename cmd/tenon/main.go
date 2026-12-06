@@ -51,6 +51,7 @@ func main() {
 const usage = `Usage: tenon <command> [arguments]
 
 Commands:
+  add       add a module (database, security, …) to the application, or list them
   audit     check the application before it ships: rules, vulnerabilities, secrets, licences
   build     write a minimal, reproducible binary (tenon.yaml)
   cert      install the local CA for server.tls.mode local
@@ -79,6 +80,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return flag.ErrHelp
 	}
 	switch args[0] {
+	case "add":
+		return addCmd(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "audit":
 		return auditCmd(ctx, args[1:], stdout, stderr)
 	case "build":

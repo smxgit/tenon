@@ -1,0 +1,84 @@
+package catalog
+
+// source says what an entry is; Generate reads the rest from the code.
+type source struct {
+	Name, Category string
+	// Dir is the package directory from the repository root.
+	Dir string
+	// Subject is the declaration of Dir whose doc gives the summary and
+	// description; "" means the package doc.
+	Subject string
+	Module  string
+	Wiring  Wiring
+	// Config lists the configuration structs, all in the root module.
+	Config []configRef
+	// Example is the name of an Example function in Dir's tests.
+	Example string
+}
+
+// configRef is a configuration struct bound under Prefix.
+type configRef struct {
+	Dir, Struct, Prefix string
+}
+
+const starters = "github.com/smxgit/tenon/starters/"
+
+var dataConfig = []configRef{{".", "datasourceConfig", "datasource"}, {".", "dataConfig", "data"}}
+
+func database(name string) source {
+	return source{
+		Name: name, Category: "database", Dir: "starters/" + name, Module: starters + name,
+		Wiring:  Wiring{Kind: Database, Code: name + ".Driver()", Imports: []string{starters + name}, Detect: name + ".Driver"},
+		Config:  dataConfig,
+		Example: "ExampleDriver",
+	}
+}
+
+var sources = []source{
+	database("sqlite"),
+	database("pg"),
+	database("mysql"),
+	{
+		Name: "argon2", Category: "security", Dir: "starters/argon2", Module: starters + "argon2",
+		Wiring: Wiring{Kind: Snippet, Code: "security.Hashers(argon2.New(), security.PBKDF2{})",
+			Imports: []string{starters + "argon2", "github.com/smxgit/tenon/security"}, Detect: "argon2.New"},
+		Example: "ExampleNew",
+	},
+	{
+		Name: "auth", Category: "security", Dir: "security", Subject: "NewAuth",
+		Wiring: Wiring{Kind: Snippet, Code: "auth := security.NewAuth(security.AuthOptions{Accounts: users})",
+			Imports: []string{"github.com/smxgit/tenon/security"}, Detect: "security.NewAuth"},
+		Example: "ExampleNewAuth",
+	},
+	{
+		Name: "sql-sessions", Category: "security", Dir: "security", Subject: "NewSQLStore",
+		Wiring: Wiring{Kind: Snippet, Code: "a.SessionStore(security.NewSQLStore(db))",
+			Imports: []string{"github.com/smxgit/tenon/security"}, Detect: "security.NewSQLStore"},
+		Example: "ExampleNewSQLStore",
+	},
+	{
+		Name: "totp", Category: "security", Dir: "security", Subject: "TOTP",
+		Wiring: Wiring{Kind: Snippet, Code: "totp := security.TOTP{Secret: secret}",
+			Imports: []string{"github.com/smxgit/tenon/security"}, Detect: "security.NewTOTPSecret"},
+		Example: "ExampleTOTP",
+	},
+	{
+		Name: "passkeys", Category: "security", Dir: "security", Subject: "NewPasskeys",
+		Wiring: Wiring{Kind: Snippet, Code: `passkeys, err := security.NewPasskeys(security.PasskeyOptions{RPID: "example.com"})`,
+			Imports: []string{"github.com/smxgit/tenon/security"}, Detect: "security.NewPasskeys"},
+		Example: "ExampleNewPasskeys",
+	},
+	{Name: "security", Category: "security", Dir: ".", Subject: "securityConfig", Config: []configRef{{".", "securityConfig", "security"}}},
+	{Name: "server", Category: "web", Dir: "server", Config: []configRef{{"server", "Config", "server"}}},
+	{Name: "site", Category: "web", Dir: ".", Subject: "siteConfig", Config: []configRef{{".", "siteConfig", "web"}, {".", "webConfig", "server"}}},
+	{
+		Name: "acme", Category: "web", Dir: "server", Subject: "ACMEConfig", Wiring: Wiring{Kind: ConfigOnly},
+		Config: []configRef{{"server", "ACMEConfig", "server.tls.acme"}},
+	},
+	{Name: "log", Category: "ops", Dir: "observe", Subject: "LogConfig", Config: []configRef{{"observe", "LogConfig", "log"}}},
+	{Name: "management", Category: "ops", Dir: "server", Subject: "ManagementConfig", Config: []configRef{{"server", "ManagementConfig", "management"}}},
+	{
+		Name: "openapi", Category: "ops", Dir: ".", Subject: "openAPIConfig", Wiring: Wiring{Kind: ConfigOnly},
+		Config: []configRef{{".", "openAPIConfig", "management.openapi"}},
+	},
+}

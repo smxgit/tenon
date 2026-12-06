@@ -40,6 +40,8 @@ type App struct {
 	sessions security.SessionStore
 	// db is the database component, if the application has one.
 	db *database
+	// installErrs are the errors of [App.Install], reported after wiring.
+	installErrs []error
 }
 
 // SessionStore sets where sessions are kept. The default keeps them in
@@ -166,8 +168,9 @@ func (a *App) Static(prefix string, fsys fs.FS, opts ...web.Option) *web.Assets 
 	return a.router.Static(prefix, fsys, opts...)
 }
 
-// securityConfig is the security section of the configuration. Every
-// protection is on by default; see the security package.
+// securityConfig sets the protections of every response: Content-Security-Policy,
+// HSTS, CSRF and session timeouts. Every protection is on by default; see
+// the security package. It is the "security" section.
 type securityConfig struct {
 	// CSP is the Content-Security-Policy ({nonce} is replaced per request);
 	// "off" disables it.
@@ -178,7 +181,9 @@ type securityConfig struct {
 	Session security.SessionConfig `cfg:"session"`
 }
 
-// siteConfig is the web section of the configuration.
+// siteConfig sets site-wide web settings: the favicon, and with webConfig
+// the size limit of request bodies. It is the "web" section; webConfig is
+// in "server".
 type siteConfig struct {
 	// Favicon is the favicon's path in the static files, such as
 	// icons/logo.svg; by default favicon.svg, .ico or .png, else Tenon's.
@@ -256,7 +261,8 @@ func OnListen(f func(app, management net.Addr)) Option {
 	return func(opts *options) { opts.onListen = f }
 }
 
-// openAPIConfig is the "management.openapi" section.
+// openAPIConfig serves the OpenAPI 3.1 document of the JSON routes on the
+// management port. It is the "management.openapi" section.
 type openAPIConfig struct {
 	// Enabled serves the OpenAPI document of the JSON routes at
 	// /openapi.json on the management port.
@@ -280,6 +286,7 @@ type shutdownConfig struct {
 
 // webConfig holds the router settings of the "server" section.
 type webConfig struct {
+	// MaxBodyBytes limits the size of request bodies.
 	MaxBodyBytes int64 `cfg:"max-body-bytes" default:"1048576"`
 }
 
@@ -329,12 +336,14 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	// tenon doctor checks a configuration before deployment: values the
 	// deployment provides are listed, not errors.
 	var missing []string
+	var unknown []*config.UnknownKeyError
 	checkErr := func(err error) error {
 		if inspect != "doctor" {
 			return err
 		}
+		// The last call sees every error: it replaces the lists.
 		var rest error
-		missing, rest = splitRequired(err)
+		missing, unknown, rest = splitDoctor(err)
 		return rest
 	}
 	if err := checkErr(cfg.Err()); err != nil {
@@ -392,7 +401,7 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 		return fmt.Errorf("configuration:\n%w", err)
 	}
 	if inspect == "doctor" {
-		return describeDoctor(o.inspectOut, cfg, missing, srvCfg, secCfg, logCfg)
+		return describeDoctor(o.inspectOut, cfg, missing, unknown, srvCfg, secCfg, logCfg)
 	}
 	if inspect != "" {
 		// The wiring ran; nothing starts and nothing listens.
@@ -528,14 +537,18 @@ func describe(w io.Writer, what string, cfg *config.Config, router *web.Router, 
 	return err
 }
 
-// splitRequired separates the required keys without a value from the
-// other errors in err.
-func splitRequired(err error) (missing []string, rest error) {
+// splitDoctor separates the required keys without a value and the
+// unknown keys from the other errors in err.
+func splitDoctor(err error) (missing []string, unknown []*config.UnknownKeyError, rest error) {
 	var others []error
 	var visit func(error)
 	visit = func(err error) {
-		if re, ok := err.(*config.RequiredError); ok {
-			missing = append(missing, re.Key)
+		switch e := err.(type) {
+		case *config.RequiredError:
+			missing = append(missing, e.Key)
+			return
+		case *config.UnknownKeyError:
+			unknown = append(unknown, e)
 			return
 		}
 		if j, ok := err.(interface{ Unwrap() []error }); ok {
@@ -550,19 +563,29 @@ func splitRequired(err error) (missing []string, rest error) {
 	}
 	visit(err)
 	slices.Sort(missing)
-	return slices.Compact(missing), errors.Join(others...)
+	return slices.Compact(missing), unknown, errors.Join(others...)
 }
 
 // describeDoctor writes what tenon doctor checks, as JSON.
-func describeDoctor(w io.Writer, cfg *config.Config, missing []string, srv server.Config, sec securityConfig, log observe.LogConfig) error {
+func describeDoctor(w io.Writer, cfg *config.Config, missing []string, unknown []*config.UnknownKeyError, srv server.Config, sec securityConfig, log observe.LogConfig) error {
+	type unknownKey struct {
+		Key    string `json:"key,omitempty"`
+		Var    string `json:"var,omitempty"`
+		Origin string `json:"origin"`
+	}
+	unknownKeys := []unknownKey{}
+	for _, u := range unknown {
+		unknownKeys = append(unknownKeys, unknownKey{u.Key, u.Var, u.Origin})
+	}
 	b, err := json.Marshal(struct {
-		Profiles       []string `json:"profiles"`
-		Missing        []string `json:"missing"`
-		TLSMode        string   `json:"tls_mode"`
-		TrustedProxies int      `json:"trusted_proxies"`
-		CSRFOff        bool     `json:"csrf_off"`
-		LogLevel       string   `json:"log_level"`
-	}{cfg.Profiles(), missing, srv.TLS.Mode, len(srv.TrustedProxies), sec.CSRF.Off, strings.ToLower(log.Level.String())})
+		Profiles       []string     `json:"profiles"`
+		Missing        []string     `json:"missing"`
+		Unknown        []unknownKey `json:"unknown"`
+		TLSMode        string       `json:"tls_mode"`
+		TrustedProxies int          `json:"trusted_proxies"`
+		CSRFOff        bool         `json:"csrf_off"`
+		LogLevel       string       `json:"log_level"`
+	}{cfg.Profiles(), missing, unknownKeys, srv.TLS.Mode, len(srv.TrustedProxies), sec.CSRF.Off, strings.ToLower(log.Level.String())})
 	if err != nil {
 		return err
 	}
@@ -578,7 +601,8 @@ func runWire(wire func(a *App) error, a *App) (err error) {
 			err = fmt.Errorf("wiring: %v", r)
 		}
 	}()
-	if err := wire(a); err != nil {
+	err = errors.Join(append([]error{wire(a)}, a.installErrs...)...)
+	if err != nil {
 		return fmt.Errorf("wiring: %w", err)
 	}
 	return nil

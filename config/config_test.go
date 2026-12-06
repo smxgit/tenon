@@ -746,3 +746,34 @@ func TestRequiredError(t *testing.T) {
 		t.Errorf("errors.As: %+v", re)
 	}
 }
+
+func TestCheckUnusedReturnsUnknownKeyErrors(t *testing.T) {
+	c := load(t, setup{
+		files: map[string]string{"application.yaml": "mail:\n  smtp:\n    host: h\n"},
+		env:   []string{"TENON_MAIL_FROM=x"},
+	})
+	err := c.CheckUnused()
+	var key, env *UnknownKeyError
+	var visit func(error)
+	visit = func(e error) {
+		if u, ok := e.(*UnknownKeyError); ok {
+			if u.Key != "" {
+				key = u
+			} else {
+				env = u
+			}
+		}
+		if j, ok := e.(interface{ Unwrap() []error }); ok {
+			for _, x := range j.Unwrap() {
+				visit(x)
+			}
+		}
+	}
+	visit(err)
+	if key == nil || key.Key != "mail.smtp.host" || key.Error() != "application.yaml:3:11: unknown key mail.smtp.host" {
+		t.Errorf("key error = %#v (%v)", key, key)
+	}
+	if env == nil || env.Var != "TENON_MAIL_FROM" || env.Error() != "env TENON_MAIL_FROM: no configuration key matches this variable" {
+		t.Errorf("env error = %#v (%v)", env, env)
+	}
+}
