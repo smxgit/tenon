@@ -20,11 +20,13 @@ import (
 
 	"github.com/smxgit/tenon/internal/audit"
 	"github.com/smxgit/tenon/internal/build"
+	"github.com/smxgit/tenon/internal/ci"
 	"github.com/smxgit/tenon/internal/manifest"
 	"github.com/smxgit/tenon/internal/oci"
 	"github.com/smxgit/tenon/internal/pkg"
 	"github.com/smxgit/tenon/internal/project"
 	"github.com/smxgit/tenon/internal/release"
+	"github.com/smxgit/tenon/internal/sbom"
 )
 
 func releaseCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -44,8 +46,11 @@ build.outputs asks for: archives and SHA256SUMS, the OCI image (a layout
 in dist/image and a docker load archive per platform), a Dockerfile,
 deb, rpm and apk packages, installer manifests (dist/installers) and
 deployment manifests (dist/deploy), each also bundled as a tar.gz.
-With --push, the image goes to its registry (credentials: OCI_USERNAME
-and OCI_PASSWORD, or the docker configuration).
+Every release has a CycloneDX and an SPDX SBOM per target and an
+in-toto provenance (<name>_<version>.intoto.json), listed in SHA256SUMS.
+With --push, the image goes to its registry, with the CycloneDX SBOM of
+each platform as an OCI referrer (credentials: OCI_USERNAME and
+OCI_PASSWORD, or the docker configuration).
 
 Options:
 `)
@@ -81,6 +86,8 @@ type releaseOptions struct {
 	// printed. Offline audits without network.
 	SkipAudit string
 	Offline   bool
+	// Env is the CI environment the provenance records; empty outside CI.
+	Env ci.Env
 }
 
 // releaseResult is what a release wrote.
@@ -220,6 +227,16 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 			shipped = append(shipped, path)
 		}
 	}
+	sboms, err := writeSBOMs(ctx, p, bins, archives, mtime, outDir)
+	if err != nil {
+		return nil, err
+	}
+	shipped = append(shipped, sboms.Files...)
+	prov, err := writeProvenance(p, bins, shipped, version, sboms.GoVersion, opts.Env, outDir)
+	if err != nil {
+		return nil, err
+	}
+	shipped = append(shipped, prov)
 	if err := release.WriteSums(outDir, shipped); err != nil {
 		return nil, err
 	}
@@ -245,11 +262,23 @@ func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writ
 		if newClient == nil {
 			newClient = oci.NewPushClient
 		}
-		if err := newClient(ref.Registry).Push(ctx, ref, index, images, tags); err != nil {
+		client, repo := newClient(ref.Registry), ref
+		if err := client.Push(ctx, ref, index, images, tags); err != nil {
 			return nil, err
 		}
 		for _, t := range tags {
 			fmt.Fprintf(stdout, "pushed %s:%s\n", o.Image.Repository, t)
+		}
+		for _, img := range images {
+			cdx, ok := sboms.CycloneDX[img.Platform.String()]
+			if !ok {
+				continue
+			}
+			ref := oci.NewReferrer(sbom.CycloneDXType, cdx, img.Manifest)
+			if err := client.PushReferrer(ctx, repo, ref, img.Manifest); err != nil {
+				return nil, fmt.Errorf("SBOM of %s: %w", img.Platform, err)
+			}
+			fmt.Fprintf(stdout, "pushed sbom %s\n", img.Platform)
 		}
 	}
 	return &releaseResult{Project: p, Version: version, Assets: append(slices.Clone(shipped), filepath.Join(outDir, "SHA256SUMS"))}, nil

@@ -172,7 +172,7 @@ func runCI(ctx context.Context, o ciOptions, stdout, stderr io.Writer) error {
 	res, err := runRelease(ctx, releaseOptions{
 		Dir: p.Dir, Out: outDir, ReleaseURL: ciReleaseURL(p, o.Env), Version: o.Env.Tag,
 		Push: p.Build.Outputs.Image != nil, PushClient: ciPushClient(o.Env),
-		SkipAudit: "ran in the audit step", Offline: o.Offline,
+		SkipAudit: "ran in the audit step", Offline: o.Offline, Env: o.Env,
 	}, stdout, stderr)
 	if werr := writeTree(reports, saved); err == nil {
 		err = werr

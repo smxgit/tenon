@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,6 +86,8 @@ func TestRelease(t *testing.T) {
 		"installers/homebrew/app.rb", "installers/scoop/app.json", "deploy/helm/app/Chart.yaml",
 		"deploy/kustomize/base/deployment.yaml", "deploy/compose.yaml", "deploy/systemd/app.service",
 		"app_1.0.0_installers.tar.gz", "app_1.0.0_deploy.tar.gz",
+		"app_1.0.0_linux_amd64.cdx.json", "app_1.0.0_linux_arm64.spdx.json", "app_1.0.0_darwin_arm64.cdx.json",
+		"app_1.0.0_windows_amd64.spdx.json", "app_1.0.0.intoto.json",
 	} {
 		if _, ok := first[name]; !ok {
 			t.Errorf("dist/%s missing", name)
@@ -108,9 +111,54 @@ func TestRelease(t *testing.T) {
 		}
 		listed = append(listed, name)
 	}
-	// 4 archives, 2 image tars, 2 linux targets × 3 package formats, 2 manifest bundles.
-	if len(listed) != 14 || !slices.IsSorted(listed) {
+	// 4 archives, 2 image tars, 2 linux targets × 3 package formats, 2
+	// manifest bundles, 4 targets × 2 SBOMs, the provenance.
+	if len(listed) != 23 || !slices.IsSorted(listed) {
 		t.Errorf("SHA256SUMS lists %q", listed)
+	}
+	var cdx struct {
+		Metadata struct {
+			Component struct {
+				Hashes []struct {
+					Content string `json:"content"`
+				} `json:"hashes"`
+				Properties []struct {
+					Name  string `json:"name"`
+					Value string `json:"value"`
+				} `json:"properties"`
+			} `json:"component"`
+		} `json:"metadata"`
+	}
+	if err := json.Unmarshal(first["app_1.0.0_linux_arm64.cdx.json"], &cdx); err != nil {
+		t.Fatal(err)
+	}
+	binSum := sha256.Sum256(first["linux_arm64/app"])
+	if c := cdx.Metadata.Component; len(c.Hashes) != 1 || c.Hashes[0].Content != hex.EncodeToString(binSum[:]) ||
+		!slices.ContainsFunc(c.Properties, func(p struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		}) bool {
+			return p.Name == "tenon:archive" && p.Value == "app_1.0.0_linux_arm64.tar.gz"
+		}) {
+		t.Errorf("linux/arm64 SBOM component %+v", c)
+	}
+	var prov struct {
+		Subject []struct {
+			Name string `json:"name"`
+		} `json:"subject"`
+		Predicate struct {
+			RunDetails struct {
+				Builder struct {
+					ID string `json:"id"`
+				} `json:"builder"`
+			} `json:"runDetails"`
+		} `json:"predicate"`
+	}
+	if err := json.Unmarshal(first["app_1.0.0.intoto.json"], &prov); err != nil {
+		t.Fatal(err)
+	}
+	if len(prov.Subject) != 22 || prov.Predicate.RunDetails.Builder.ID != "https://github.com/smxgit/tenon/local" {
+		t.Errorf("provenance: %d subjects, builder %s", len(prov.Subject), prov.Predicate.RunDetails.Builder.ID)
 	}
 	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &out, &errb); err != nil {
 		t.Fatal(err)
@@ -169,7 +217,7 @@ func TestReleasePush(t *testing.T) {
 	if err := run(context.Background(), []string{"release", "--dir", dir, "--push", "--offline"}, &out, &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") {
+	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") || !strings.Contains(out.String(), "pushed sbom linux/arm64") {
 		t.Errorf("output:\n%s", out.String())
 	}
 }
@@ -255,5 +303,26 @@ func TestReleaseRunsAudit(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dist", "SHA256SUMS")); err == nil {
 		t.Error("released despite the audit")
+	}
+}
+
+// TestReleaseNoArchives: without archives, each target still has its
+// SBOMs, which name no archive.
+func TestReleaseNoArchives(t *testing.T) {
+	dir := releaseApp(t, "x")
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte("build:\n  targets: [linux/amd64]\n  outputs:\n    packages: { maintainer: m }\n"), 0o644)
+	retag(t, dir)
+	var out, errb strings.Builder
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &out, &errb); err != nil {
+		t.Fatalf("%v\n%s", err, errb.String())
+	}
+	for _, name := range []string{"app_1.0.0_linux_amd64.cdx.json", "app_1.0.0_linux_amd64.spdx.json", "app_1.0.0.intoto.json"} {
+		b, err := os.ReadFile(filepath.Join(dir, "dist", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(b), "tenon:archive") {
+			t.Errorf("%s names an archive", name)
+		}
 	}
 }

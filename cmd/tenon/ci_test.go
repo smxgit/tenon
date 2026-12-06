@@ -118,12 +118,13 @@ func TestCITagPublishes(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := ciApp(t, map[string]string{"tenon.yaml": "build:\n  targets: [darwin/arm64]\n  outputs:\n    archives:\n    installers: [homebrew]\n"}, "v1.0.0")
-	env := ci.Env{Platform: "github", Tag: "v1.0.0", Repository: "acme/shop", ServerURL: "https://github.example", APIURL: srv.URL, Token: "tok"}
+	env := ci.Env{Platform: "github", Tag: "v1.0.0", Commit: "c0ffee", Repository: "acme/shop", ServerURL: "https://github.example", APIURL: srv.URL, Token: "tok",
+		RunURL: "https://github.example/acme/shop/actions/runs/5"}
 	var out strings.Builder
 	if err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Offline: true, Env: env, HTTP: srv.Client()}, &out, &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	for _, want := range []string{"app_1.0.0_darwin_arm64.tar.gz", "app_1.0.0_installers.tar.gz", "SHA256SUMS"} {
+	for _, want := range []string{"app_1.0.0_darwin_arm64.tar.gz", "app_1.0.0_installers.tar.gz", "SHA256SUMS", "app_1.0.0_darwin_arm64.cdx.json", "app_1.0.0.intoto.json"} {
 		if !slices.Contains(uploads, want) {
 			t.Errorf("uploads %q lack %s", uploads, want)
 		}
@@ -131,6 +132,13 @@ func TestCITagPublishes(t *testing.T) {
 	rb, _ := os.ReadFile(filepath.Join(dir, "dist/installers/homebrew/app.rb"))
 	if !strings.Contains(string(rb), "https://github.example/acme/shop/releases/download/v1.0.0/app_1.0.0_darwin_arm64.tar.gz") {
 		t.Errorf("formula:\n%s", rb)
+	}
+	prov, _ := os.ReadFile(filepath.Join(dir, "dist/app_1.0.0.intoto.json"))
+	for _, want := range []string{`"https://github.com/smxgit/tenon/ci/github"`, `"invocationId": "https://github.example/acme/shop/actions/runs/5"`,
+		`"git+https://github.example/acme/shop@refs/tags/v1.0.0"`} {
+		if !strings.Contains(string(prov), want) {
+			t.Errorf("provenance lacks %s:\n%s", want, prov)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(dir, "dist/reports/junit.xml")); err != nil {
 		t.Errorf("the release removed the reports: %v", err)
