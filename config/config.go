@@ -40,6 +40,14 @@ import (
 // ProfileVar is the environment variable that lists the active profiles.
 const ProfileVar = "TENON_PROFILE"
 
+// InspectVar is the environment variable that asks an application to
+// describe itself instead of serving: tenon routes, tenon openapi and
+// tenon config set it. Like ProfileVar, it is not a configuration key.
+const InspectVar = "TENON_INSPECT"
+
+// reservedVar reports a TENON_ variable that is not a configuration key.
+func reservedVar(k string) bool { return k == ProfileVar || k == InspectVar }
+
 // EnvPrefix starts every environment variable that sets a configuration key.
 const EnvPrefix = "TENON_"
 
@@ -193,7 +201,7 @@ func Load(ctx context.Context, opts Options) (*Config, error) {
 	links := serviceLinkPrefixes(env)
 	for _, k := range sortedKeys(env) {
 		c.vars[k] = env[k]
-		if strings.HasPrefix(k, EnvPrefix) && k != ProfileVar && !isServiceLink(k, links) {
+		if strings.HasPrefix(k, EnvPrefix) && !reservedVar(k) && !isServiceLink(k, links) {
 			c.env = append(c.env, &envVar{name: k, value: env[k], origin: "env " + k, rank: r})
 		}
 	}

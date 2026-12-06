@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -213,14 +214,18 @@ func TestAccessRules(t *testing.T) {
 	if rec := do(r, "GET", "/admin/health", ""); rec.Code != 200 {
 		t.Fatalf("public override: %d", rec.Code)
 	}
-	want := []Route{
-		{"GET", "/admin/stats", "role=admin", false},
-		{"GET", "/admin/health", "public", false},
-		{"GET", "/{$}", "public", false},
-		{"GET", HTMXPath(), "public", false},
+	want := []string{
+		"GET /admin/stats role=admin  string false",
+		"GET /admin/health public  string false",
+		"GET /{$} public  web.View true",
+		"GET " + HTMXPath() + " public   false",
 	}
-	if got := r.Routes(); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("Routes = %v, want %v", got, want)
+	var got []string
+	for _, rt := range r.Routes() {
+		got = append(got, fmt.Sprint(rt.Method, " ", rt.Pattern, " ", rt.Access, " ", rt.Input, " ", rt.Output, " ", rt.HTML))
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Routes =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

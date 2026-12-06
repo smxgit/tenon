@@ -70,7 +70,14 @@ func (c *NoteAPI) Get(_ context.Context, in NoteID) (Note, error) {
 `tenon generate` writes the `Bind` and `Validate` methods of input
 structs from their tags (`path`, `query`, `form`, `header`, `cookie`,
 `json`, `default`, `validate`), and JSON codecs for the types handlers
-return, into `zz_tenon_gen.go`: no reflection runs per request.
+return, with their JSON Schemas, into `zz_tenon_gen.go`: no reflection
+runs per request. The OpenAPI 3.1 document of the JSON routes is built at
+startup and served at `/openapi.json` on the management port.
+
+`tenon routes`, `tenon openapi` and `tenon config` run the application's
+wiring in an inspection mode (nothing starts, nothing listens) and print
+its routes with their access rule and types, its OpenAPI document, or its
+resolved configuration with the source of each value.
 
 ## Getting started
 
@@ -84,7 +91,8 @@ Or run the example from a clone of this repository:
 
 ```sh
 TENON_PROFILE=dev go run ./examples/crud
-# http://localhost:8080 (app), http://localhost:9090/readyz (management)
+# http://localhost:8080 (app)
+# http://localhost:9090/readyz and /openapi.json (management)
 ```
 
 ## What is in the box
@@ -96,8 +104,8 @@ TENON_PROFILE=dev go run ./examples/crud
 | HTTP | `web` | Typed handlers `func(ctx, In) (Out, error)`, controllers, generated JSON codecs (no reflection per request), HTML views and htmx fragments, RFC 9457 errors, embedded htmx |
 | Security | `security` | CSP with nonces and the usual headers, CSRF (`http.CrossOriginProtection`), sessions, password login (PBKDF2, argon2 starter), TOTP, passkeys (WebAuthn), rate limits, access rules |
 | Server | `server`, `acme` | Timeouts, trusted proxies and PROXY protocol, TLS from files, from an ACME CA (Let's Encrypt, TLS-ALPN-01 or HTTP-01, ARI renewal) or from a local CA |
-| Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez` and `/readyz` on a separate management port |
-| Tooling | `cmd/tenon` | `new`, `dev`, `generate`, `cert`, `version` |
+| Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez`, `/readyz` and `/openapi.json` on a separate management port |
+| Tooling | `cmd/tenon` | `new`, `dev`, `generate`, `routes`, `openapi`, `config`, `cert`, `version` |
 
 ## Deployment
 

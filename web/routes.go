@@ -115,6 +115,15 @@ const (
 
 var viewType = reflect.TypeFor[View]()
 
+// typeName names T for people: "main.Note", "[]main.Note", "" for NoInput.
+func typeName[T any]() string {
+	t := reflect.TypeFor[T]()
+	if t == reflect.TypeFor[NoInput]() {
+		return ""
+	}
+	return t.String()
+}
+
 func route[In any, PIn interface {
 	*In
 	Binder
@@ -122,7 +131,10 @@ func route[In any, PIn interface {
 	r := g.router
 	cfg := g.config(opts)
 	full := joinPattern(g.prefix, pattern)
-	// Reflection at registration only: is the output a view?
+	// Reflection at registration only: is the output a view? What are the
+	// type names, for tenon routes?
+	cfg.typed = true
+	cfg.input, cfg.output = typeName[In](), typeName[Out]()
 	if reflect.TypeFor[Out]().Implements(viewType) {
 		cfg.onError = r.htmlErrors(cfg)
 		r.register(method, full, cfg, htmlHandler[In, PIn](r, cfg, method, full, h), kindHTML)
@@ -132,6 +144,14 @@ func route[In any, PIn interface {
 	encode, reflective := encodeJSON[Out]()
 	if reflective && !noBody[Out]() {
 		cfg.reflectJSON = true
+	}
+	cfg.doc = routeDoc{in: lookupInput[In](), status: http.StatusOK}
+	var zero Out
+	if s, ok := any(zero).(interface{ StatusCode() int }); ok {
+		cfg.doc.status = s.StatusCode()
+	}
+	if !noBody[Out]() {
+		cfg.doc.out = schemaOf[Out]()
 	}
 	r.register(method, full, cfg, jsonHandler[In, PIn](r, h, encode), kindJSON)
 }

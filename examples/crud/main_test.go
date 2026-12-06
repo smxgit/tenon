@@ -23,8 +23,15 @@ import (
 // profile, on random ports.
 func start(t *testing.T, profile string, extraEnv ...string) (base string) {
 	t.Helper()
+	base, _ = startBoth(t, profile, extraEnv...)
+	return base
+}
+
+// startBoth is start, which also returns the management base URL.
+func startBoth(t *testing.T, profile string, extraEnv ...string) (base, mgmt string) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	addrs := make(chan string, 1)
+	addrs := make(chan [2]string, 1)
 	done := make(chan error, 1)
 	go func() {
 		done <- tenon.RunContext(ctx, wire,
@@ -35,12 +42,12 @@ func start(t *testing.T, profile string, extraEnv ...string) (base string) {
 				SecretDirs: []string{},
 			}),
 			tenon.WithLogOutput(io.Discard),
-			tenon.OnListen(func(app, _ net.Addr) { addrs <- app.String() }),
+			tenon.OnListen(func(app, m net.Addr) { addrs <- [2]string{app.String(), m.String()} }),
 		)
 	}()
 	select {
 	case a := <-addrs:
-		base = "http://" + a
+		base, mgmt = "http://"+a[0], "http://"+a[1]
 	case err := <-done:
 		t.Fatalf("startup: %v", err)
 	}
@@ -50,7 +57,7 @@ func start(t *testing.T, profile string, extraEnv ...string) (base string) {
 			t.Errorf("shutdown: %v", err)
 		}
 	})
-	return base
+	return base, mgmt
 }
 
 // client is a browser: it keeps the session cookie and does not follow

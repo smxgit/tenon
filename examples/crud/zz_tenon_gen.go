@@ -791,9 +791,43 @@ func tenonDecodeMapStringBool(dec *jsontext.Decoder, v *map[string]bool) error {
 	return nil
 }
 
+// tenonSchemas are the JSON Schemas of the named types above, for the
+// OpenAPI document.
+var tenonSchemas = map[string]string{
+	"Note":                    `{"type":"object","properties":{"id":{"type":"string","format":"uuid"},"title":{"type":"string"},"body":{"type":"string"},"created_at":{"type":"string","format":"date-time"}},"required":["id","title","body","created_at"]}`,
+	"SecurityCreationOptions": `{"type":"object","properties":{"challenge":{"type":"string"},"rp":{},"user":{},"pubKeyCredParams":{},"timeout":{"type":"integer","format":"int64"},"excludeCredentials":{},"authenticatorSelection":{},"attestation":{"type":"string"},"extensions":{"type":"object","additionalProperties":{"type":"boolean"}}},"required":["challenge","rp","user","pubKeyCredParams","timeout","authenticatorSelection","attestation"]}`,
+	"SecurityRequestOptions":  `{"type":"object","properties":{"challenge":{"type":"string"},"rpId":{"type":"string"},"timeout":{"type":"integer","format":"int64"},"allowCredentials":{},"userVerification":{"type":"string"}},"required":["challenge","rpId","timeout","userVerification"]}`,
+}
+
+// The codecs and schemas of the handlers' JSON, and what their inputs
+// read, for the OpenAPI document.
 func init() {
-	web.RegisterJSON(web.JSONCodec[[]Note]{Encode: tenonEncodeSliceNote, Decode: tenonDecodeSliceNote})
-	web.RegisterJSON(web.JSONCodec[security.CreationOptions]{Encode: tenonEncodeSecurityCreationOptions, Decode: tenonDecodeSecurityCreationOptions, Reflective: true})
-	web.RegisterJSON(web.JSONCodec[security.RequestOptions]{Encode: tenonEncodeSecurityRequestOptions, Decode: tenonDecodeSecurityRequestOptions, Reflective: true})
-	web.RegisterJSON(web.JSONCodec[Note]{Encode: tenonEncodeNote, Decode: tenonDecodeNote})
+	web.RegisterInput[CodeInput](web.InputSchema{BodyType: "application/x-www-form-urlencoded", BodyRequired: true,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"code":{"type":"string","minLength":1,"maxLength":10}},"required":["code"]}`, Components: tenonSchemas}})
+	web.RegisterInput[FormInput](web.InputSchema{BodyType: "application/x-www-form-urlencoded", BodyRequired: false,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}}`, Components: tenonSchemas}})
+	web.RegisterInput[LoginInput](web.InputSchema{BodyType: "application/x-www-form-urlencoded", BodyRequired: false,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"email":{"type":"string"},"password":{"type":"string"}}}`, Components: tenonSchemas}})
+	web.RegisterInput[NoteID](web.InputSchema{Params: []web.Param{
+		{In: "path", Name: "id", Required: true, Schema: `{"type":"string","format":"uuid"}`},
+	}})
+	web.RegisterInput[NoteInput](web.InputSchema{Params: []web.Param{
+		{In: "path", Name: "id", Required: true, Schema: `{"type":"string","format":"uuid"}`},
+	},
+		BodyType: "application/json", BodyRequired: false,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}}`, Components: tenonSchemas}})
+	web.RegisterInput[PasskeyLoginInput](web.InputSchema{BodyType: "application/json", BodyRequired: false,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"credential":{"type":"string"}}}`, Components: tenonSchemas}})
+	web.RegisterInput[RegisterInput](web.InputSchema{BodyType: "application/json", BodyRequired: false,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"credential":{"type":"string"}}}`, Components: tenonSchemas}})
+	web.RegisterInput[SignupInput](web.InputSchema{BodyType: "application/x-www-form-urlencoded", BodyRequired: true,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"email":{"type":"string","minLength":1,"format":"email","maxLength":254},"password":{"type":"string","minLength":12,"maxLength":256}},"required":["email","password"]}`, Components: tenonSchemas}})
+	web.RegisterJSON(web.JSONCodec[[]Note]{Encode: tenonEncodeSliceNote, Decode: tenonDecodeSliceNote,
+		Schema: &web.Schema{JSON: `{"type":"array","items":{"$ref":"#/components/schemas/Note"}}`, Components: tenonSchemas}})
+	web.RegisterJSON(web.JSONCodec[security.CreationOptions]{Encode: tenonEncodeSecurityCreationOptions, Decode: tenonDecodeSecurityCreationOptions,
+		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/SecurityCreationOptions"}`, Components: tenonSchemas}, Reflective: true})
+	web.RegisterJSON(web.JSONCodec[security.RequestOptions]{Encode: tenonEncodeSecurityRequestOptions, Decode: tenonDecodeSecurityRequestOptions,
+		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/SecurityRequestOptions"}`, Components: tenonSchemas}, Reflective: true})
+	web.RegisterJSON(web.JSONCodec[Note]{Encode: tenonEncodeNote, Decode: tenonDecodeNote,
+		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/Note"}`, Components: tenonSchemas}})
 }

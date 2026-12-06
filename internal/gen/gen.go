@@ -379,6 +379,7 @@ type generator struct {
 	body    bytes.Buffer
 	errs    []error
 	json    *jsonGen // nil when the package has no handler
+	inits   strings.Builder
 }
 
 // importPath records an import and returns the name the generated file
@@ -416,13 +417,27 @@ func (g *generator) run() ([]byte, error) {
 	}
 	g.controllers()
 	if g.json != nil {
-		g.json.register()
+		g.inits.WriteString(g.json.register())
+		g.json.emit() // the types input bodies reach
+		if g.json.writeComponents() == "" {
+			inits := strings.ReplaceAll(g.inits.String(), ", Components: tenonSchemas}", "}")
+			g.inits.Reset()
+			g.inits.WriteString(inits)
+		}
 		g.body.Write(g.json.out.Bytes())
 		for _, imp := range [][2]string{{"encoding/json/jsontext", "jsontext"}, {"encoding/json/v2", "json"}, {jsoncPkg, "jsonc"}} {
 			if bytes.Contains(g.body.Bytes(), []byte(imp[1]+".")) {
 				g.importPath(imp[0], imp[1])
 			}
 		}
+	}
+	if g.json == nil {
+		inits := strings.ReplaceAll(g.inits.String(), ", Components: tenonSchemas}", "}")
+		g.inits.Reset()
+		g.inits.WriteString(inits)
+	}
+	if g.inits.Len() > 0 {
+		fmt.Fprintf(&g.body, "\n// The codecs and schemas of the handlers' JSON, and what their inputs\n// read, for the OpenAPI document.\nfunc init() {\n%s}\n", g.inits.String())
 	}
 	if err := errors.Join(append(g.pkg.errs, g.errs...)...); err != nil {
 		return nil, err
@@ -571,6 +586,7 @@ func (g *generator) input(name string, st *ast.StructType) {
 	if genValidate {
 		g.writeValidate(name, fields)
 	}
+	g.inits.WriteString(g.inputSchema(name, fields))
 }
 
 func hasAnyTag(f *ast.Field) bool {

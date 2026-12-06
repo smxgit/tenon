@@ -36,13 +36,15 @@ type jsonGen struct {
 	reflective map[string]bool
 	deps       map[string][]string
 	roots      []types.Type
+	components map[string]string // schemas of named struct types
 	anon       int
 	out        bytes.Buffer
 }
 
 func newJSONGen(g *generator, pkg *types.Package, info *types.Info) *jsonGen {
 	return &jsonGen{g: g, pkg: pkg, info: info, key: map[string]string{}, taken: map[string]string{},
-		done: map[string]bool{}, reflective: map[string]bool{}, deps: map[string][]string{}}
+		done: map[string]bool{}, reflective: map[string]bool{}, deps: map[string][]string{},
+		components: map[string]string{}}
 }
 
 func typeKey(t types.Type) string { return types.TypeString(t, nil) }
@@ -920,23 +922,24 @@ func (j *jsonGen) handlers(files []*ast.File) {
 	slices.SortFunc(j.roots, func(a, b types.Type) int { return strings.Compare(typeKey(a), typeKey(b)) })
 }
 
-// register writes the init function that registers the codecs of the
-// handler outputs.
-func (j *jsonGen) register() {
+// register writes the codecs of the handler outputs and returns the
+// statements that register them.
+func (j *jsonGen) register() string {
 	if len(j.roots) == 0 {
-		return
+		return ""
 	}
 	j.g.importPath(webPkg, "web")
 	var b strings.Builder
 	for _, t := range j.roots {
 		s := j.fn("", t)
 		fmt.Fprintf(&b, "web.RegisterJSON(web.JSONCodec[%s]{Encode: tenonEncode%s, Decode: tenonDecode%s", j.typeExpr(t), s, s)
+		fmt.Fprintf(&b, ",\nSchema: &web.Schema{JSON: %s, Components: tenonSchemas}", goString(j.schema(t)))
 		b.WriteString("})\n")
 	}
 	j.emit()
 	// Reflective: a root reaching a function that falls back.
 	var regs strings.Builder
-	for _, line := range strings.SplitAfter(b.String(), "\n") {
+	for _, line := range strings.SplitAfter(b.String(), "})\n") {
 		if line == "" {
 			continue
 		}
@@ -947,7 +950,7 @@ func (j *jsonGen) register() {
 		}
 		regs.WriteString(line)
 	}
-	j.printf("\nfunc init() {\n%s}\n", regs.String())
+	return regs.String()
 }
 
 func (j *jsonGen) reaches(s string, seen map[string]bool) bool {

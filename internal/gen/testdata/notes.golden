@@ -219,6 +219,40 @@ func tenonDecodeOutput(dec *jsontext.Decoder, v *Output) error {
 	}
 }
 
+// tenonSchemas are the JSON Schemas of the named types above, for the
+// OpenAPI document.
+var tenonSchemas = map[string]string{
+	"Output": `{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]}`,
+}
+
+// The codecs and schemas of the handlers' JSON, and what their inputs
+// read, for the OpenAPI document.
 func init() {
-	web.RegisterJSON(web.JSONCodec[Output]{Encode: tenonEncodeOutput, Decode: tenonDecodeOutput})
+	web.RegisterInput[Checked](web.InputSchema{Params: []web.Param{
+		{In: "query", Name: "n", Schema: `{"type":"integer"}`},
+	}})
+	web.RegisterInput[CreateInput](web.InputSchema{Params: []web.Param{
+		{In: "path", Name: "org", Required: true, Schema: `{"type":"string"}`},
+	},
+		BodyType: "application/json", BodyRequired: true,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"email":{"type":"string","minLength":1,"format":"email"},"name":{"type":"string","maxLength":10},"when":{"type":"string"}},"required":["email"]}`, Components: tenonSchemas}})
+	web.RegisterInput[Manual](web.InputSchema{Params: []web.Param{
+		{In: "query", Name: "x", Schema: `{"type":"string"}`},
+	}})
+	web.RegisterInput[NoteInput](web.InputSchema{Params: []web.Param{
+		{In: "path", Name: "id", Required: true, Schema: `{"type":"integer"}`},
+		{In: "query", Name: "page", Schema: `{"type":"integer","default":1,"minimum":1,"maximum":100}`},
+		{In: "query", Name: "tag", Schema: `{"type":"array","items":{"type":"string"},"maxItems":3}`},
+		{In: "header", Name: "X-Token", Schema: `{"type":"string"}`},
+		{In: "cookie", Name: "theme", Schema: `{"type":"string"}`},
+		{In: "query", Name: "ref", Schema: `{"type":"string","format":"uuid"}`},
+		{In: "query", Name: "wait", Schema: `{"type":"string"}`},
+		{In: "query", Name: "client", Schema: `{"type":"string"}`},
+		{In: "query", Name: "ratio", Schema: `{"type":"number","maximum":1.5}`},
+		{In: "query", Name: "size", Schema: `{"type":"integer","minimum":0}`},
+	},
+		BodyType: "application/x-www-form-urlencoded", BodyRequired: true,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"title":{"type":"string","minLength":1,"maxLength":20},"done":{"type":"boolean"},"status":{"type":"string","default":"open","enum":["open","closed"]}},"required":["title"]}`, Components: tenonSchemas}})
+	web.RegisterJSON(web.JSONCodec[Output]{Encode: tenonEncodeOutput, Decode: tenonDecodeOutput,
+		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/Output"}`, Components: tenonSchemas}})
 }

@@ -95,6 +95,13 @@ type Route struct {
 	// ReflectJSON is set when the response is encoded by encoding/json/v2
 	// with reflection, because tenon generate wrote no codec for its type.
 	ReflectJSON bool
+	// Input and Output are the Go types of a typed handler, "" for a
+	// plain http.Handler.
+	Input, Output string
+	// HTML is set on routes that answer HTML pages.
+	HTML bool
+
+	doc *routeDoc // nil unless a typed JSON route
 }
 
 // Routes returns the registered routes, in registration order.
@@ -193,7 +200,12 @@ func (r *Router) register(method, pattern string, cfg routeConfig, h http.Handle
 	if cfg.rule != nil {
 		access = cfg.rule.String()
 	}
-	r.routes = append(r.routes, Route{Method: method, Pattern: pattern, Access: access, ReflectJSON: cfg.reflectJSON})
+	rt := Route{Method: method, Pattern: pattern, Access: access, ReflectJSON: cfg.reflectJSON,
+		Input: cfg.input, Output: cfg.output, HTML: kind == kindHTML}
+	if cfg.typed && kind == kindJSON {
+		rt.doc = &cfg.doc
+	}
+	r.routes = append(r.routes, rt)
 }
 
 // joinPattern joins a group prefix and a route pattern. A route pattern "/"
@@ -248,6 +260,17 @@ type routeConfig struct {
 	onError   func(http.ResponseWriter, *http.Request, error)
 	// reflectJSON is set on a route whose JSON response has no codec.
 	reflectJSON bool
+	// typed is set by typed handlers, with what describes them.
+	typed         bool
+	input, output string
+	doc           routeDoc
+}
+
+// routeDoc is what the OpenAPI document says of a typed JSON route.
+type routeDoc struct {
+	in     *InputSchema
+	out    *Schema
+	status int
 }
 
 func (c routeConfig) with(opts []Option) routeConfig {

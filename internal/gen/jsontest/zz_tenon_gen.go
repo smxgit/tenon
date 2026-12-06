@@ -1604,10 +1604,30 @@ func tenonDecodeSliceFloat64(dec *jsontext.Decoder, v *[]float64) error {
 	return nil
 }
 
+// tenonSchemas are the JSON Schemas of the named types above, for the
+// OpenAPI document.
+var tenonSchemas = map[string]string{
+	"Basics": `{"type":"object","properties":{"B":{"type":"boolean"},"S":{"type":"string"},"I":{"type":"integer","format":"int64"},"I8":{"type":"integer","minimum":-128,"maximum":127},"I16":{"type":"integer","minimum":-32768,"maximum":32767},"I32":{"type":"integer","format":"int32"},"I64":{"type":"integer","format":"int64"},"U":{"type":"integer","minimum":0,"maximum":18446744073709551615},"U8":{"type":"integer","minimum":0,"maximum":255},"U16":{"type":"integer","minimum":0,"maximum":65535},"U32":{"type":"integer","minimum":0,"maximum":4294967295},"U64":{"type":"integer","minimum":0,"maximum":18446744073709551615},"F32":{"type":"number","format":"float"},"F64":{"type":"number","format":"double"},"St":{"type":"string"},"Lv":{"type":"integer","minimum":-128,"maximum":127},"Raw":{"type":"string","contentEncoding":"base64"},"Arr":{"type":"array","items":{"type":"integer","format":"int64"},"minItems":3,"maxItems":3},"BArr":{"type":"string","contentEncoding":"base64"}},"required":["B","S","I","I8","I16","I32","I64","U","U8","U16","U32","U64","F32","F64","St","Lv","Raw","Arr","BArr"]}`,
+	"Inner":  `{"type":"object","properties":{"name":{"type":"string"},"n":{"type":"integer","format":"int64"}},"required":["name"]}`,
+	"Tree":   `{"type":"object","properties":{"E1":{"type":"string"},"e2":{"type":"integer","format":"int64"},"p1":{"type":"string"},"id":{"type":"string","format":"uuid"},"at":{"type":"string","format":"date-time"},"next":{"anyOf":[{"$ref":"#/components/schemas/Tree"},{"type":"null"}]},"kids":{"type":"array","items":{"$ref":"#/components/schemas/Tree"}},"by_name":{"type":"object","additionalProperties":{"$ref":"#/components/schemas/Inner"}},"by_level":{"type":"object","propertyNames":{"pattern":"^-?(0|[1-9][0-9]*)$"},"additionalProperties":{"type":"string"}},"by_u":{"type":"object","propertyNames":{"pattern":"^(0|[1-9][0-9]*)$"},"additionalProperties":{"type":"boolean"}},"ptr":{"anyOf":[{"type":"integer","format":"int64"},{"type":"null"}]},"ptr_s":{"anyOf":[{"type":"string"},{"type":"null"}]},"opt":{"type":"string"},"zero":{"$ref":"#/components/schemas/Inner"},"zero_time":{"type":"string","format":"date-time"},"matrix":{"type":"array","items":{"type":"array","items":{"type":"number","format":"double"}}},"anon":{"type":"object","properties":{"A":{"type":"integer","format":"int64"},"B":{"type":"integer","format":"int64"}},"required":["A","B"]},"any":{}},"required":["E1","e2","id","at","kids","by_name","by_level","ptr","matrix","anon"]}`,
+}
+
+// The codecs and schemas of the handlers' JSON, and what their inputs
+// read, for the OpenAPI document.
 func init() {
-	web.RegisterJSON(web.JSONCodec[*Tree]{Encode: tenonEncodePtrTree, Decode: tenonDecodePtrTree, Reflective: true})
-	web.RegisterJSON(web.JSONCodec[[]Tree]{Encode: tenonEncodeSliceTree, Decode: tenonDecodeSliceTree, Reflective: true})
-	web.RegisterJSON(web.JSONCodec[Basics]{Encode: tenonEncodeBasics, Decode: tenonDecodeBasics})
-	web.RegisterJSON(web.JSONCodec[Tree]{Encode: tenonEncodeTree, Decode: tenonDecodeTree, Reflective: true})
-	web.RegisterJSON(web.JSONCodec[map[string][]Level]{Encode: tenonEncodeMapStringSliceLevel, Decode: tenonDecodeMapStringSliceLevel})
+	web.RegisterInput[In](web.InputSchema{Params: []web.Param{
+		{In: "path", Name: "id", Required: true, Schema: `{"type":"integer"}`},
+	},
+		BodyType: "application/json", BodyRequired: false,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"name":{"type":"string"},"tree":{"type":"string"}}}`, Components: tenonSchemas}})
+	web.RegisterJSON(web.JSONCodec[*Tree]{Encode: tenonEncodePtrTree, Decode: tenonDecodePtrTree,
+		Schema: &web.Schema{JSON: `{"anyOf":[{"$ref":"#/components/schemas/Tree"},{"type":"null"}]}`, Components: tenonSchemas}, Reflective: true})
+	web.RegisterJSON(web.JSONCodec[[]Tree]{Encode: tenonEncodeSliceTree, Decode: tenonDecodeSliceTree,
+		Schema: &web.Schema{JSON: `{"type":"array","items":{"$ref":"#/components/schemas/Tree"}}`, Components: tenonSchemas}, Reflective: true})
+	web.RegisterJSON(web.JSONCodec[Basics]{Encode: tenonEncodeBasics, Decode: tenonDecodeBasics,
+		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/Basics"}`, Components: tenonSchemas}})
+	web.RegisterJSON(web.JSONCodec[Tree]{Encode: tenonEncodeTree, Decode: tenonDecodeTree,
+		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/Tree"}`, Components: tenonSchemas}, Reflective: true})
+	web.RegisterJSON(web.JSONCodec[map[string][]Level]{Encode: tenonEncodeMapStringSliceLevel, Decode: tenonDecodeMapStringSliceLevel,
+		Schema: &web.Schema{JSON: `{"type":"object","additionalProperties":{"type":"array","items":{"type":"integer","minimum":-128,"maximum":127}}}`, Components: tenonSchemas}})
 }
