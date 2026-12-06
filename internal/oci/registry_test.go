@@ -3,6 +3,7 @@ package oci
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,6 +27,11 @@ type fakeRegistry struct {
 	// anonymous gives a token without credentials, as public registries
 	// do for pulls; wrong credentials still fail.
 	anonymous bool
+	// referrers answers a manifest with a subject with OCI-Subject, as
+	// registries with the referrers API do.
+	referrers bool
+	// puts counts manifest PUTs by reference.
+	puts map[string]int
 }
 
 func newFakeRegistry(t *testing.T) *fakeRegistry {
@@ -89,6 +95,13 @@ func (r *fakeRegistry) serve(w http.ResponseWriter, req *http.Request) {
 		b, _ := io.ReadAll(req.Body)
 		m := [2]string{req.Header.Get("Content-Type"), string(b)}
 		r.manifests[ref], r.manifests[Digest(b)] = m, m
+		if r.puts == nil {
+			r.puts = map[string]int{}
+		}
+		r.puts[ref]++
+		if r.referrers && strings.Contains(string(b), `"subject"`) {
+			w.Header().Set("OCI-Subject", "sha256:whatever")
+		}
 		w.WriteHeader(201)
 	case kind == "manifests":
 		m, ok := r.manifests[ref]
@@ -196,6 +209,10 @@ func TestRealRegistry(t *testing.T) {
 	if err != nil || got.Manifest.Digest != imgs[0].Manifest.Digest {
 		t.Fatalf("pull: %v", err)
 	}
+	sbom := NewReferrer("application/vnd.cyclonedx+json", []byte(`{"bomFormat":"CycloneDX"}`), imgs[0].Manifest)
+	if err := c.PushReferrer(context.Background(), ref, sbom, imgs[0].Manifest); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPlatformMatch(t *testing.T) {
@@ -259,5 +276,113 @@ func TestCredentialsOnlyForPush(t *testing.T) {
 	ref.Tag = "v1"
 	if _, err := pull.Pull(context.Background(), ref, project.Target{OS: "linux", Arch: "amd64"}); err != nil {
 		t.Errorf("anonymous fallback: %v", err)
+	}
+}
+
+func TestNewReferrer(t *testing.T) {
+	_, imgs := twoImages(t)
+	ref := NewReferrer("application/vnd.cyclonedx+json", []byte(`{"bomFormat":"CycloneDX"}`), imgs[0].Manifest)
+	var m struct {
+		MediaType    string `json:"mediaType"`
+		ArtifactType string `json:"artifactType"`
+		Config       struct {
+			MediaType string `json:"mediaType"`
+			Digest    string `json:"digest"`
+			Size      int64  `json:"size"`
+		} `json:"config"`
+		Layers []struct {
+			MediaType string `json:"mediaType"`
+			Digest    string `json:"digest"`
+			Size      int64  `json:"size"`
+		} `json:"layers"`
+		Subject struct {
+			MediaType string `json:"mediaType"`
+			Digest    string `json:"digest"`
+			Size      int64  `json:"size"`
+		} `json:"subject"`
+	}
+	if err := json.Unmarshal(ref.Manifest.Data, &m); err != nil {
+		t.Fatal(err)
+	}
+	if ref.Manifest.MediaType != MediaTypeManifest || m.MediaType != MediaTypeManifest || m.ArtifactType != "application/vnd.cyclonedx+json" {
+		t.Errorf("types %+v", m)
+	}
+	if m.Config.MediaType != "application/vnd.oci.empty.v1+json" || m.Config.Size != 2 || m.Config.Digest != Digest([]byte("{}")) {
+		t.Errorf("config %+v", m.Config)
+	}
+	if len(m.Layers) != 1 || m.Layers[0].MediaType != "application/vnd.cyclonedx+json" || m.Layers[0].Digest != Digest([]byte(`{"bomFormat":"CycloneDX"}`)) {
+		t.Errorf("layers %+v", m.Layers)
+	}
+	if m.Subject.MediaType != MediaTypeManifest || m.Subject.Digest != imgs[0].Manifest.Digest || m.Subject.Size != int64(len(imgs[0].Manifest.Data)) {
+		t.Errorf("subject %+v", m.Subject)
+	}
+	if len(ref.Blobs) != 2 {
+		t.Errorf("blobs %d", len(ref.Blobs))
+	}
+}
+
+func TestPushReferrer(t *testing.T) {
+	for _, api := range []bool{true, false} {
+		reg := newFakeRegistry(t)
+		reg.referrers = api
+		ref, err := ParseRef(strings.TrimPrefix(reg.srv.URL, "http://") + "/acme/shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("OCI_USERNAME", "user")
+		t.Setenv("OCI_PASSWORD", "secret")
+		c := NewPushClient(ref.Registry)
+		idx, imgs := twoImages(t)
+		if err := c.Push(context.Background(), ref, idx, imgs, []string{"v1"}); err != nil {
+			t.Fatal(err)
+		}
+		subject := imgs[0].Manifest
+		sbom := NewReferrer("application/vnd.cyclonedx+json", []byte(`{"sbom":1}`), subject)
+		for range 2 {
+			if err := c.PushReferrer(context.Background(), ref, sbom, subject); err != nil {
+				t.Fatalf("api %v: %v", api, err)
+			}
+		}
+		if _, ok := reg.manifests[sbom.Manifest.Digest]; !ok {
+			t.Errorf("api %v: referrer manifest not pushed", api)
+		}
+		if _, ok := reg.blobs[Digest([]byte(`{"sbom":1}`))]; !ok {
+			t.Errorf("api %v: artifact not pushed", api)
+		}
+		tag := "sha256-" + strings.TrimPrefix(subject.Digest, "sha256:")
+		got, ok := reg.manifests[tag]
+		if api {
+			if ok {
+				t.Errorf("fallback tag written although the registry has the referrers API")
+			}
+			continue
+		}
+		if !ok || got[0] != MediaTypeIndex {
+			t.Fatalf("no fallback index under %s: %v", tag, got)
+		}
+		var ix struct {
+			Manifests []struct {
+				MediaType    string `json:"mediaType"`
+				Digest       string `json:"digest"`
+				Size         int64  `json:"size"`
+				ArtifactType string `json:"artifactType"`
+			} `json:"manifests"`
+		}
+		if err := json.Unmarshal([]byte(got[1]), &ix); err != nil {
+			t.Fatal(err)
+		}
+		if len(ix.Manifests) != 1 || ix.Manifests[0].Digest != sbom.Manifest.Digest || ix.Manifests[0].ArtifactType != "application/vnd.cyclonedx+json" ||
+			ix.Manifests[0].MediaType != MediaTypeManifest || ix.Manifests[0].Size != int64(len(sbom.Manifest.Data)) {
+			t.Errorf("fallback index %+v", ix.Manifests)
+		}
+		// Another referrer of the same subject joins the index.
+		other := NewReferrer("application/spdx+json", []byte(`{"spdx":1}`), subject)
+		if err := c.PushReferrer(context.Background(), ref, other, subject); err != nil {
+			t.Fatal(err)
+		}
+		json.Unmarshal([]byte(reg.manifests[tag][1]), &ix)
+		if len(ix.Manifests) != 2 {
+			t.Errorf("index after a second referrer %+v", ix.Manifests)
+		}
 	}
 }
