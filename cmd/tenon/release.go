@@ -32,6 +32,7 @@ func releaseCmd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	dir := fs.String("dir", ".", "the module of the application")
 	out := fs.String("out", "dist", "the output directory, relative to the module; emptied first")
 	push := fs.Bool("push", false, "push the image to build.outputs.image.repository")
+	releaseURL := fs.String("release-url", "", "where the release files are downloaded, overriding release.url; {{version}} is the tag")
 	fs.Usage = func() {
 		fmt.Fprint(stderr, `Usage: tenon release [options]
 
@@ -39,7 +40,7 @@ Builds every target of tenon.yaml from a clean checkout and writes what
 build.outputs asks for: archives and SHA256SUMS, the OCI image (a layout
 in dist/image and a docker load archive per platform), a Dockerfile,
 deb, rpm and apk packages, installer manifests (dist/installers) and
-deployment manifests (dist/deploy).
+deployment manifests (dist/deploy), each also bundled as a tar.gz.
 With --push, the image goes to its registry (credentials: OCI_USERNAME
 and OCI_PASSWORD, or the docker configuration).
 
@@ -54,57 +55,91 @@ Options:
 		fs.Usage()
 		return fmt.Errorf("tenon release: unexpected argument %q", fs.Arg(0))
 	}
-	p, err := project.Load(*dir)
+	_, err := runRelease(ctx, releaseOptions{Dir: *dir, Out: *out, ReleaseURL: *releaseURL, Push: *push}, stdout, stderr)
+	return err
+}
+
+// releaseOptions are the options of tenon release.
+type releaseOptions struct {
+	Dir, Out   string
+	ReleaseURL string // overrides release.url when set
+	Push       bool
+	// PushClient returns the client that pushes to a registry;
+	// nil means oci.NewPushClient.
+	PushClient func(registry string) *oci.Client
+}
+
+// releaseResult is what a release wrote.
+type releaseResult struct {
+	Project *project.Project
+	Version string
+	// Assets are the files to publish: those listed in SHA256SUMS, then
+	// SHA256SUMS itself.
+	Assets []string
+}
+
+// runRelease builds the release of the project in opts.Dir into its output
+// directory and, with opts.Push, pushes the image.
+func runRelease(ctx context.Context, opts releaseOptions, stdout, stderr io.Writer) (*releaseResult, error) {
+	p, err := project.Load(opts.Dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if _, err := os.Stat(filepath.Join(p.Dir, project.FileName)); err != nil {
-		return fmt.Errorf("tenon release reads the targets and outputs of %s: %w", project.FileName, err)
+		return nil, fmt.Errorf("tenon release reads the targets and outputs of %s: %w", project.FileName, err)
 	}
 	o := p.Build.Outputs
+	if len(o.Installers) > 0 {
+		if opts.ReleaseURL != "" {
+			p.ReleaseURL = opts.ReleaseURL
+		}
+		if p.ReleaseURL == "" {
+			return nil, fmt.Errorf("%s: installers need release.url in tenon.yaml or --release-url, such as https://github.com/acme/shop/releases/download/{{version}}", project.FileName)
+		}
+	}
 	if o.Packages != nil && !slices.ContainsFunc(p.Build.Targets, func(t project.Target) bool { _, ok := pkg.Arch("deb", t); return ok }) {
-		return fmt.Errorf("%s: build.outputs.packages: no linux target among amd64, arm64, arm/v7 and 386 in build.targets", project.FileName)
+		return nil, fmt.Errorf("%s: build.outputs.packages: no linux target among amd64, arm64, arm/v7 and 386 in build.targets", project.FileName)
 	}
-	if *push && o.Image == nil {
-		return errors.New("tenon release --push: tenon.yaml has no build.outputs.image")
+	if opts.Push && o.Image == nil {
+		return nil, errors.New("tenon release --push: tenon.yaml has no build.outputs.image")
 	}
-	outDir := *out
+	outDir := opts.Out
 	if !filepath.IsAbs(outDir) {
 		outDir = filepath.Join(p.Dir, outDir)
 	}
 	if err := build.CheckOut(p, outDir); err != nil {
-		return err
+		return nil, err
 	}
 	if o.Image != nil {
 		ref, err := oci.ParseRef(o.Image.Repository)
 		if err != nil {
-			return fmt.Errorf("%s: build.outputs.image.repository: %w", project.FileName, err)
+			return nil, fmt.Errorf("%s: build.outputs.image.repository: %w", project.FileName, err)
 		}
 		if ref.Tag != "" || ref.Digest != "" {
-			return fmt.Errorf("%s: build.outputs.image.repository %q: leave the tag out, image.tags names them", project.FileName, o.Image.Repository)
+			return nil, fmt.Errorf("%s: build.outputs.image.repository %q: leave the tag out, image.tags names them", project.FileName, o.Image.Repository)
 		}
 	}
 	if !build.Owns(outDir) {
-		return fmt.Errorf("%s was not written by tenon build: move its files, or choose another --out", outDir)
+		return nil, fmt.Errorf("%s was not written by tenon build: move its files, or choose another --out", outDir)
 	}
 	if err := os.RemoveAll(outDir); err != nil {
-		return err
+		return nil, err
 	}
 
 	bins, err := buildAll(ctx, p, outDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	version, err := release.VersionOf(bins[0].Path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	mtime := release.Epoch(p.Dir)
 	var shipped, written []string
 	if o.Archives != nil {
 		files, err := release.Archives(p, bins, version, mtime, outDir)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		shipped = append(shipped, files...)
 	}
@@ -112,7 +147,7 @@ Options:
 	if o.Packages != nil {
 		files, err := writePackages(p, bins, version, mtime, outDir, stderr)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		shipped = append(shipped, files...)
 	}
@@ -121,27 +156,27 @@ Options:
 	if o.Image != nil {
 		images, index, err = buildImage(ctx, p, bins, version, mtime)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := oci.WriteLayout(filepath.Join(outDir, "image"), index, images, version); err != nil {
-			return err
+			return nil, err
 		}
 		written = append(written, filepath.Join(outDir, "image"))
 		repoTag := o.Image.Repository + ":" + version
 		for _, img := range images {
 			var buf bytes.Buffer
 			if err := oci.WriteDockerArchive(&buf, img, repoTag, mtime); err != nil {
-				return err
+				return nil, err
 			}
 			path := filepath.Join(outDir, fmt.Sprintf("%s_%s_image_%s.tar", p.Name, strings.TrimPrefix(version, "v"), img.Platform.Dir()))
 			if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
-				return err
+				return nil, err
 			}
 			shipped = append(shipped, path)
 		}
 		if o.Dockerfile {
 			if err := writeDockerfile(ctx, p, outDir); err != nil {
-				return err
+				return nil, err
 			}
 			written = append(written, filepath.Join(outDir, "Dockerfile"))
 		}
@@ -149,12 +184,19 @@ Options:
 	if len(o.Installers) > 0 || len(o.Deploy) > 0 {
 		dirs, err := writeManifests(p, bins, archives, version, outDir)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		written = append(written, dirs...)
+		for _, d := range dirs {
+			path := filepath.Join(outDir, fmt.Sprintf("%s_%s_%s.tar.gz", p.Name, strings.TrimPrefix(version, "v"), filepath.Base(d)))
+			if err := bundle(d, path, mtime); err != nil {
+				return nil, err
+			}
+			shipped = append(shipped, path)
+		}
 	}
 	if err := release.WriteSums(outDir, shipped); err != nil {
-		return err
+		return nil, err
 	}
 	written = append(written, filepath.Join(outDir, "SHA256SUMS"))
 	for _, f := range append(shipped, written...) {
@@ -165,23 +207,56 @@ Options:
 			fmt.Fprintln(stdout, rel+string(filepath.Separator))
 		}
 	}
-	if *push {
+	if opts.Push {
 		ref, err := oci.ParseRef(o.Image.Repository)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		var tags []string
 		for _, t := range o.Image.Tags {
 			tags = append(tags, strings.ReplaceAll(t, "{{version}}", version))
 		}
-		if err := oci.NewPushClient(ref.Registry).Push(ctx, ref, index, images, tags); err != nil {
-			return err
+		newClient := opts.PushClient
+		if newClient == nil {
+			newClient = oci.NewPushClient
+		}
+		if err := newClient(ref.Registry).Push(ctx, ref, index, images, tags); err != nil {
+			return nil, err
 		}
 		for _, t := range tags {
 			fmt.Fprintf(stdout, "pushed %s:%s\n", o.Image.Repository, t)
 		}
 	}
-	return nil
+	return &releaseResult{Project: p, Version: version, Assets: append(slices.Clone(shipped), filepath.Join(outDir, "SHA256SUMS"))}, nil
+}
+
+// bundle writes the files under dir as a tar.gz whose entries start with
+// the directory's name, such as deploy/compose.yaml.
+func bundle(dir, path string, mtime time.Time) error {
+	var files []release.File
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(filepath.Dir(dir), p)
+		if err != nil {
+			return err
+		}
+		files = append(files, release.File{Name: filepath.ToSlash(rel), Mode: 0o644, Data: b})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := release.WriteTarGz(&buf, files, mtime); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
 // buildAll builds the targets in parallel, in the order of tenon.yaml.

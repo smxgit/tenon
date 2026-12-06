@@ -84,6 +84,7 @@ func TestRelease(t *testing.T) {
 		"app_1.0.0_amd64.deb", "app-1.0.0-1.aarch64.rpm", "app-1.0.0-r0.x86_64.apk",
 		"installers/homebrew/app.rb", "installers/scoop/app.json", "deploy/helm/app/Chart.yaml",
 		"deploy/kustomize/base/deployment.yaml", "deploy/compose.yaml", "deploy/systemd/app.service",
+		"app_1.0.0_installers.tar.gz", "app_1.0.0_deploy.tar.gz",
 	} {
 		if _, ok := first[name]; !ok {
 			t.Errorf("dist/%s missing", name)
@@ -107,8 +108,8 @@ func TestRelease(t *testing.T) {
 		}
 		listed = append(listed, name)
 	}
-	// 4 archives, 2 image tars, 2 linux targets × 3 package formats.
-	if len(listed) != 12 || !slices.IsSorted(listed) {
+	// 4 archives, 2 image tars, 2 linux targets × 3 package formats, 2 manifest bundles.
+	if len(listed) != 14 || !slices.IsSorted(listed) {
 		t.Errorf("SHA256SUMS lists %q", listed)
 	}
 	if err := run(context.Background(), []string{"release", "--dir", dir}, &out, &errb); err != nil {
@@ -184,5 +185,28 @@ func TestWritePackagesSkipsApkPseudoVersion(t *testing.T) {
 		"v0.0.0-20261206083212-5c8df07a0dc8", time.Unix(0, 0), dir, &stderr)
 	if err != nil || len(paths) != 2 || !strings.Contains(stderr.String(), "apk") {
 		t.Errorf("paths %q, err %v, stderr %q", paths, err, stderr.String())
+	}
+}
+
+func TestReleaseURLFlag(t *testing.T) {
+	dir := releaseApp(t, "localhost:5000/app")
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte("build:\n  targets: [darwin/arm64]\n  outputs:\n    archives:\n    installers: [homebrew]\n"), 0o644)
+	for _, args := range [][]string{{"commit", "-qam", "installers"}, {"tag", "-f", "v1.0.0"}} {
+		cmd := exec.Command("git", append([]string{"-c", "user.email=t@example.com", "-c", "user.name=t"}, args...)...)
+		cmd.Dir = dir
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, b)
+		}
+	}
+	err := run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "installers need release.url") {
+		t.Fatalf("no release.url: %v", err)
+	}
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--release-url", "https://dl.example.com/{{version}}"}, &strings.Builder{}, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	rb, _ := os.ReadFile(filepath.Join(dir, "dist/installers/homebrew/app.rb"))
+	if !strings.Contains(string(rb), "https://dl.example.com/v1.0.0/app_1.0.0_darwin_arm64.tar.gz") {
+		t.Errorf("formula:\n%s", rb)
 	}
 }
