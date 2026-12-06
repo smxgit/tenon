@@ -160,7 +160,7 @@ La CLI est déclarée dans chaque projet par la directive `tool` du
 | `audit [--offline] [--format text\|sarif]` | Contrôle l'application avant sa livraison : `go.mod`, règles de sécurité de Tenon, govulncheck, assets front-end auprès d'OSV, secrets commités, licences, `doctor` |
 | `doctor [--profile prod]` | Contrôle la configuration d'un déploiement : version de Go, TLS, proxys de confiance, CSRF, niveau de log ; les valeurs requises absentes sont listées comme fournies au déploiement |
 | `build [--target os/arch] [--size-report]` | Écrit un binaire statique, dépouillé et reproductible dans `dist/` et contrôle le budget de taille |
-| `release [--push] [--release-url u]` | Construit toutes les cibles de `tenon.yaml` : archives, `SHA256SUMS`, image OCI, paquets, manifestes d'installation et de déploiement |
+| `release [--push] [--release-url u]` | Construit toutes les cibles de `tenon.yaml` : archives, `SHA256SUMS`, SBOM et provenance, image OCI, paquets, manifestes d'installation et de déploiement |
 | `ci` | Lance le pipeline : contrôle de la génération, vet, tests avec rapports, audit, build ; sur un tag en CI, release et publication |
 | `ci init --platform <nom>` | Écrit le fichier de CI d'une plateforme (github, gitlab, forgejo, bitbucket, azure, jenkins, circleci, woodpecker, shell) |
 | `version` | Affiche la version |
@@ -183,7 +183,13 @@ multi-architecture (sans Docker ; archives pour `docker load` comprises,
 gardent leur propre chaîne Docker, des paquets deb, rpm et apk avec un
 utilisateur système et une unité systemd durcie, les manifestes Homebrew,
 Scoop et winget, et des manifestes de déploiement (Kustomize, Helm,
-Compose, systemd, launchd).
+Compose, systemd, launchd). Chaque release décrit aussi sa composition :
+une SBOM CycloneDX et une SBOM SPDX par cible (modules avec leur
+empreinte `go.sum`, version de Go, assets front-end embarqués, licences)
+et une provenance in-toto SLSA qui nomme le tag, le commit, le run de CI
+et le SHA-256 de chaque fichier livré ; toutes figurent dans
+`SHA256SUMS`, et `--push` rattache la SBOM de chaque plateforme à son
+image comme referrer OCI.
 
 ```yaml
 release: { url: "https://github.com/acme/shop/releases/download/{{version}}" }

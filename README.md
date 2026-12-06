@@ -155,7 +155,7 @@ The CLI is declared in each project with the `tool` directive of
 | `audit [--offline] [--format text\|sarif]` | Check the application before it ships: `go.mod`, Tenon's security rules, govulncheck, front-end assets against OSV, committed secrets, licences, `doctor` |
 | `doctor [--profile prod]` | Check the configuration a deployment uses: Go version, TLS, trusted proxies, CSRF, log level; required values left unset are listed as provided at deploy time |
 | `build [--target os/arch] [--size-report]` | Write a static, stripped, reproducible binary to `dist/` and check the size budget |
-| `release [--push] [--release-url u]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, OCI image, packages, installer and deployment manifests |
+| `release [--push] [--release-url u]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, SBOMs and provenance, OCI image, packages, installer and deployment manifests |
 | `ci` | Run the pipeline: generation check, vet, tests with reports, audit, build; on a CI tag, release and publish |
 | `ci init --platform <name>` | Write the CI file of a platform (github, gitlab, forgejo, bitbucket, azure, jenkins, circleci, woodpecker, shell) |
 | `version` | Print the version |
@@ -177,7 +177,12 @@ and writes, byte for byte the same from the same commit: archives and
 Dockerfile for teams that keep their own Docker chain, deb, rpm and apk
 packages with a system user and a hardened systemd unit, Homebrew, Scoop
 and winget manifests, and deployment manifests (Kustomize, Helm, Compose,
-systemd, launchd).
+systemd, launchd). Every release also describes what it is made of: a
+CycloneDX and an SPDX SBOM per target (modules with their `go.sum` hash,
+the Go version, embedded front-end assets, licences) and an in-toto SLSA
+provenance naming the tag, the commit, the CI run and the SHA-256 of
+every shipped file; all are listed in `SHA256SUMS`, and `--push` attaches
+each platform's SBOM to its image as an OCI referrer.
 
 ```yaml
 release: { url: "https://github.com/acme/shop/releases/download/{{version}}" }
