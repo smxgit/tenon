@@ -3,7 +3,7 @@ module github.com/smxgit/tenon/starters/sqlite
 go 1.27
 
 require (
-	github.com/smxgit/tenon v0.4.0
+	github.com/smxgit/tenon v0.5.0
 	modernc.org/sqlite v1.64.0
 )
 

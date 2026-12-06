@@ -3,7 +3,7 @@ module github.com/smxgit/tenon/examples/crud
 go 1.27
 
 require (
-	github.com/smxgit/tenon v0.4.0
+	github.com/smxgit/tenon v0.5.0
 	github.com/smxgit/tenon/starters/mysql v0.0.0
 	github.com/smxgit/tenon/starters/pg v0.0.0
 	github.com/smxgit/tenon/starters/sqlite v0.0.0
