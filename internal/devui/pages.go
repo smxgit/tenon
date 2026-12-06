@@ -11,7 +11,7 @@ import (
 )
 
 // pageNames are the pages, each templates/<name>.html in the layout.
-var pageNames = []string{"overview", "routes", "config"}
+var pageNames = []string{"overview", "routes", "config", "database", "modules", "module", "audit"}
 
 func parsePages() map[string]*template.Template {
 	funcs := template.FuncMap{"badge": badge}
@@ -41,6 +41,12 @@ func (u *UI) routes() *http.ServeMux {
 	mux.HandleFunc("GET /_tenon/{$}", u.overview)
 	mux.HandleFunc("GET /_tenon/routes", u.routesPage)
 	mux.HandleFunc("GET /_tenon/config", u.configPage)
+	mux.HandleFunc("GET /_tenon/database", u.databasePage)
+	mux.HandleFunc("POST /_tenon/database/migrate", u.migrate)
+	mux.HandleFunc("GET /_tenon/modules", u.modulesPage)
+	mux.HandleFunc("GET /_tenon/modules/{name}", u.modulePage)
+	mux.HandleFunc("GET /_tenon/audit", u.auditPage)
+	mux.HandleFunc("POST /_tenon/audit", u.runAudit)
 	mux.HandleFunc("GET /_tenon/ui/events", u.events)
 	mux.HandleFunc("GET /_tenon/ui/app.css", static("app.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /_tenon/ui/live.js", static("live.js", "text/javascript; charset=utf-8"))

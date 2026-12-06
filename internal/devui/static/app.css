@@ -51,3 +51,5 @@ form { margin: 12px 0; }
   .side { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
   main { padding: 16px; }
 }
+.gap { margin-top: 24px; }
+.banner.ok { background: var(--ok-soft); color: var(--ok); }

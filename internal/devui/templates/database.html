@@ -1,0 +1,29 @@
+{{define "content"}}
+{{with .Data}}
+{{if .NoDatabase}}
+<p>This application has no database. <a href="/_tenon/modules">Add one</a> with <code class="code">tenon add sqlite</code>, <code class="code">pg</code> or <code class="code">mysql</code>.</p>
+{{else}}
+{{if .Applied}}<p class="banner ok">Applied {{.Applied}} migration{{if ne .Applied 1}}s{{end}}.</p>{{end}}
+{{if .Migrations}}
+<p>{{if .Pending}}{{.Pending}} pending{{else}}The database is up to date.{{end}}</p>
+{{if .Pending}}
+<form method="post" action="/_tenon/database/migrate">
+  <input type="hidden" name="token" value="{{$.Token}}">
+  <button type="submit">Apply {{.Pending}} pending migration{{if ne .Pending 1}}s{{end}}</button>
+</form>
+{{end}}
+<table>
+<thead><tr><th>Version</th><th>Name</th><th>File</th><th>Applied</th></tr></thead>
+<tbody>
+{{range .Migrations}}<tr>
+  <td class="code">{{.Version}}</td><td>{{.Name}}</td><td class="code">{{.File}}</td>
+  <td>{{if .Applied}}<span class="ok-text">{{or .AppliedAt "yes"}}</span>{{else}}<span class="chip">pending</span>{{end}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{else if not $.Down}}
+<p>No migrations yet. Add files such as <code class="code">migrations/0001_create_notes.up.sql</code>; <code class="code">tenon gen resource</code> writes them for you.</p>
+{{end}}
+{{end}}
+{{end}}
+{{end}}

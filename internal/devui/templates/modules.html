@@ -1,0 +1,21 @@
+{{define "content"}}
+{{with .Data}}
+{{with .Note}}<p class="banner warn">{{.}}</p>{{end}}
+<h2>Installed</h2>
+{{if .Installed}}
+<table>
+<tbody>
+{{range .Installed}}<tr><td class="code"><a href="/_tenon/modules/{{.Name}}">{{.Name}}</a></td><td>{{.Summary}}</td></tr>{{end}}
+</tbody>
+</table>
+{{else}}<p>None besides the built-in sections.</p>{{end}}
+<h2 class="gap">All modules</h2>
+<p>Add one with <code class="code">tenon add &lt;name&gt;</code>: it shows the change and asks before writing.</p>
+<table>
+<thead><tr><th>Name</th><th>Category</th><th>What it does</th></tr></thead>
+<tbody>
+{{range .All}}<tr><td class="code"><a href="/_tenon/modules/{{.Name}}">{{.Name}}</a></td><td>{{.Category}}</td><td>{{.Summary}}</td></tr>{{end}}
+</tbody>
+</table>
+{{end}}
+{{end}}

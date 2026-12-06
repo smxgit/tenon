@@ -1,0 +1,18 @@
+{{define "content"}}
+{{with .Data}}
+{{if .Available}}
+<p>Runs <code class="code">tenon audit --offline</code> on the project: the checks that need no network.</p>
+<form method="post" action="/_tenon/audit">
+  <input type="hidden" name="token" value="{{$.Token}}">
+  <button type="submit">Run the audit</button>
+</form>
+{{if not .At.IsZero}}
+<h2 class="gap">Report of {{.At.Format "15:04:05"}}</h2>
+{{with .Err}}<p class="banner fail">{{.}}</p>{{end}}
+<pre>{{.Report}}</pre>
+{{end}}
+{{else}}
+<p>The audit is not available here: run <code class="code">tenon audit</code> in a terminal.</p>
+{{end}}
+{{end}}
+{{end}}

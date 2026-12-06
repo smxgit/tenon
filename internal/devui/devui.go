@@ -62,6 +62,17 @@ type UI struct {
 	mu      sync.Mutex
 	build   *BuildState
 	clients map[chan struct{}]struct{}
+
+	auditMu sync.Mutex
+	audit   auditRun
+}
+
+// auditRun is the last audit the page ran.
+type auditRun struct {
+	Running bool
+	Report  string
+	Err     string
+	At      time.Time
 }
 
 // New returns the Dev UI described by o.

@@ -175,41 +175,11 @@ func distance(a, b string) int {
 }
 
 // readProject reads the files catalog.Apply looks at.
-func readProject(dir, pkg string) (catalog.Project, error) {
-	p := catalog.Project{}
-	pkg = path.Clean(filepath.ToSlash(pkg))
-	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(pkg)))
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range entries {
-		if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(), ".go") {
-			continue
-		}
-		if err := readInto(p, dir, path.Join(pkg, e.Name())); err != nil {
-			return nil, err
-		}
-	}
-	for _, name := range []string{catalog.ConfigFile, "migrations/README.md"} {
-		if err := readInto(p, dir, path.Join(pkg, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-	}
-	return p, nil
-}
-
-func readInto(p catalog.Project, dir, name string) error {
-	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
-	if err == nil {
-		p[name] = b
-	}
-	return err
-}
 
 func addList(w io.Writer, dir, pkg string) error {
 	var installed []string
 	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-		if p, err := readProject(dir, pkg); err == nil {
+		if p, err := catalog.ReadProject(dir, pkg); err == nil {
 			installed, _ = catalog.Installed(p, pkg)
 		}
 	}
@@ -314,7 +284,7 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 	if err != nil {
 		return err
 	}
-	p, err := readProject(dir, pkg)
+	p, err := catalog.ReadProject(dir, pkg)
 	if err != nil {
 		return err
 	}
