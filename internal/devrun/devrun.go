@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/smxgit/tenon/internal/devbuild"
 	"github.com/smxgit/tenon/internal/devproxy"
+	"github.com/smxgit/tenon/internal/devui"
 	"github.com/smxgit/tenon/internal/gen"
 	"github.com/smxgit/tenon/internal/watch"
 )
@@ -53,6 +55,8 @@ type Options struct {
 	// OnSwitch, if set, is called after each change is live, with how long
 	// it took from the end of the change batch.
 	OnSwitch func(took time.Duration)
+	// Audit, if set, runs the audit for the Dev UI's Audit page.
+	Audit func(ctx context.Context) (string, error)
 }
 
 // Run serves the project until ctx ends.
@@ -66,6 +70,11 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
+	r.ui = devui.New(devui.Options{
+		Name: r.appName(), Profile: r.profile(), Addr: ln.Addr().String(),
+		Dir: r.dir, Pkg: r.o.Pkg, App: devui.SocketApp(r.mgmtSocket), Audit: r.o.Audit,
+	})
+	r.proxy.SetUI(r.ui)
 	srv := &http.Server{Handler: r.proxy, ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
 	defer srv.Close()
@@ -99,6 +108,7 @@ type runner struct {
 	work  string
 	root  *os.Root
 	proxy *devproxy.Proxy
+	ui    *devui.UI // nil until Run listens
 	// generated is the slash path, relative to dir, of the Tailwind
 	// output: the watcher skips it so that writing it does not start
 	// another cycle.
@@ -209,6 +219,7 @@ func (r *runner) cycle(ctx context.Context, batch []watch.Change) {
 		r.proxy.Reload()
 	}
 	took := time.Since(start)
+	r.setBuild(devui.BuildState{OK: true, Took: took, At: time.Now()})
 	r.log.Info("tenon dev: live", "instance", next.n, "took", took.Round(time.Millisecond))
 	if r.o.OnSwitch != nil {
 		r.o.OnSwitch(took)
@@ -219,6 +230,7 @@ func (r *runner) cycle(ctx context.Context, batch []watch.Change) {
 }
 
 func (r *runner) fail(err error) {
+	r.setBuild(devui.BuildState{Title: failTitle(err), At: time.Now()})
 	if be, ok := errors.AsType[*devbuild.Error](err); ok {
 		r.log.Error("tenon dev: "+be.Error(), "diagnostics", len(be.Diags))
 		r.proxy.SetProblem(devproxy.FromBuildError(be), r.root)
@@ -258,7 +270,7 @@ func (r *runner) build(ctx context.Context, batch []watch.Change) error {
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	return devbuild.GoBuild(ctx, r.dir, r.o.Pkg, bin, nil)
+	return devbuild.GoBuild(ctx, r.dir, r.o.Pkg, bin, nil, "tenondev")
 }
 
 // generate runs tenon generate on the module, as a build step.
@@ -373,6 +385,7 @@ func (r *runner) exited(in *instance) {
 		msg += ": " + in.waitErr.Error()
 	}
 	r.log.Error("tenon dev: " + msg)
+	r.setBuild(devui.BuildState{Title: "Application exited", At: time.Now()})
 	r.proxy.SetProblem(&devproxy.Problem{Title: "Application exited", Step: "run", Output: in.tail.String()}, nil)
 }
 
@@ -498,4 +511,57 @@ func tailwindOutput(args []string) string {
 		}
 	}
 	return ""
+}
+
+// failTitle is what the Dev UI's top bar says about err.
+func failTitle(err error) string {
+	if be, ok := errors.AsType[*devbuild.Error](err); ok {
+		return "Build failed: " + be.Error()
+	}
+	if _, ok := errors.AsType[*startError](err); ok {
+		return "Application failed to start"
+	}
+	return "Dev mode error: " + err.Error()
+}
+
+func (r *runner) setBuild(s devui.BuildState) {
+	if r.ui != nil {
+		r.ui.SetBuild(s)
+	}
+}
+
+// mgmtSocket is the management socket of the current instance, "" when
+// none runs.
+func (r *runner) mgmtSocket() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.current == nil {
+		return ""
+	}
+	return r.current.mgmtSock
+}
+
+// appName is the last element of the module path, from go.mod.
+func (r *runner) appName() string {
+	b, err := os.ReadFile(filepath.Join(r.dir, "go.mod"))
+	if err == nil {
+		for line := range strings.Lines(string(b)) {
+			if mod, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+				mod = strings.Trim(strings.TrimSpace(mod), `"`)
+				return path.Base(mod)
+			}
+		}
+	}
+	return filepath.Base(r.dir)
+}
+
+// profile is TENON_PROFILE as the instances get it.
+func (r *runner) profile() string {
+	p := "dev"
+	for _, kv := range append(os.Environ(), r.o.Env...) {
+		if v, ok := strings.CutPrefix(kv, "TENON_PROFILE="); ok {
+			p = v
+		}
+	}
+	return p
 }

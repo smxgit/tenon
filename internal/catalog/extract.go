@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/doc"
 	"go/format"
 	"go/importer"
@@ -70,6 +71,9 @@ func (g *generator) load(dir string, withTypes bool) (*loaded, error) {
 			return nil, err
 		}
 		for _, name := range names {
+			if ok, err := build.Default.MatchFile(filepath.Dir(name), filepath.Base(name)); err != nil || !ok {
+				continue // another build, such as tenondev
+			}
 			f, err := parser.ParseFile(g.fset, name, nil, parser.ParseComments)
 			if err != nil {
 				return nil, err

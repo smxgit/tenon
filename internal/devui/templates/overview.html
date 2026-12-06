@@ -1,0 +1,17 @@
+{{define "content"}}
+{{with .Data}}
+<div class="cards">
+  <a class="card" href="/_tenon/routes"><strong>{{.Routes}} routes</strong><span>served by the application</span></a>
+  <a class="card" href="/_tenon/config"><strong>{{.Keys}} configuration keys</strong><span>resolved, with where each comes from</span></a>
+  {{if not .NoDatabase}}<a class="card" href="/_tenon/database"><strong>{{if .Pending}}{{.Pending}} pending migration{{if ne .Pending 1}}s{{end}}{{else}}Database up to date{{end}}</strong><span>migrations</span></a>{{end}}
+  <a class="card" href="/_tenon/modules"><strong>{{len .Modules}} module{{if ne (len .Modules) 1}}s{{end}}</strong><span>{{range $i, $m := .Modules}}{{if $i}}, {{end}}{{$m}}{{else}}built-in sections only{{end}}</span></a>
+</div>
+{{end}}
+<section class="card wide">
+  <h2>Build</h2>
+  {{with .Build}}
+    {{if .OK}}<p>The application runs. The last build and restart took {{printf "%.1f" .Took.Seconds}} s.</p>
+    {{else}}<p class="err">{{.Title}}</p><p>Open the app to see the error with the code around it.</p>{{end}}
+  {{else}}<p>Building the application…</p>{{end}}
+</section>
+{{end}}

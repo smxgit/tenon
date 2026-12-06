@@ -272,3 +272,29 @@ func TestLargePagePassesThrough(t *testing.T) {
 		t.Fatalf("large page changed: %d bytes, want %d", len(body), len(big))
 	}
 }
+
+func TestUIRouting(t *testing.T) {
+	p, ts := newProxy(t)
+	p.SetBackend(unixServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "app") })))
+	if resp, _ := get(t, ts.URL+"/_tenon/routes"); resp.StatusCode != 404 {
+		t.Errorf("without UI: %d, want 404", resp.StatusCode)
+	}
+	p.SetUI(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "ui "+r.URL.Path)
+	}))
+	for path, want := range map[string]string{
+		"/_tenon/routes": "ui /_tenon/routes",
+		"/_tenon/":       "ui /_tenon/",
+		"/_tenon":        "ui /_tenon",
+	} {
+		if _, body := get(t, ts.URL+path); body != want {
+			t.Errorf("%s = %q, want %q", path, body, want)
+		}
+	}
+	if resp, body := get(t, ts.URL+ScriptPath); resp.StatusCode != 200 || strings.HasPrefix(body, "ui ") {
+		t.Errorf("reload.js = %d %q", resp.StatusCode, body)
+	}
+	if _, body := get(t, ts.URL+"/_tenonx"); strings.HasPrefix(body, "ui ") {
+		t.Errorf("/_tenonx reached the UI")
+	}
+}

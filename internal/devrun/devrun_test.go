@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/smxgit/tenon/internal/devproxy"
+	"github.com/smxgit/tenon/internal/devui"
 )
 
 const mainTmpl = `package main
@@ -82,6 +86,9 @@ func (c client) get(path string, hdr ...string) (int, string) {
 	c.t.Helper()
 	req, _ := http.NewRequest("GET", c.base+path, nil)
 	for i := 0; i+1 < len(hdr); i += 2 {
+		if hdr[i] == "Host" {
+			req.Host = hdr[i+1]
+		}
 		req.Header.Set(hdr[i], hdr[i+1])
 	}
 	resp, err := http.DefaultClient.Do(req)
@@ -243,5 +250,78 @@ func TestTailwindOutput(t *testing.T) {
 	}
 	if !r.ignore("static/app.css", false) || r.ignore("static/other.css", false) {
 		t.Fatalf("generated = %q", r.generated)
+	}
+}
+
+// eventuallyAt polls path until it contains want.
+func (c client) eventuallyAt(path, want string, hdr ...string) (int, string) {
+	c.t.Helper()
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		code, body := c.get(path, hdr...)
+		if strings.Contains(body, want) {
+			return code, body
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatalf("%s never contained %q; last %d %q", path, want, code, body)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestDevUI(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a real application")
+	}
+	dir := newProject(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	addr := make(chan net.Addr, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- Run(ctx, Options{Dir: dir, Addr: "127.0.0.1:0", Output: io.Discard,
+			Log: slog.New(slog.DiscardHandler), OnListen: func(a net.Addr) { addr <- a }})
+	}()
+	c := client{t: t, base: "http://" + (<-addr).String()}
+
+	c.eventuallyAt("/_tenon/", "Build ok")
+	if code, body := c.eventuallyAt("/_tenon/routes", "/api/version"); code != 200 {
+		t.Fatalf("routes: %d %q", code, body)
+	}
+	if code, _ := c.get("/_tenon/config"); code != 200 {
+		t.Fatalf("config: %d", code)
+	}
+	if code, _ := c.get("/_tenon/routes", "Host", "evil.example"); code != 403 {
+		t.Errorf("foreign host: %d, want 403", code)
+	}
+
+	// A compile error: the pages still answer, with the last data.
+	writeFile(t, dir, "main.go", strings.ReplaceAll(mainTmpl, "VERSION", "v2")+"\nfunc broken() { x := 1 }\n")
+	code, body := c.eventuallyAt("/_tenon/routes", "Build failed")
+	if code != 200 || !strings.Contains(body, "/api/version") {
+		t.Fatalf("routes during build error: %d %q", code, body)
+	}
+	writeFile(t, dir, "main.go", strings.ReplaceAll(mainTmpl, "VERSION", "v3"))
+	c.eventuallyAt("/_tenon/", "Build ok")
+
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+}
+
+func TestExitedShowsInUI(t *testing.T) {
+	r := &runner{log: slog.New(slog.DiscardHandler), proxy: devproxy.New(slog.New(slog.DiscardHandler))}
+	r.ui = devui.New(devui.Options{Name: "n", Addr: "localhost:8080", App: devui.SocketApp(func() string { return "" })})
+	in := &instance{tail: &tailBuffer{}}
+	r.current = in
+	r.setBuild(devui.BuildState{OK: true})
+	r.exited(in)
+	req := httptest.NewRequest("GET", "http://localhost:8080/_tenon/", nil)
+	req.RemoteAddr = "127.0.0.1:1"
+	w := httptest.NewRecorder()
+	r.ui.ServeHTTP(w, req)
+	if !strings.Contains(w.Body.String(), "Application exited") {
+		t.Errorf("top bar does not say the application exited")
 	}
 }

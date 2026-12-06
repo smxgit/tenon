@@ -1,0 +1,25 @@
+{{define "content"}}
+{{with .Data}}
+<p>{{.Entry.Summary}} {{if .Installed}}<span class="chip">installed</span>{{else}}<span class="chip">not installed: tenon add {{.Entry.Name}}</span>{{end}}</p>
+{{with .Entry.Description}}<p>{{.}}</p>{{end}}
+{{with .Entry.Wiring.Code}}<h2 class="gap">Wiring</h2><pre>{{.}}</pre>{{end}}
+{{if .Keys}}
+<h2 class="gap">Configuration</h2>
+<table>
+<thead><tr><th>Key</th><th>Type</th><th>Value now</th><th>Comes from</th><th>About</th></tr></thead>
+<tbody>
+{{range .Keys}}<tr>
+  <td class="code">{{.Path}}{{if .Required}} <span class="chip">required</span>{{end}}{{if .Secret}} <span class="chip">secret</span>{{end}}</td>
+  <td>{{.Type}}</td>
+  <td class="code">{{if .Set}}{{.Value}}{{else}}—{{with .Default}} <span class="origin">(default {{.}})</span>{{end}}{{end}}</td>
+  <td class="origin">{{.Origin}}</td>
+  <td>{{.Doc}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+<h2 class="gap">In application.yaml</h2>
+<pre>{{.YAML}}</pre>
+{{end}}
+{{with .Entry.Example}}<h2 class="gap">Example</h2><pre>{{.}}</pre>{{end}}
+{{end}}
+{{end}}

@@ -147,3 +147,18 @@ func TestTemplCommand(t *testing.T) {
 		t.Fatalf("tool templ: %v", c)
 	}
 }
+
+func TestGoBuildTags(t *testing.T) {
+	dir := project(t, map[string]string{
+		"main.go":   "package main\n\nvar word = \"plain\"\n\nfunc main() { println(word) }\n",
+		"tagged.go": "//go:build tenondev\n\npackage main\n\nfunc init() { word = \"tagged\" }\n",
+	})
+	bin := filepath.Join(t.TempDir(), "app")
+	if err := GoBuild(context.Background(), dir, ".", bin, nil, "tenondev"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bin).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "tagged" {
+		t.Errorf("output %q, err %v", out, err)
+	}
+}
