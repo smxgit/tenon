@@ -1,0 +1,16 @@
+{{define "content"}}
+{{with .Data}}
+<table>
+<thead><tr><th>Method</th><th>Pattern</th><th>Access</th><th>Input</th><th>Output</th></tr></thead>
+<tbody>
+{{range .}}<tr>
+  <td><span class="method m-{{.Method}}">{{.Method}}</span></td>
+  <td class="code">{{.Pattern}}{{if .HTML}} <span class="chip">page</span>{{end}}</td>
+  <td>{{.Access}}</td>
+  <td class="code">{{.Input}}</td>
+  <td class="code">{{.Output}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{end}}
+{{end}}

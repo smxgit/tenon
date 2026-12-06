@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} · {{.Name}} · Tenon Dev UI</title>
+<link rel="stylesheet" href="/_tenon/ui/app.css">
+<script src="/_tenon/ui/live.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/_tenon/">tenon <span>dev</span></a>
+  <span class="app">{{.Name}}</span>
+  {{with .Profile}}<span class="chip">profile {{.}}</span>{{end}}
+  <span class="badge {{if not .Build}}wait{{else if .Build.OK}}ok{{else}}fail{{end}}">{{badge .Build}}</span>
+  <a class="open" href="/" target="_blank" rel="noopener">Open the app ↗</a>
+</header>
+<div class="frame">
+<nav class="side">
+  <a href="/_tenon/" {{if eq .Nav "overview"}}aria-current="page"{{end}}>Overview</a>
+  <a href="/_tenon/routes" {{if eq .Nav "routes"}}aria-current="page"{{end}}>Routes</a>
+  <a href="/_tenon/config" {{if eq .Nav "config"}}aria-current="page"{{end}}>Configuration</a>
+  <a href="/_tenon/database" {{if eq .Nav "database"}}aria-current="page"{{end}}>Database</a>
+  <a href="/_tenon/modules" {{if eq .Nav "modules"}}aria-current="page"{{end}}>Modules</a>
+  <a href="/_tenon/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>Audit</a>
+</nav>
+<main>
+  <h1>{{.Title}}</h1>
+  {{if .Stale}}<p class="banner warn">Application not reachable: showing data from {{.StaleAt}}.</p>{{end}}
+  {{if .Down}}<p class="banner warn">Application not reachable. The page fills in once it runs.</p>{{end}}
+  {{with .Problem}}<p class="banner fail">{{.}}</p>{{end}}
+  {{template "content" .}}
+</main>
+</div>
+</body>
+</html>

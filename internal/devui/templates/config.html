@@ -1,0 +1,14 @@
+{{define "content"}}
+{{with .Data}}
+<table>
+<thead><tr><th>Key</th><th>Value</th><th>Comes from</th></tr></thead>
+<tbody>
+{{range .}}<tr>
+  <td class="code">{{.Key}}</td>
+  <td class="code{{if .Secret}} secret{{end}}">{{.Value}}</td>
+  <td class="origin">{{.Origin}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{end}}
+{{end}}

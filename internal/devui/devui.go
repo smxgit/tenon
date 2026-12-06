@@ -1,0 +1,160 @@
+// Package devui is the Dev UI that tenon dev serves at /_tenon/: pages
+// about the running application, read from its dev API, with the build
+// state always visible. Only the machine running tenon dev reaches it.
+package devui
+
+import (
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"fmt"
+	"html/template"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+)
+
+//go:embed templates static
+var files embed.FS
+
+// Options configure the Dev UI.
+type Options struct {
+	// Name is the application's name, shown in the top bar.
+	Name string
+	// Profile is the active profiles, as TENON_PROFILE sets them.
+	Profile string
+	// Addr is the proxy's address, host:port: requests must name one of
+	// the loopback hosts with this port.
+	Addr string
+	// Dir and Pkg are the project directory and its main package.
+	Dir, Pkg string
+	// App is the dev API of the running instance.
+	App App
+	// Audit runs the audit and returns its report; nil when unavailable.
+	Audit func(ctx context.Context) (string, error)
+}
+
+// BuildState is the result of the last build and restart.
+type BuildState struct {
+	// OK reports a build that runs.
+	OK bool
+	// Title says what failed, when OK is false.
+	Title string
+	// Took is how long the build and restart took.
+	Took time.Duration
+	// At is when it finished.
+	At time.Time
+}
+
+// UI serves the Dev UI. It is safe for concurrent use.
+type UI struct {
+	o     Options
+	port  string
+	token string
+	pages map[string]*template.Template
+	mux   *http.ServeMux
+	cache cache
+
+	mu      sync.Mutex
+	build   *BuildState
+	clients map[chan struct{}]struct{}
+}
+
+// New returns the Dev UI described by o.
+func New(o Options) *UI {
+	_, port, _ := net.SplitHostPort(o.Addr)
+	b := make([]byte, 32)
+	rand.Read(b)
+	u := &UI{
+		o: o, port: port, token: hex.EncodeToString(b),
+		pages:   parsePages(),
+		clients: make(map[chan struct{}]struct{}),
+		cache:   cache{app: o.App, last: make(map[string]entry)},
+	}
+	u.mux = u.routes()
+	return u
+}
+
+// ServeHTTP checks that the request comes from this machine, then serves
+// the page.
+func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	if msg := u.refuse(r); msg != "" {
+		http.Error(w, msg, http.StatusForbidden)
+		return
+	}
+	u.mux.ServeHTTP(w, r)
+}
+
+// SetBuild records the state of the last build and tells open pages.
+func (u *UI) SetBuild(s BuildState) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.build = &s
+	for c := range u.clients {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (u *UI) buildState() *BuildState {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.build
+}
+
+// events streams "state" each time the build state changes.
+func (u *UI) events(w http.ResponseWriter, r *http.Request) {
+	rc := http.NewResponseController(w)
+	w.Header().Set("Content-Type", "text/event-stream")
+	c := make(chan struct{}, 1)
+	u.mu.Lock()
+	u.clients[c] = struct{}{}
+	u.mu.Unlock()
+	defer func() {
+		u.mu.Lock()
+		delete(u.clients, c)
+		u.mu.Unlock()
+	}()
+	io.WriteString(w, "retry: 1000\n\n")
+	if rc.Flush() != nil {
+		return
+	}
+	keep := time.NewTicker(15 * time.Second)
+	defer keep.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-c:
+			io.WriteString(w, "event: state\ndata: 1\n\n")
+		case <-keep.C:
+			io.WriteString(w, ": keep-alive\n\n")
+		}
+		if rc.Flush() != nil {
+			return
+		}
+	}
+}
+
+// static serves an embedded file with its type.
+func static(name, ctype string) http.HandlerFunc {
+	b, err := fs.ReadFile(files, "static/"+name)
+	if err != nil {
+		panic(fmt.Sprintf("devui: %v", err))
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", ctype)
+		w.Write(b)
+	}
+}
