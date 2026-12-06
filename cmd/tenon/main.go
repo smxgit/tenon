@@ -66,6 +66,7 @@ Commands:
   openapi   print the OpenAPI document of the JSON routes
   release   build every target of tenon.yaml: archives, image, packages, manifests
   routes    list the routes: method, pattern, access, input and output
+  verify    check a release's signature, sums, SBOMs and provenance, or an image
   version   print the version
 
 Run "tenon <command> -h" for the options of a command.
@@ -86,6 +87,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return ciCmd(ctx, args[1:], stdout, stderr)
 	case "cert":
 		return certCmd(ctx, args[1:], os.Stdin, stdout, stderr)
+	case "verify":
+		return verifyCmd(ctx, args[1:], stdout, stderr)
 	case "keys":
 		return keysCmd(args[1:], stdout, stderr)
 	case "doctor":

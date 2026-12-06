@@ -1,0 +1,165 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/smxgit/tenon/internal/sign"
+)
+
+// signedRelease releases a signed application and returns its directory
+// (whose tenon.pub is the ring) and its dist directory.
+func signedRelease(t *testing.T) (string, string) {
+	t.Helper()
+	dir, key := signedApp(t, "localhost:5000/app")
+	t.Setenv("RELEASE_SIGNING_KEY", string(key))
+	var out strings.Builder
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline", "--skip-audit"}, &out, &out); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	return dir, filepath.Join(dir, "dist")
+}
+
+func verify(args ...string) (string, error) {
+	var out strings.Builder
+	err := run(context.Background(), append([]string{"verify"}, args...), &out, &out)
+	return out.String(), err
+}
+
+func TestVerifyRelease(t *testing.T) {
+	dir, dist := signedRelease(t)
+	out, err := verify("--key", filepath.Join(dir, "tenon.pub"), dist)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"ok   signature of SHA256SUMS",
+		"ok   app_1.0.0_linux_amd64.tar.gz",
+		"ok   app_1.0.0_windows_amd64.zip",
+		"ok   SBOM app_1.0.0_linux_arm64.cdx.json: binary in app_1.0.0_linux_arm64.tar.gz",
+		"ok   SBOM app_1.0.0_windows_amd64.cdx.json: binary in app_1.0.0_windows_amd64.zip",
+		"ok   provenance app_1.0.0.intoto.json",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "FAIL") {
+		t.Errorf("failures:\n%s", out)
+	}
+	// Without --key: the keyring of the project in the current directory.
+	t.Chdir(dir)
+	if out, err := verify("dist"); err != nil {
+		t.Errorf("default key: %v\n%s", err, out)
+	}
+}
+
+// copyDist copies the files at the top of dist into a new directory.
+func copyDist(t *testing.T, dist string) string {
+	t.Helper()
+	to := t.TempDir()
+	entries, _ := os.ReadDir(dist)
+	for _, e := range entries {
+		if e.Type().IsRegular() {
+			b, _ := os.ReadFile(filepath.Join(dist, e.Name()))
+			os.WriteFile(filepath.Join(to, e.Name()), b, 0o644)
+		}
+	}
+	return to
+}
+
+func TestVerifyTampered(t *testing.T) {
+	dir, dist := signedRelease(t)
+	ring := filepath.Join(dir, "tenon.pub")
+	const archive = "app_1.0.0_linux_amd64.tar.gz"
+
+	d := copyDist(t, dist)
+	os.WriteFile(filepath.Join(d, archive), []byte("tampered"), 0o644)
+	out, err := verify("--key", ring, d)
+	if err == nil || !strings.Contains(out, "FAIL "+archive) {
+		t.Errorf("modified archive: %v\n%s", err, out)
+	}
+
+	// The sum line edited to match: the signature no longer verifies.
+	sums, _ := os.ReadFile(filepath.Join(d, "SHA256SUMS"))
+	var lines []string
+	for _, l := range strings.Split(strings.TrimSpace(string(sums)), "\n") {
+		if strings.HasSuffix(l, "  "+archive) {
+			l = sha256Hex([]byte("tampered")) + "  " + archive
+		}
+		lines = append(lines, l)
+	}
+	os.WriteFile(filepath.Join(d, "SHA256SUMS"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	out, err = verify("--key", ring, d)
+	if err == nil || !strings.Contains(out, "FAIL signature of SHA256SUMS") {
+		t.Errorf("edited sums: %v\n%s", err, out)
+	}
+
+	other, _ := sign.Generate()
+	foreign := filepath.Join(t.TempDir(), "tenon.pub")
+	os.WriteFile(foreign, sign.Ring{other.Public()}.Marshal(), 0o644)
+	out, err = verify("--key", foreign, copyDist(t, dist))
+	if err == nil || !strings.Contains(out, "not in tenon.pub") {
+		t.Errorf("foreign ring: %v\n%s", err, out)
+	}
+
+	// A shipped tenon.pub is never trusted: replacing it changes nothing.
+	d = copyDist(t, dist)
+	os.WriteFile(filepath.Join(d, "tenon.pub"), sign.Ring{other.Public()}.Marshal(), 0o644)
+	if out, err := verify("--key", ring, d); err != nil {
+		t.Errorf("replaced shipped tenon.pub: %v\n%s", err, out)
+	}
+}
+
+func TestVerifyPartial(t *testing.T) {
+	dir, dist := signedRelease(t)
+	d := t.TempDir()
+	for _, name := range []string{"SHA256SUMS", "SHA256SUMS.sig", "app_1.0.0_darwin_arm64.tar.gz", "app_1.0.0_darwin_arm64.cdx.json"} {
+		b, err := os.ReadFile(filepath.Join(dist, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.WriteFile(filepath.Join(d, name), b, 0o644)
+	}
+	out, err := verify("--key", filepath.Join(dir, "tenon.pub"), d)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"skip app_1.0.0_linux_amd64.tar.gz: not downloaded", "ok   SBOM app_1.0.0_darwin_arm64.cdx.json", "skip provenance"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestVerifyRetired(t *testing.T) {
+	dir, dist := signedRelease(t)
+	ring, _ := os.ReadFile(filepath.Join(dir, "tenon.pub"))
+	r, _ := sign.ParseRing(ring)
+	path := filepath.Join(t.TempDir(), "tenon.pub")
+	r[0].Retired = time.Date(1970, 1, 2, 0, 0, 0, 0, time.UTC)
+	os.WriteFile(path, r.Marshal(), 0o644)
+	out, err := verify("--key", path, dist)
+	if err != nil || !strings.Contains(out, "warn signature of SHA256SUMS: key "+r[0].ID+" was retired on 1970-01-02, before the release") {
+		t.Errorf("retired before: %v\n%s", err, out)
+	}
+	r[0].Retired = time.Date(2999, 1, 1, 0, 0, 0, 0, time.UTC)
+	os.WriteFile(path, r.Marshal(), 0o644)
+	if out, err := verify("--key", path, dist); err != nil || strings.Contains(out, "warn signature") {
+		t.Errorf("retired after: %v\n%s", err, out)
+	}
+}
+
+func TestVerifyUsage(t *testing.T) {
+	if _, err := verify("--key", "x"); err == nil {
+		t.Error("no directory and no image: no error")
+	}
+	t.Chdir(t.TempDir())
+	if _, err := verify("dist"); err == nil || !strings.Contains(err.Error(), "--key") {
+		t.Errorf("no key and no project: %v", err)
+	}
+}
