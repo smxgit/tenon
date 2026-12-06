@@ -1,0 +1,105 @@
+package audit
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// samples are secrets of each kind, assembled at run time so that this
+// repository's own scan finds none.
+func samples() map[string]string {
+	r := func(s string, n int) string { return strings.Repeat(s, n) }
+	return map[string]string{
+		"private key":         "-----BEGIN " + "RSA PRIVATE KEY-----",
+		"AWS access key":      "AKIA" + r("Q", 16),
+		"GitHub token":        "ghp" + "_" + r("a1", 18),
+		"GitLab token":        "glpat" + "-" + r("x", 20),
+		"Slack token":         "xoxb" + "-" + r("12", 6),
+		"Stripe live key":     "sk" + "_live_" + r("A", 24),
+		"Google API key":      "AIza" + r("b", 35),
+		"GitHub fine-grained": "github" + "_pat_" + r("c", 22) + "_" + r("d", 59),
+	}
+}
+
+func TestScanSecrets(t *testing.T) {
+	for kind, s := range samples() {
+		fs := ScanSecrets("conf/app.env", []byte("first line\nTOKEN="+s+"\n"))
+		if len(fs) != 1 {
+			t.Errorf("%s: %d findings", kind, len(fs))
+			continue
+		}
+		f := fs[0]
+		if f.Check != "secrets" || f.Rule != "secret" || f.File != "conf/app.env" || f.Line != 2 || !f.Blocking {
+			t.Errorf("%s: %+v", kind, f)
+		}
+		if strings.Contains(f.Message, s) || strings.Contains(f.Message, s[len(s)-8:]) {
+			t.Errorf("%s: the message shows the secret: %q", kind, f.Message)
+		}
+	}
+	if fs := ScanSecrets("a.go", []byte("ghp_short\nAKIAlowercase\n")); len(fs) != 0 {
+		t.Errorf("false positives: %+v", fs)
+	}
+	s := samples()["GitHub token"]
+	fs := ScanSecrets("a.yaml", []byte("# tenon:allow secret fixture for the docs\ntoken: "+s+"\nother: "+s+" # tenon:allow secret\n"))
+	if len(fs) != 2 || fs[0].Allowed != "fixture for the docs" || fs[1].Allowed != "" {
+		t.Errorf("exceptions: %+v", fs)
+	}
+}
+
+func TestSecretsSkips(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	s := samples()["AWS access key"]
+	write := func(name string, b []byte) {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755)
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("app.env", []byte("KEY="+s+"\n"))
+	write("testdata/fixture.env", []byte("KEY="+s+"\n"))
+	write("img.png", append([]byte("\x89PNG\x00\x00"), s...))
+	write("big.txt", append(bytes.Repeat([]byte("a"), 5<<20+1), s...))
+	write("untracked.env", []byte("KEY="+s+"\n"))
+	git("add", "app.env", "testdata/fixture.env", "img.png", "big.txt")
+	fs, skipped, err := Secrets(context.Background(), dir, []string{"testdata/**"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 1 || fs[0].File != "app.env" {
+		t.Errorf("findings %+v", fs)
+	}
+	if skipped != 2 {
+		t.Errorf("skipped %d, want the binary and the big file", skipped)
+	}
+}
+
+func TestMatchGlob(t *testing.T) {
+	for _, c := range []struct {
+		pattern, name string
+		want          bool
+	}{
+		{"testdata/**", "testdata/a/b.env", true},
+		{"testdata/**", "testdata", true},
+		{"**/fixtures/*.pem", "x/y/fixtures/k.pem", true},
+		{"**/fixtures/*.pem", "fixtures/k.pem", true},
+		{"*.env", "a/b.env", false},
+		{"docs/*.md", "docs/a.md", true},
+	} {
+		if got := matchGlob(c.pattern, c.name); got != c.want {
+			t.Errorf("matchGlob(%q, %q) = %v", c.pattern, c.name, got)
+		}
+	}
+}

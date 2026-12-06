@@ -1,0 +1,160 @@
+package audit
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// secretKinds are the known secret formats: no entropy guessing.
+var secretKinds = []struct {
+	kind string
+	re   *regexp.Regexp
+}{
+	{"private key", regexp.MustCompile(`-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----`)},
+	{"AWS access key", regexp.MustCompile(`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`)},
+	{"GitHub token", regexp.MustCompile(`\b(?:ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{36}\b`)},
+	{"GitHub token", regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}\b`)},
+	{"GitLab token", regexp.MustCompile(`\bglpat-[A-Za-z0-9_-]{20,}`)},
+	{"Slack token", regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`)},
+	{"Stripe live key", regexp.MustCompile(`\b[sr]k_live_[A-Za-z0-9]{24,}`)},
+	{"Google API key", regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{35}\b`)},
+}
+
+const allowSecret = "tenon:allow secret"
+
+// ScanSecrets reports the known secret formats in b, the content of the
+// file name. A finding names the kind of secret, never its value; an
+// exception (tenon:allow secret <reason>, in any comment syntax, on the
+// line or the line above) sets Allowed.
+func ScanSecrets(name string, b []byte) []Finding {
+	lines := bytes.Split(b, []byte("\n"))
+	var out []Finding
+	for i, line := range lines {
+		seen := map[string]bool{}
+		for _, k := range secretKinds {
+			if seen[k.kind] || !k.re.Match(line) {
+				continue
+			}
+			seen[k.kind] = true
+			f := Finding{Check: "secrets", Rule: "secret", File: name, Line: i + 1, Blocking: true,
+				Message: k.kind + " committed: revoke it, then remove it from the repository and its history"}
+			for _, l := range [][]byte{line, prev(lines, i)} {
+				if _, reason, ok := strings.Cut(string(l), allowSecret); ok && strings.TrimSpace(reason) != "" {
+					f.Allowed = strings.TrimSpace(reason)
+					break
+				}
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func prev(lines [][]byte, i int) []byte {
+	if i == 0 {
+		return nil
+	}
+	return lines[i-1]
+}
+
+const (
+	maxScan   = 5 << 20 // larger files are not scanned
+	sniffSize = 8 << 10 // a NUL byte in the first bytes marks a binary file
+)
+
+// Secrets scans the files git tracks in dir, but those matching an ignore
+// glob. Files over 5 MiB and binary files are skipped and counted.
+func Secrets(ctx context.Context, dir string, ignore []string) ([]Finding, int, error) {
+	cmd := exec.CommandContext(ctx, "git", "ls-files", "-z")
+	cmd.Dir = dir
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, 0, fmt.Errorf("git ls-files: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	var findings []Finding
+	skipped := 0
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if name == "" || slices.ContainsFunc(ignore, func(g string) bool { return matchGlob(g, name) }) {
+			continue
+		}
+		b, ok, err := readText(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil {
+			return nil, 0, err
+		}
+		if !ok {
+			skipped++
+			continue
+		}
+		findings = append(findings, ScanSecrets(name, b)...)
+	}
+	return findings, skipped, nil
+}
+
+// readText reads a file unless it is too large or binary; a tracked file
+// deleted from the working tree reads as empty.
+func readText(file string) ([]byte, bool, error) {
+	f, err := os.Open(file)
+	if os.IsNotExist(err) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, false, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, true, nil // a symbolic link or a submodule
+	}
+	if st.Size() > maxScan {
+		return nil, false, nil
+	}
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return nil, false, err
+	}
+	if bytes.IndexByte(b[:min(len(b), sniffSize)], 0) >= 0 {
+		return nil, false, nil
+	}
+	return b, true, nil
+}
+
+// matchGlob matches a slash path against a pattern of path.Match segments
+// where "**" matches any number of segments, none included.
+func matchGlob(pattern, name string) bool {
+	return matchSegs(strings.Split(pattern, "/"), strings.Split(name, "/"))
+}
+
+func matchSegs(p, n []string) bool {
+	for len(p) > 0 {
+		if p[0] == "**" {
+			for i := 0; i <= len(n); i++ {
+				if matchSegs(p[1:], n[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(n) == 0 {
+			return false
+		}
+		if ok, _ := path.Match(p[0], n[0]); !ok {
+			return false
+		}
+		p, n = p[1:], n[1:]
+	}
+	return len(n) == 0
+}

@@ -22,6 +22,7 @@ import (
 // listed is a package as go list -json prints it.
 type listed struct {
 	ImportPath string            `json:"ImportPath"`
+	Name       string            `json:"Name"`
 	Dir        string            `json:"Dir"`
 	GoFiles    []string          `json:"GoFiles"`
 	CgoFiles   []string          `json:"CgoFiles"`
@@ -29,9 +30,14 @@ type listed struct {
 	ImportMap  map[string]string `json:"ImportMap"`
 	Module     *struct {
 		Path      string `json:"Path"`
+		Version   string `json:"Version"`
 		Dir       string `json:"Dir"`
 		Main      bool   `json:"Main"`
 		GoVersion string `json:"GoVersion"`
+		Replace   *struct {
+			Path    string `json:"Path"`
+			Version string `json:"Version"`
+		} `json:"Replace"`
 	} `json:"Module"`
 	Error *struct {
 		Err string `json:"Err"`
