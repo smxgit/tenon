@@ -148,6 +148,10 @@ func TestCoveragePages(t *testing.T) {
 	if !strings.Contains(body, `class="hit"`) || !strings.Contains(body, `class="miss"`) || !strings.Contains(body, "func Two() int") {
 		t.Errorf("file page:\n%s", body)
 	}
+	// Lines are blocks: a newline between them would show as an empty line.
+	if strings.Contains(body, "</span></span>\n<span") {
+		t.Error("empty line between source lines")
+	}
 }
 
 func TestCoverageOutsideProject(t *testing.T) {

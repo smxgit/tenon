@@ -62,7 +62,8 @@ a.badge { text-decoration: none; }
 .st-pass { background: var(--ok-soft); color: var(--ok); }
 .failure { margin-top: 24px; }
 .failure h2 { font-family: var(--mono); font-size: 15px; }
-.source { white-space: pre; padding: 0; }
+.source { white-space: pre; padding: 0; tab-size: 4; }
+.source > span:empty::after, .source > span > .ln:only-child::after { content: " "; }
 .source > span { display: block; padding: 0 12px; }
 .source .ln { display: inline-block; width: 4em; color: var(--muted); user-select: none; }
 .hit { background: var(--ok-soft); }

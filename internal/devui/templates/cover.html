@@ -14,8 +14,7 @@
 </table>
 {{else}}
 {{with .Pct}}<p>Coverage {{.}}: <span class="hit">covered</span> <span class="miss">not covered</span></p>{{end}}
-<pre class="source">{{range .Lines}}<span class="{{.Class}}"><span class="ln">{{.N}}</span>{{.Text}}</span>
-{{end}}</pre>
+<pre class="source">{{range .Lines}}<span class="{{.Class}}"><span class="ln">{{.N}}</span>{{.Text}}</span>{{end}}</pre>
 {{end}}
 {{end}}
 {{end}}
