@@ -8,6 +8,9 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # Daily: tenon ci audits the latest v* tag against new vulnerabilities.
+  schedule:
+    - cron: "23 4 * * *"
 jobs:
   ci:
     runs-on: docker
@@ -21,3 +24,5 @@ jobs:
       - run: go tool tenon ci
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          # The signing key reaches tag jobs only.
+          RELEASE_SIGNING_KEY: ${{ startsWith(github.ref, 'refs/tags/') && secrets.RELEASE_SIGNING_KEY || '' }}
