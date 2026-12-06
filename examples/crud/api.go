@@ -28,31 +28,31 @@ type NoteInput struct {
 // List returns every note.
 //
 //tenon:get /
-func (c *NoteAPI) List(context.Context, web.NoInput) ([]Note, error) { return c.store.List(), nil }
+func (c *NoteAPI) List(ctx context.Context, _ web.NoInput) ([]Note, error) { return c.store.List(ctx) }
 
 // Get returns one note.
 //
 //tenon:get /{id}
-func (c *NoteAPI) Get(_ context.Context, in NoteID) (Note, error) { return c.store.Get(in.ID) }
+func (c *NoteAPI) Get(ctx context.Context, in NoteID) (Note, error) { return c.store.Get(ctx, in.ID) }
 
 // Create adds a note and answers 201.
 //
 //tenon:post /
-func (c *NoteAPI) Create(_ context.Context, in NoteInput) (web.Created[Note], error) {
-	n, err := c.store.Create(in.Title, in.Body)
+func (c *NoteAPI) Create(ctx context.Context, in NoteInput) (web.Created[Note], error) {
+	n, err := c.store.Create(ctx, in.Title, in.Body)
 	return web.Created[Note]{Value: n}, err
 }
 
 // Update replaces a note.
 //
 //tenon:put /{id}
-func (c *NoteAPI) Update(_ context.Context, in NoteInput) (Note, error) {
-	return c.store.Update(in.ID, in.Title, in.Body)
+func (c *NoteAPI) Update(ctx context.Context, in NoteInput) (Note, error) {
+	return c.store.Update(ctx, in.ID, in.Title, in.Body)
 }
 
 // Delete removes a note and answers 204.
 //
 //tenon:delete /{id}
-func (c *NoteAPI) Delete(_ context.Context, in NoteID) (web.NoContent, error) {
-	return web.NoContent{}, c.store.Delete(in.ID)
+func (c *NoteAPI) Delete(ctx context.Context, in NoteID) (web.NoContent, error) {
+	return web.NoContent{}, c.store.Delete(ctx, in.ID)
 }

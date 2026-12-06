@@ -37,7 +37,8 @@ func startBoth(t *testing.T, profile string, extraEnv ...string) (base, mgmt str
 		done <- tenon.RunContext(ctx, wire,
 			tenon.Embed(files),
 			tenon.WithConfig(config.Options{
-				Env:        append([]string{"TENON_PROFILE=" + profile}, extraEnv...),
+				Env: append([]string{"TENON_PROFILE=" + profile,
+					"TENON_DATASOURCE_URL=" + testDatabase(t), "TENON_DATA_MIGRATE_ON_START=true"}, extraEnv...),
 				Args:       []string{"--server.addr=127.0.0.1:0", "--management.addr=127.0.0.1:0"},
 				SecretDirs: []string{},
 			}),

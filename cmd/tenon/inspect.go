@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -10,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"text/tabwriter"
 )
 
@@ -39,17 +41,105 @@ func inspectCmd(ctx context.Context, what string, args []string, stdout, stderr 
 	if fs.NArg() == 1 {
 		pkg = fs.Arg(0)
 	}
+	out, err := runApp(ctx, pkg, *profile, "TENON_INSPECT="+what, stderr)
+	if err != nil {
+		return err
+	}
+	return printInspect(what, out, *raw, stdout)
+}
+
+// runApp runs the main package pkg with an extra environment variable and
+// returns its standard output.
+func runApp(ctx context.Context, pkg, profile, env string, stderr io.Writer) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "go", "run", pkg)
-	cmd.Env = append(os.Environ(), "TENON_INSPECT="+what)
-	if *profile != "" {
-		cmd.Env = append(cmd.Env, "TENON_PROFILE="+*profile)
+	cmd.Env = append(os.Environ(), env)
+	if profile != "" {
+		cmd.Env = append(cmd.Env, "TENON_PROFILE="+profile)
 	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("go run %s: %w", pkg, err)
+		// What the migrations did before failing is still worth printing.
+		return out.Bytes(), fmt.Errorf("go run %s: %w", pkg, err)
 	}
-	return printInspect(what, out.Bytes(), *raw, stdout)
+	return out.Bytes(), nil
+}
+
+// migrateCmd runs tenon migrate up|down|status: the application's main
+// package with TENON_MIGRATE set. In production, the application's binary
+// does the same with TENON_MIGRATE in its environment.
+func migrateCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("tenon migrate", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	profile := fs.String("profile", "", "active profiles, as TENON_PROFILE (default: the environment's)")
+	n := fs.Int("n", 1, "number of migrations to revert (down)")
+	fs.Usage = func() {
+		fmt.Fprint(stderr, "Usage: tenon migrate up|down|status [options] [package]\n\n"+
+			"Runs the main package (default .) with TENON_MIGRATE: the wiring runs,\n"+
+			"then the migrations of a.Migrations on the database of a.Database;\n"+
+			"nothing else starts. A deployment runs the application's binary with\n"+
+			"TENON_MIGRATE=up the same way (a Kubernetes Job, ExecStartPre...).\n\nOptions:\n")
+		fs.PrintDefaults()
+	}
+	if len(args) == 0 || !slices.Contains([]string{"up", "down", "status"}, args[0]) {
+		fs.Usage()
+		return flag.ErrHelp
+	}
+	what := args[0]
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if fs.NArg() > 1 || *n < 1 {
+		fs.Usage()
+		return flag.ErrHelp
+	}
+	pkg := "."
+	if fs.NArg() == 1 {
+		pkg = fs.Arg(0)
+	}
+	mode := what
+	if what == "down" {
+		mode = fmt.Sprintf("down:%d", *n)
+	}
+	out, err := runApp(ctx, pkg, *profile, "TENON_MIGRATE="+mode, stderr)
+	if perr := printMigrations(what, out, stdout); err == nil {
+		err = perr
+	}
+	return err
+}
+
+// printMigrations writes the migrations the application reported.
+func printMigrations(what string, b []byte, stdout io.Writer) error {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 {
+		return nil
+	}
+	var ms []struct {
+		Version   int64  `json:"version"`
+		Name      string `json:"name"`
+		Applied   bool   `json:"applied"`
+		AppliedAt string `json:"applied_at"`
+	}
+	if err := json.Unmarshal(b, &ms); err != nil {
+		return fmt.Errorf("the application printed no migrations: %w", err)
+	}
+	switch what {
+	case "up", "down":
+		verb := map[string]string{"up": "applied", "down": "reverted"}[what]
+		if len(ms) == 0 {
+			fmt.Fprintln(stdout, "nothing to do")
+		}
+		for _, m := range ms {
+			fmt.Fprintf(stdout, "%s %04d_%s\n", verb, m.Version, m.Name)
+		}
+		return nil
+	}
+	tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "VERSION\tNAME\tAPPLIED")
+	for _, m := range ms {
+		fmt.Fprintf(tw, "%04d\t%s\t%s\n", m.Version, m.Name, cmp.Or(m.AppliedAt, "pending"))
+	}
+	return tw.Flush()
 }
 
 // printInspect writes what the application described: the OpenAPI

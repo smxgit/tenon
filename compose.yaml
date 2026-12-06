@@ -1,0 +1,28 @@
+# Test databases for the SQL starters and the example, on loopback only.
+#
+#   docker compose up -d        (or podman compose up -d)
+#   export TENON_TEST_PG_URL='postgres://tenon:tenon@127.0.0.1:55432/tenon?sslmode=disable'
+#   export TENON_TEST_MYSQL_URL='mysql://root:tenon@127.0.0.1:53306/tenon'
+#
+# Tests create a database of their own on these servers and drop it.
+# Development passwords only: never reuse this file for anything else.
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: tenon
+      POSTGRES_PASSWORD: tenon
+      POSTGRES_DB: tenon
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: tenon
+      MYSQL_DATABASE: tenon
+    ports:
+      - "127.0.0.1:53306:3306"
+    tmpfs:
+      - /var/lib/mysql

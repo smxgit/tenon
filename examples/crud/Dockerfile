@@ -5,15 +5,18 @@
 
 FROM golang:1.27 AS build
 WORKDIR /src
-COPY go.mod ./
+# The example is its own module, which uses the repository's packages and
+# starters (replace directives): copy the whole repository.
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/crud ./examples/crud
+WORKDIR /src/examples/crud
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/crud .
 
 FROM scratch
 COPY --from=build /out/crud /crud
 # Non-root, no shell, no package manager.
 USER 65532:65532
 ENV TENON_PROFILE=prod
-# 8080: application. 9090: management (/livez, /readyz), never publish it.
+# 8080: application. 9090: management (/livez, /readyz, /openapi.json),
+# never publish it. TENON_MIGRATE=up runs the migrations and exits.
 EXPOSE 8080 9090
 ENTRYPOINT ["/crud"]

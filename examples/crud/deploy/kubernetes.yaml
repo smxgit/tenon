@@ -1,5 +1,8 @@
 # Minimal deployment of the crud example. Build and load the image first:
 #   docker build -f examples/crud/Dockerfile -t tenon-crud:dev .
+# create the database secret (the file name is the configuration key):
+#   kubectl create secret generic tenon-crud-db \
+#     --from-literal=datasource.url='postgres://app:PASSWORD@db:5432/notes?sslmode=verify-full'
 # then: kubectl apply -f examples/crud/deploy/kubernetes.yaml
 # tenon release (v0.6) will generate Kustomize and Helm manifests.
 apiVersion: apps/v1
@@ -8,7 +11,7 @@ metadata:
   name: tenon-crud
   labels: { app: tenon-crud }
 spec:
-  replicas: 1 # notes live in memory: one replica until the data package
+  replicas: 2 # notes and sessions are in the database
   selector:
     matchLabels: { app: tenon-crud }
   template:
@@ -26,12 +29,33 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: db
+          secret: { secretName: tenon-crud-db, defaultMode: 0440 }
+      # Migrations run before the application, with its own binary; the
+      # database's migration lock makes concurrent pods apply each once.
+      initContainers:
+        - name: migrate
+          image: tenon-crud:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: TENON_PROFILE, value: prod }
+            - { name: TENON_MIGRATE, value: up }
+          volumeMounts:
+            - { name: db, mountPath: /run/secrets, readOnly: true }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
       containers:
         - name: app
           image: tenon-crud:dev
           imagePullPolicy: IfNotPresent
           env:
             - { name: TENON_PROFILE, value: prod }
+          volumeMounts:
+            # /run/secrets/datasource.url is read as datasource.url.
+            - { name: db, mountPath: /run/secrets, readOnly: true }
           ports:
             - { name: http, containerPort: 8080 }
             - { name: management, containerPort: 9090 }

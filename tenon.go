@@ -19,6 +19,7 @@ import (
 
 	"github.com/smxgit/tenon/app"
 	"github.com/smxgit/tenon/config"
+	"github.com/smxgit/tenon/data"
 	"github.com/smxgit/tenon/observe"
 	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/server"
@@ -35,12 +36,24 @@ type App struct {
 	health *observe.Health
 	// sessions is the session store; nil means memory.
 	sessions security.SessionStore
+	// db is the database component, if the application has one.
+	db *database
 }
 
 // SessionStore sets where sessions are kept. The default keeps them in
-// memory, which suits a single instance: use a shared store (database,
-// Redis starter) when several instances serve the application.
-func (a *App) SessionStore(s security.SessionStore) { a.sessions = s }
+// memory, which suits a single instance: use a shared store when several
+// instances serve the application, such as security.NewSQLStore(db). A
+// store that has Start or Stop methods is registered as the component
+// "sessions": call SessionStore after Database, so that it starts after
+// the database and stops before it.
+func (a *App) SessionStore(s security.SessionStore) {
+	a.sessions = s
+	_, starts := s.(app.Starter)
+	_, stops := s.(app.Stopper)
+	if starts || stops {
+		a.Add("sessions", s)
+	}
+}
 
 // Config returns the merged configuration, for [config.Bind].
 func (a *App) Config() *config.Config { return a.cfg }
@@ -229,8 +242,8 @@ func WithLogOutput(w io.Writer) Option {
 	return func(opts *options) { opts.logOut = w }
 }
 
-// WithInspectOutput sends what TENON_INSPECT asks for to w instead of
-// standard output.
+// WithInspectOutput sends what TENON_INSPECT and TENON_MIGRATE print to
+// w instead of standard output.
 func WithInspectOutput(w io.Writer) Option {
 	return func(opts *options) { opts.inspectOut = w }
 }
@@ -313,7 +326,11 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	if inspect != "" && !slices.Contains([]string{"routes", "openapi", "config"}, inspect) {
 		return fmt.Errorf("%s=%q: want routes, openapi or config", config.InspectVar, inspect)
 	}
-	if inspect != "" {
+	migrateMode := lookupEnv(o.config.Env, data.MigrateVar)
+	if inspect != "" && migrateMode != "" {
+		return fmt.Errorf("%s and %s are both set", config.InspectVar, data.MigrateVar)
+	}
+	if inspect != "" || migrateMode != "" {
 		o.logOut = io.Discard // the description alone goes to the output
 	}
 	log, err := observe.NewLogger(o.logOut, logCfg)
@@ -363,6 +380,10 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	if inspect != "" {
 		// The wiring ran; nothing starts and nothing listens.
 		return describe(o.inspectOut, inspect, cfg, router, apiCfg)
+	}
+	if migrateMode != "" {
+		// The wiring ran; the migrations run, nothing else starts.
+		return migrate(ctx, o.inspectOut, migrateMode, a.db)
 	}
 
 	env := server.Env{Dev: cfg.Active("dev"), Port: lookupEnv(o.config.Env, "PORT")}

@@ -30,9 +30,9 @@ type PasskeyLoginInput struct {
 //tenon:post /account/passkeys/options
 func (c *PasskeyAPI) RegisterOptions(ctx context.Context, _ web.NoInput) (security.CreationOptions, error) {
 	u, _ := security.CurrentUser(ctx)
-	usr, ok := c.users.Get(u.ID)
-	if !ok {
-		return security.CreationOptions{}, web.Unauthorized("login required")
+	usr, err := c.users.Get(ctx, u.ID)
+	if err != nil {
+		return security.CreationOptions{}, err
 	}
 	return c.passkeys.BeginRegistration(ctx, security.PasskeyUser{ID: usr.Handle, Name: usr.Email}, usr.Passkeys)
 }
@@ -46,7 +46,7 @@ func (c *PasskeyAPI) Register(ctx context.Context, in RegisterInput) (web.NoCont
 	if err != nil {
 		return web.NoContent{}, err
 	}
-	return web.NoContent{}, c.users.Update(u.ID, func(usr *User) { usr.Passkeys = append(usr.Passkeys, k) })
+	return web.NoContent{}, c.users.AddPasskey(ctx, u.ID, k)
 }
 
 // LoginOptions starts a login with any passkey of the site.
@@ -65,8 +65,8 @@ func (c *PasskeyAPI) Login(ctx context.Context, in PasskeyLoginInput) (web.NoCon
 	if err != nil {
 		return web.NoContent{}, err
 	}
-	usr, ok := c.users.SavePasskey(k)
-	if !ok {
+	usr, err := c.users.SavePasskey(ctx, k)
+	if err != nil {
 		return web.NoContent{}, web.Unauthorized("the passkey was not accepted")
 	}
 	return web.NoContent{}, security.SetUser(ctx, security.User{ID: usr.ID})

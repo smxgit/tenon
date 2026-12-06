@@ -8,3 +8,9 @@ log:
 passkeys:
   rp-id: localhost
   origins: ["http://localhost:8080"]
+
+# A local SQLite file; the migrations are applied at start.
+datasource:
+  url: sqlite:notes.db
+data:
+  migrate-on-start: true
