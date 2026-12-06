@@ -42,9 +42,11 @@ func TestInitFiles(t *testing.T) {
 	if _, _, err := InitFile("travis"); err == nil || !strings.Contains(err.Error(), "github, gitlab") {
 		t.Errorf("unknown platform: %v", err)
 	}
-	_, gh, _ := InitFile("github")
-	for _, want := range []string{"contents: write", "packages: write", "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "go-version-file: go.mod"} {
-		if !strings.Contains(string(gh), want) {
+	_, ghFile, _ := InitFile("github")
+	for _, want := range []string{"contents: write", "packages: write", "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "go-version-file: go.mod",
+		"security-events: write", "github/codeql-action/upload-sarif@v4", "dist/reports/audit.sarif",
+		"continue-on-error: true"} {
+		if !strings.Contains(string(ghFile), want) {
 			t.Errorf("github workflow lacks %q", want)
 		}
 	}

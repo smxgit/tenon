@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding"
 	"errors"
 	"fmt"
@@ -145,6 +146,28 @@ type binder struct {
 	errs []error
 }
 
+// RequiredError reports a required key without a value. Inspection
+// modes that check a configuration before deployment, such as tenon
+// doctor, list these keys as values the deployment provides.
+type RequiredError struct {
+	// Key is the full key, such as datasource.url; Origin where the empty
+	// value was set, or "config" when the key is not set at all.
+	Key, Origin string
+	// Empty is true when the key is set to an empty value.
+	Empty bool
+}
+
+func (e *RequiredError) Error() string {
+	if e.Empty {
+		return e.Origin + ": " + e.Key + ": is required but empty"
+	}
+	return e.Origin + ": " + e.Key + ": is required"
+}
+
+func (b *binder) required(origin string, path []string, empty bool) {
+	b.errs = append(b.errs, &RequiredError{Key: strings.Join(path, "."), Origin: cmp.Or(origin, "config"), Empty: empty})
+}
+
 func (b *binder) errorf(origin string, path []string, format string, args ...any) {
 	key := strings.Join(path, ".")
 	if key == "" {
@@ -271,7 +294,7 @@ func (b *binder) scalar(rv reflect.Value, path []string, tags fieldTags) bool {
 		return true
 	}
 	if tags.required && s == "" {
-		b.errorf(v.origin, path, "is required but empty")
+		b.required(v.origin, path, true)
 		return true
 	}
 	if err := parseInto(rv, s); err != nil {
@@ -372,7 +395,7 @@ func (b *binder) structure(rv reflect.Value, path []string, tags fieldTags) bool
 		child := slices.Concat(path, f.segs)
 		got := b.bind(fv, child, ft)
 		if ft.required && !got && !ft.hasDef {
-			b.errorf("", child, "is required")
+			b.required("", child, false)
 		}
 		found = found || got
 	}

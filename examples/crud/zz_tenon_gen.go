@@ -236,7 +236,12 @@ func (r *tenonNoteRepo) Count(ctx context.Context) (int64, error) {
 
 // ExistsByID implements NoteRepo.ExistsByID.
 func (r *tenonNoteRepo) ExistsByID(ctx context.Context, id uuid.UUID) (bool, error) {
-	return tenonExists(ctx, r.db, "SELECT 1 FROM notes WHERE id = ?", id)
+	var one int64
+	err := r.db.QueryRow(ctx, "SELECT 1 FROM notes WHERE id = ?", id).Scan(&one)
+	if errors.Is(err, data.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // DeleteByID implements NoteRepo.DeleteByID.
@@ -282,16 +287,6 @@ func (r *tenonNoteRepo) Save(ctx context.Context, e *Note) error {
 // FindAllByOrderByCreatedAtDescIDDesc implements NoteRepo.FindAllByOrderByCreatedAtDescIDDesc.
 func (r *tenonNoteRepo) FindAllByOrderByCreatedAtDescIDDesc(ctx context.Context) ([]Note, error) {
 	return data.All(ctx, r.db, tenonScanNote, "SELECT id, title, body, created_at FROM notes ORDER BY created_at DESC, id DESC")
-}
-
-// tenonExists reports whether a query returns a row.
-func tenonExists(ctx context.Context, db *data.DB, q string, args ...any) (bool, error) {
-	var one int64
-	err := db.QueryRow(ctx, q, args...).Scan(&one)
-	if errors.Is(err, data.ErrNotFound) {
-		return false, nil
-	}
-	return err == nil, err
 }
 
 // tenonDecodeBodyNoteInput reads the JSON body of NoteInput.

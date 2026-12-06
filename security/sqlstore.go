@@ -46,6 +46,7 @@ func (s *SQLStore) Start(ctx context.Context) error {
 	if s.stop != nil {
 		return errors.New("security: SQLStore started twice")
 	}
+	//tenon:allow sql-concat a constant CREATE TABLE per dialect, no value in it
 	if _, err := s.db.Exec(ctx, sessionsTable(s.db.Dialect().Name())); err != nil {
 		return err
 	}

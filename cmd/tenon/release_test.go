@@ -72,7 +72,7 @@ func tree(t *testing.T, dir string) map[string][]byte {
 func TestRelease(t *testing.T) {
 	dir := releaseApp(t, "localhost:5000/app")
 	var out, errb strings.Builder
-	if err := run(context.Background(), []string{"release", "--dir", dir}, &out, &errb); err != nil {
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &out, &errb); err != nil {
 		t.Fatalf("%v\n%s", err, errb.String())
 	}
 	first := tree(t, filepath.Join(dir, "dist"))
@@ -112,7 +112,7 @@ func TestRelease(t *testing.T) {
 	if len(listed) != 14 || !slices.IsSorted(listed) {
 		t.Errorf("SHA256SUMS lists %q", listed)
 	}
-	if err := run(context.Background(), []string{"release", "--dir", dir}, &out, &errb); err != nil {
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &out, &errb); err != nil {
 		t.Fatal(err)
 	}
 	second := tree(t, filepath.Join(dir, "dist"))
@@ -129,31 +129,31 @@ func TestRelease(t *testing.T) {
 func TestReleaseRefuses(t *testing.T) {
 	dir := releaseApp(t, "localhost:5000/app")
 	os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("uncommitted"), 0o644)
-	err := run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "clean checkout") {
 		t.Errorf("dirty tree: %v", err)
 	}
 	dir = releaseApp(t, "localhost:5000/app")
 	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(strings.Replace(releaseYAML, "REPO", "x", 1), "release:", "x-release:", 1)), 0o644)
-	err = run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	err = run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), `"x-release"`) {
 		t.Errorf("unknown key: %v", err)
 	}
 	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte("build:\n  targets: [darwin/arm64]\n  outputs:\n    packages: { maintainer: m }\n"), 0o644)
-	err = run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	err = run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "no linux target") {
 		t.Errorf("packages without a linux target: %v", err)
 	}
 	dir = t.TempDir()
 	os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/x\n"), 0o644)
-	err = run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	err = run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "tenon.yaml") {
 		t.Errorf("no tenon.yaml: %v", err)
 	}
 	dir = releaseApp(t, "localhost:5000/app")
 	os.MkdirAll(filepath.Join(dir, "dist"), 0o755)
 	os.WriteFile(filepath.Join(dir, "dist", "mine.txt"), []byte("keep me"), 0o644)
-	err = run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	err = run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "dist") {
 		t.Errorf("foreign dist: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestReleasePush(t *testing.T) {
 	}
 	dir := releaseApp(t, host+"/tenon-test/app")
 	var out strings.Builder
-	if err := run(context.Background(), []string{"release", "--dir", dir, "--push"}, &out, &strings.Builder{}); err != nil {
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--push", "--offline"}, &out, &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), host+"/tenon-test/app:v1.0.0") {
@@ -188,25 +188,72 @@ func TestWritePackagesSkipsApkPseudoVersion(t *testing.T) {
 	}
 }
 
-func TestReleaseURLFlag(t *testing.T) {
-	dir := releaseApp(t, "localhost:5000/app")
-	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte("build:\n  targets: [darwin/arm64]\n  outputs:\n    archives:\n    installers: [homebrew]\n"), 0o644)
-	for _, args := range [][]string{{"commit", "-qam", "installers"}, {"tag", "-f", "v1.0.0"}} {
+// retag commits the changes of the test application and moves v1.0.0.
+func retag(t *testing.T, dir string) {
+	t.Helper()
+	for _, args := range [][]string{{"commit", "-qam", "change"}, {"tag", "-f", "v1.0.0"}} {
 		cmd := exec.Command("git", append([]string{"-c", "user.email=t@example.com", "-c", "user.name=t"}, args...)...)
 		cmd.Dir = dir
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v %s", args, err, b)
 		}
 	}
-	err := run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+}
+
+func TestReleaseURLFlag(t *testing.T) {
+	dir := releaseApp(t, "localhost:5000/app")
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte("build:\n  targets: [darwin/arm64]\n  outputs:\n    archives:\n    installers: [homebrew]\n"), 0o644)
+	retag(t, dir)
+	err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "installers need release.url") {
 		t.Fatalf("no release.url: %v", err)
 	}
-	if err := run(context.Background(), []string{"release", "--dir", dir, "--release-url", "https://dl.example.com/{{version}}"}, &strings.Builder{}, &strings.Builder{}); err != nil {
+	if err := run(context.Background(), []string{"release", "--dir", dir, "--offline", "--release-url", "https://dl.example.com/{{version}}"}, &strings.Builder{}, &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
 	rb, _ := os.ReadFile(filepath.Join(dir, "dist/installers/homebrew/app.rb"))
 	if !strings.Contains(string(rb), "https://dl.example.com/v1.0.0/app_1.0.0_darwin_arm64.tar.gz") {
 		t.Errorf("formula:\n%s", rb)
+	}
+}
+
+// TestReleaseImageSecret: a secret compiled into the binary stops the
+// release before the image leaves the machine.
+func TestReleaseImageSecret(t *testing.T) {
+	dir := releaseApp(t, "registry.example.com/acme/app")
+	token := "ghp" + "_" + strings.Repeat("Zx", 18)
+	main := "package main\n\nimport \"fmt\"\n\nvar key = \"" + token + "\"\n\nfunc main() { fmt.Println(key) }\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(main), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	retag(t, dir)
+	var out strings.Builder
+	err := run(context.Background(), []string{"release", "--dir", dir, "--skip-audit"}, &out, &out)
+	if err == nil || !strings.Contains(err.Error(), "GitHub token") || !strings.Contains(err.Error(), "image") {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	if strings.Contains(err.Error(), token) {
+		t.Error("the error shows the secret")
+	}
+	if !strings.Contains(out.String(), "audit skipped: --skip-audit") {
+		t.Errorf("the skipped audit is not printed:\n%s", out.String())
+	}
+}
+
+// TestReleaseRunsAudit: tenon release audits first.
+func TestReleaseRunsAudit(t *testing.T) {
+	dir := releaseApp(t, "registry.example.com/acme/app")
+	bad := "package main\n\nimport \"crypto/tls\"\n\nfunc main() { _ = &tls.Config{InsecureSkipVerify: true} }\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(bad), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	retag(t, dir)
+	var out strings.Builder
+	err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &out, &out)
+	if err == nil || !strings.Contains(out.String(), "tls-insecure") {
+		t.Fatalf("err %v\n%s", err, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dist", "SHA256SUMS")); err == nil {
+		t.Error("released despite the audit")
 	}
 }

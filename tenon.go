@@ -322,12 +322,23 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	shutCfg := config.Bind[shutdownConfig](cfg, "server.shutdown")
 	mgmtCfg := config.Bind[server.ManagementConfig](cfg, "management")
 	apiCfg := config.Bind[openAPIConfig](cfg, "management.openapi")
-	if err := cfg.Err(); err != nil {
-		return err
-	}
 	inspect := lookupEnv(o.config.Env, config.InspectVar)
-	if inspect != "" && !slices.Contains([]string{"routes", "openapi", "config"}, inspect) {
-		return fmt.Errorf("%s=%q: want routes, openapi or config", config.InspectVar, inspect)
+	if inspect != "" && !slices.Contains([]string{"routes", "openapi", "config", "doctor"}, inspect) {
+		return fmt.Errorf("%s=%q: want routes, openapi, config or doctor", config.InspectVar, inspect)
+	}
+	// tenon doctor checks a configuration before deployment: values the
+	// deployment provides are listed, not errors.
+	var missing []string
+	checkErr := func(err error) error {
+		if inspect != "doctor" {
+			return err
+		}
+		var rest error
+		missing, rest = splitRequired(err)
+		return rest
+	}
+	if err := checkErr(cfg.Err()); err != nil {
+		return err
 	}
 	migrateMode := lookupEnv(o.config.Env, data.MigrateVar)
 	if inspect != "" && migrateMode != "" {
@@ -377,8 +388,11 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	if static, ok := subDir(o.files, "static"); ok {
 		router.Static("/static", static, web.Public())
 	}
-	if err := errors.Join(cfg.Err(), cfg.CheckUnused()); err != nil {
+	if err := checkErr(errors.Join(cfg.Err(), cfg.CheckUnused())); err != nil {
 		return fmt.Errorf("configuration:\n%w", err)
+	}
+	if inspect == "doctor" {
+		return describeDoctor(o.inspectOut, cfg, missing, srvCfg, secCfg, logCfg)
 	}
 	if inspect != "" {
 		// The wiring ran; nothing starts and nothing listens.
@@ -507,6 +521,48 @@ func describe(w io.Writer, what string, cfg *config.Config, router *web.Router, 
 		}
 		b, err = json.Marshal(es)
 	}
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(b, '\n'))
+	return err
+}
+
+// splitRequired separates the required keys without a value from the
+// other errors in err.
+func splitRequired(err error) (missing []string, rest error) {
+	var others []error
+	var visit func(error)
+	visit = func(err error) {
+		if re, ok := err.(*config.RequiredError); ok {
+			missing = append(missing, re.Key)
+			return
+		}
+		if j, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, e := range j.Unwrap() {
+				visit(e)
+			}
+			return
+		}
+		if err != nil {
+			others = append(others, err)
+		}
+	}
+	visit(err)
+	slices.Sort(missing)
+	return slices.Compact(missing), errors.Join(others...)
+}
+
+// describeDoctor writes what tenon doctor checks, as JSON.
+func describeDoctor(w io.Writer, cfg *config.Config, missing []string, srv server.Config, sec securityConfig, log observe.LogConfig) error {
+	b, err := json.Marshal(struct {
+		Profiles       []string `json:"profiles"`
+		Missing        []string `json:"missing"`
+		TLSMode        string   `json:"tls_mode"`
+		TrustedProxies int      `json:"trusted_proxies"`
+		CSRFOff        bool     `json:"csrf_off"`
+		LogLevel       string   `json:"log_level"`
+	}{cfg.Profiles(), missing, srv.TLS.Mode, len(srv.TrustedProxies), sec.CSRF.Off, strings.ToLower(log.Level.String())})
 	if err != nil {
 		return err
 	}

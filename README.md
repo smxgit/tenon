@@ -152,9 +152,11 @@ The CLI is declared in each project with the `tool` directive of
 | `config [--profile p]` | Print the resolved configuration and where each value comes from, secrets masked |
 | `migrate up\|down\|status` | Apply, revert or list the database migrations |
 | `cert install\|uninstall\|path` | Manage the local development CA (`server.tls.mode: local`) |
+| `audit [--offline] [--format text\|sarif]` | Check the application before it ships: `go.mod`, Tenon's security rules, govulncheck, front-end assets against OSV, committed secrets, licences, `doctor` |
+| `doctor [--profile prod]` | Check the configuration a deployment uses: Go version, TLS, trusted proxies, CSRF, log level; required values left unset are listed as provided at deploy time |
 | `build [--target os/arch] [--size-report]` | Write a static, stripped, reproducible binary to `dist/` and check the size budget |
 | `release [--push] [--release-url u]` | Build every target of `tenon.yaml`: archives, `SHA256SUMS`, OCI image, packages, installer and deployment manifests |
-| `ci` | Run the pipeline: generation check, vet, tests with reports, build; on a CI tag, release and publish |
+| `ci` | Run the pipeline: generation check, vet, tests with reports, audit, build; on a CI tag, release and publish |
 | `ci init --platform <name>` | Write the CI file of a platform (github, gitlab, forgejo, bitbucket, azure, jenkins, circleci, woodpecker, shell) |
 | `version` | Print the version |
 
@@ -191,13 +193,37 @@ build:
 ```
 
 `tenon ci` is the pipeline, the same on a laptop and in CI: generation
-check, `go vet`, tests with JUnit and Cobertura reports, build with the
-size budget. On a tag in GitHub Actions, GitLab CI or Forgejo/Gitea
+check, `go vet`, tests with JUnit and Cobertura reports, `tenon audit`
+with a SARIF report, build with the size budget. On a tag in GitHub Actions, GitLab CI or Forgejo/Gitea
 Actions, it releases, pushes the image to the forge's registry and
 publishes the release with its assets; `release.url` then defaults to
 the forge. `tenon ci init --platform github` (or `gitlab`, `forgejo`,
 `bitbucket`, `azure`, `jenkins`, `circleci`, `woodpecker`, `shell`)
 writes a CI file that only runs `go tool tenon ci`.
+
+`tenon audit` blocks the pipeline and `tenon release` on a finding:
+
+- a query built at run time;
+- TLS verification switched off;
+- `math/rand` for a token;
+- unescaped HTML;
+- a server without timeouts;
+- a method called by its name;
+- a vulnerability the code reaches;
+- a vulnerable front-end asset;
+- a committed secret;
+- a denied licence;
+- a production configuration that would not start.
+
+A finding is accepted in the code with `//tenon:allow <rule> <reason>`,
+and the report lists every such exception. `tenon.yaml` tunes the audit:
+
+```yaml
+audit:
+  vulns:    { fail-on: reachable, db: https://vuln.go.dev }  # reachable, any or never
+  licenses: { deny: [AGPL-3.0] }
+  secrets:  { ignore: ["testdata/**"] }
+```
 
 The configuration picks the TLS mode in `server.tls.mode`:
 

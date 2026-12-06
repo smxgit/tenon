@@ -434,8 +434,8 @@ func (w *repoWriter) crud() {
 	w.printf("\tvar n int64\n\terr := r.db.QueryRow(ctx, %q).Scan(&n)\n\treturn n, err\n}\n", "SELECT COUNT(*) FROM "+w.table)
 
 	w.method("ExistsByID", "ctx context.Context, id "+idT, "(bool, error)")
-	w.printf("\treturn tenonExists(ctx, r.db, %q, %s)\n}\n", "SELECT 1 FROM "+w.table+" WHERE "+pk.name+" = ?", pk.argOf("id"))
-	w.g.needExists = true
+	w.printf("%s}\n", existsBody(strconv.Quote("SELECT 1 FROM "+w.table+" WHERE "+pk.name+" = ?"), ", "+pk.argOf("id")))
+	w.g.importPath("errors", "errors")
 
 	w.method("DeleteByID", "ctx context.Context, id "+idT, "error")
 	w.printf("\treturn data.Affected(r.db.Exec(ctx, %q, %s))\n}\n", "DELETE FROM "+w.table+" WHERE "+pk.name+" = ?", pk.argOf("id"))
@@ -959,8 +959,8 @@ func (w *repoWriter) derived(name string, sig *types.Signature, pos token.Pos) {
 			results = "(bool, error)"
 			b.sql(" LIMIT 1")
 			prep, list := b.call()
-			body = fmt.Sprintf("%s\treturn tenonExists(ctx, r.db, %s%s)\n", prep, b.query(), list)
-			w.g.needExists = true
+			body = prep + existsBody(b.query(), list)
+			w.g.importPath("errors", "errors")
 		case q.action == "Delete" && res.Len() == 1 && isErr(0):
 			results = "error"
 			prep, list := b.call()
@@ -1166,10 +1166,12 @@ func (r *repoGen) run(dirs []repoDir) {
 		r.writeEntity(r.entities[name])
 	}
 	r.g.body.WriteString(repos)
-	if r.g.needExists {
-		r.printf("\n// tenonExists reports whether a query returns a row.\nfunc tenonExists(ctx context.Context, db *data.DB, q string, args ...any) (bool, error) {\n\tvar one int64\n\terr := db.QueryRow(ctx, q, args...).Scan(&one)\n\tif errors.Is(err, data.ErrNotFound) {\n\t\treturn false, nil\n\t}\n\treturn err == nil, err\n}\n")
-		r.g.importPath("errors", "errors")
-		r.g.importPath("context", "context")
-	}
 	r.g.importPath(dataPkg, "data")
+}
+
+// existsBody is the body of an Exists method: the query is passed to
+// QueryRow as written, a constant expression that tenon audit can check.
+func existsBody(query, args string) string {
+	return "\tvar one int64\n\terr := r.db.QueryRow(ctx, " + query + args + ").Scan(&one)\n" +
+		"\tif errors.Is(err, data.ErrNotFound) {\n\t\treturn false, nil\n\t}\n\treturn err == nil, err\n"
 }

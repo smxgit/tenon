@@ -41,17 +41,19 @@ func inspectCmd(ctx context.Context, what string, args []string, stdout, stderr 
 	if fs.NArg() == 1 {
 		pkg = fs.Arg(0)
 	}
-	out, err := runApp(ctx, pkg, *profile, "TENON_INSPECT="+what, stderr)
+	out, err := runApp(ctx, "", pkg, *profile, "TENON_INSPECT="+what, stderr)
 	if err != nil {
 		return err
 	}
 	return printInspect(what, out, *raw, stdout)
 }
 
-// runApp runs the main package pkg with an extra environment variable and
-// returns its standard output.
-func runApp(ctx context.Context, pkg, profile, env string, stderr io.Writer) ([]byte, error) {
+// runApp runs the main package pkg from dir ("" for the current
+// directory) with an extra environment variable and returns its standard
+// output.
+func runApp(ctx context.Context, dir, pkg, profile, env string, stderr io.Writer) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "go", "run", pkg)
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env)
 	if profile != "" {
 		cmd.Env = append(cmd.Env, "TENON_PROFILE="+profile)
@@ -101,7 +103,7 @@ func migrateCmd(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if what == "down" {
 		mode = fmt.Sprintf("down:%d", *n)
 	}
-	out, err := runApp(ctx, pkg, *profile, "TENON_MIGRATE="+mode, stderr)
+	out, err := runApp(ctx, "", pkg, *profile, "TENON_MIGRATE="+mode, stderr)
 	if perr := printMigrations(what, out, stdout); err == nil {
 		err = perr
 	}

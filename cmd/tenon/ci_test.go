@@ -50,16 +50,19 @@ func ciApp(t *testing.T, files map[string]string, tag string) string {
 func TestCIBranch(t *testing.T) {
 	dir := ciApp(t, map[string]string{"tenon.yaml": "build:\n  targets: [linux/amd64]\n"}, "")
 	var out strings.Builder
-	err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Env: ci.Env{Platform: "github", Branch: "main"}}, &out, &out)
+	err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Offline: true, Env: ci.Env{Platform: "github", Branch: "main"}}, &out, &out)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
-	for _, want := range []string{"== generate --check", "== go vet", "== go test", "tenon audit arrives in v0.7", "== build", "linux_amd64/app"} {
+	for _, want := range []string{"== generate --check", "== go vet", "== go test", "== audit", "audit: 0 blocking", "== build", "linux_amd64/app"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out.String())
 		}
 	}
-	for _, f := range []string{"reports/junit.xml", "reports/coverage.xml", "linux_amd64/app"} {
+	if strings.Contains(out.String(), "arrives in v0.7") {
+		t.Error("the audit placeholder is still there")
+	}
+	for _, f := range []string{"reports/junit.xml", "reports/coverage.xml", "reports/audit.sarif", "linux_amd64/app"} {
 		if _, err := os.Stat(filepath.Join(dir, "dist", f)); err != nil {
 			t.Errorf("dist/%s: %v", f, err)
 		}
@@ -72,7 +75,7 @@ func TestCIBranch(t *testing.T) {
 func TestCITestFailure(t *testing.T) {
 	dir := ciApp(t, map[string]string{"main_test.go": "package main\n\nimport \"testing\"\n\nfunc TestFails(t *testing.T) { t.Fatal(\"boom\") }\n"}, "")
 	var out strings.Builder
-	err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist"}, &out, &out)
+	err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Offline: true}, &out, &out)
 	if err == nil || !strings.Contains(err.Error(), "example.com/app") {
 		t.Fatalf("err = %v\n%s", err, out.String())
 	}
@@ -117,7 +120,7 @@ func TestCITagPublishes(t *testing.T) {
 	dir := ciApp(t, map[string]string{"tenon.yaml": "build:\n  targets: [darwin/arm64]\n  outputs:\n    archives:\n    installers: [homebrew]\n"}, "v1.0.0")
 	env := ci.Env{Platform: "github", Tag: "v1.0.0", Repository: "acme/shop", ServerURL: "https://github.example", APIURL: srv.URL, Token: "tok"}
 	var out strings.Builder
-	if err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Env: env, HTTP: srv.Client()}, &out, &out); err != nil {
+	if err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Offline: true, Env: env, HTTP: srv.Client()}, &out, &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	for _, want := range []string{"app_1.0.0_darwin_arm64.tar.gz", "app_1.0.0_installers.tar.gz", "SHA256SUMS"} {
@@ -140,7 +143,7 @@ func TestCITagPublishes(t *testing.T) {
 func TestCIUnknownForge(t *testing.T) {
 	dir := ciApp(t, map[string]string{"tenon.yaml": "build:\n  targets: [linux/amd64]\n  outputs:\n    archives:\n"}, "v1.0.0")
 	var out strings.Builder
-	err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", SkipTests: true, Env: ci.Env{Platform: "jenkins", Tag: "v1.0.0"}}, &out, &out)
+	err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Offline: true, SkipTests: true, Env: ci.Env{Platform: "jenkins", Tag: "v1.0.0"}}, &out, &out)
 	if err != nil || !strings.Contains(out.String(), "dist/ only") {
 		t.Errorf("err %v\n%s", err, out.String())
 	}
@@ -171,7 +174,7 @@ func TestCIInit(t *testing.T) {
 
 func TestReleaseBudget(t *testing.T) {
 	dir := ciApp(t, map[string]string{"tenon.yaml": "build:\n  max-size: 1KB\n  targets: [linux/amd64]\n  outputs:\n    archives:\n"}, "v1.0.0")
-	err := run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	err := run(context.Background(), []string{"release", "--dir", dir, "--offline"}, &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "max-size") {
 		t.Errorf("over budget: %v", err)
 	}
@@ -180,7 +183,7 @@ func TestReleaseBudget(t *testing.T) {
 func TestCITagMismatch(t *testing.T) {
 	dir := ciApp(t, map[string]string{"tenon.yaml": "build:\n  targets: [linux/amd64]\n  outputs:\n    archives:\n"}, "v1.0.0")
 	var out strings.Builder
-	err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", SkipTests: true, Env: ci.Env{Platform: "jenkins", Tag: "v2.0.0"}}, &out, &out)
+	err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Offline: true, SkipTests: true, Env: ci.Env{Platform: "jenkins", Tag: "v2.0.0"}}, &out, &out)
 	if err == nil || !strings.Contains(err.Error(), "v2.0.0") || !strings.Contains(err.Error(), "v1.0.0") {
 		t.Errorf("err %v\n%s", err, out.String())
 	}
@@ -189,7 +192,7 @@ func TestCITagMismatch(t *testing.T) {
 func TestCITagWithoutYAML(t *testing.T) {
 	dir := ciApp(t, nil, "v1.0.0")
 	var out strings.Builder
-	if err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", SkipTests: true, Env: ci.Env{Platform: "jenkins", Tag: "v1.0.0"}}, &out, &out); err != nil {
+	if err := runCI(context.Background(), ciOptions{Dir: dir, Out: "dist", Offline: true, SkipTests: true, Env: ci.Env{Platform: "jenkins", Tag: "v1.0.0"}}, &out, &out); err != nil {
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "is not released") || !strings.Contains(out.String(), "== build") {

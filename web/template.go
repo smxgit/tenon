@@ -33,8 +33,10 @@ func TemplateLayout(t *template.Template, name string) func(View) View {
 				return err
 			}
 			return t.ExecuteTemplate(w, name, LayoutData{
-				Head:    template.HTML(head.String()), // built by Tenon, escaped
-				Content: template.HTML(body.String()), // rendered by the application's views
+				//tenon:allow raw-html built by Tenon from escaped values
+				Head: template.HTML(head.String()),
+				//tenon:allow raw-html rendered by the application's views, which escape their values
+				Content: template.HTML(body.String()),
 			})
 		})
 	}
