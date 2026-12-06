@@ -98,6 +98,12 @@ func Binary(ctx context.Context, p *project.Project, t project.Target, outDir st
 	return Result{Target: t, Path: out, Size: fi.Size()}, nil
 }
 
+// Unstripped builds the binary of t at out as Binary does, keeping its
+// symbol table: govulncheck reads it to tell which functions are linked.
+func Unstripped(ctx context.Context, p *project.Project, t project.Target, out string) error {
+	return run(ctx, p, t, out, false)
+}
+
 // run runs go build; out is made absolute, as go runs in the project.
 func run(ctx context.Context, p *project.Project, t project.Target, out string, stripped bool) error {
 	out, err := filepath.Abs(out)
