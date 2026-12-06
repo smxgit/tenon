@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -123,6 +124,9 @@ type RunOptions struct {
 	Pkgs []string // import paths; nil means ./...
 	Race bool
 	Env  []string // nil means the environment of tenon dev
+	// Profile, if set, is the file go test writes the coverage profile
+	// to; Result.Profile is read from it.
+	Profile string
 }
 
 // Run runs go test -json and reads its result. Failing tests are not an
@@ -137,6 +141,9 @@ func Run(ctx context.Context, o RunOptions) (Result, error) {
 	args := []string{"test", "-json", "-cover"}
 	if o.Race {
 		args = append(args, "-race")
+	}
+	if o.Profile != "" {
+		args = append(args, "-coverprofile="+o.Profile)
 	}
 	cmd := exec.CommandContext(ctx, "go", append(args, pkgs...)...)
 	cmd.Dir, cmd.Env = o.Dir, o.Env
@@ -162,6 +169,12 @@ func Run(ctx context.Context, o RunOptions) (Result, error) {
 	}
 	if werr != nil && len(r.Packages) == 0 {
 		return Result{}, fmt.Errorf("go test: %v: %s", werr, strings.TrimSpace(stderr.String()))
+	}
+	if o.Profile != "" {
+		if f, err := os.Open(o.Profile); err == nil {
+			r.Profile, _ = ParseProfile(f) // no profile when no package built
+			f.Close()
+		}
 	}
 	if ls, err := list(ctx, o.Dir, pkgs...); err == nil {
 		dirs := map[string]string{}

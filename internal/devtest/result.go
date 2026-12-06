@@ -63,6 +63,8 @@ type Result struct {
 	BuildErrors int       // packages
 	Took        time.Duration
 	Canceled    bool
+	// Profile is the coverage profile of the run, when it asked for one.
+	Profile *Profile
 }
 
 // Summary is one line about the result: "41 passed, 1 failed (shop)",
