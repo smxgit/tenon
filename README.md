@@ -236,7 +236,8 @@ checks again at any time. On a scheduled pipeline, `tenon ci` only
 audits the latest `v*` tag; the GitHub and Forgejo files run it daily,
 and on GitLab a pipeline schedule does. The signing key reaches tag jobs
 only: the GitHub and Forgejo files map `RELEASE_SIGNING_KEY` on tags,
-and on GitLab it is a protected variable, which only protected tags see.
+and on GitLab it is a protected variable scoped to the `release`
+environment, which only the tag job uses.
 
 `tenon audit` blocks the pipeline and `tenon release` on a finding:
 

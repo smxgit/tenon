@@ -268,3 +268,21 @@ func TestCIScheduled(t *testing.T) {
 		t.Errorf("no tag: %v\n%s", err, out)
 	}
 }
+
+func TestLatestRelease(t *testing.T) {
+	for _, c := range []struct {
+		tags []string
+		want string
+	}{
+		{[]string{"v0.9.0", "v1.0.0", "v1.0.0-rc1", "v1.2.0", "v1.10.0-beta", "v2", "vnext"}, "v1.2.0"},
+		{[]string{"v1.0.0-rc1", "v1.0.0"}, "v1.0.0"},
+		{[]string{"v1.10.0", "v1.9.0"}, "v1.10.0"},
+		{[]string{"v1.0.0-rc.2", "v1.0.0-rc.10", "v1.0.0-beta"}, "v1.0.0-rc.10"},
+		{[]string{"v1.0.0+build", "v01.0.0", "vnext"}, ""},
+		{nil, ""},
+	} {
+		if got := latestRelease(c.tags); got != c.want {
+			t.Errorf("%v: got %q, want %q", c.tags, got, c.want)
+		}
+	}
+}

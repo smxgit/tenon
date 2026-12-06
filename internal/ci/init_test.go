@@ -85,7 +85,8 @@ func TestTemplatesScheduleAndKey(t *testing.T) {
 		}
 	}
 	b, _ := templates.ReadFile("templates/gitlab.yml")
-	for _, want := range []string{"RELEASE_SIGNING_KEY", "protected", "Pipeline schedules"} {
+	for _, want := range []string{"RELEASE_SIGNING_KEY", "protected", "Pipeline schedules", "environment: release", "scoped to the release environment",
+		"if: $CI_COMMIT_TAG\n", "if: $CI_COMMIT_TAG == null"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("gitlab.yml lacks %q", want)
 		}

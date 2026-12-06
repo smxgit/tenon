@@ -248,7 +248,8 @@ fichiers GitHub et Forgejo le lancent chaque jour, et sur GitLab c'est
 une planification de pipeline. La clé de signature n'atteint que les
 jobs de tag : les fichiers GitHub et Forgejo ne transmettent
 `RELEASE_SIGNING_KEY` que sur un tag, et sur GitLab c'est une variable
-protégée, que seuls les tags protégés voient.
+protégée limitée à l'environnement `release`, que seul le job de tag
+utilise.
 
 `tenon audit` bloque le pipeline et `tenon release` sur l'un de ces
 constats :
