@@ -1,0 +1,15 @@
+# Written by tenon ci init. The pipeline is tenon ci: this file only runs it.
+# Woodpecker is detected but not published to: the release stays in dist/.
+when:
+  - event: [push, pull_request, tag]
+clone:
+  git:
+    image: woodpeckerci/plugin-git
+    settings:
+      partial: false
+      tags: true
+steps:
+  ci:
+    image: golang:1.27
+    commands:
+      - go tool tenon ci

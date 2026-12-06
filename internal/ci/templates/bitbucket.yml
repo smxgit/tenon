@@ -1,0 +1,25 @@
+# Written by tenon ci init. The pipeline is tenon ci: this file only runs it.
+# Bitbucket is detected but not published to: the release stays in dist/.
+image: golang:1.27
+clone:
+  depth: full
+definitions:
+  caches:
+    gobuild: /root/.cache/go-build
+    gomod: /go/pkg/mod
+pipelines:
+  default:
+    - step:
+        name: tenon ci
+        caches: [gobuild, gomod]
+        script:
+          - go tool tenon ci
+        artifacts: [dist/**]
+  tags:
+    "v*":
+      - step:
+          name: tenon ci
+          caches: [gobuild, gomod]
+          script:
+            - go tool tenon ci
+          artifacts: [dist/**]

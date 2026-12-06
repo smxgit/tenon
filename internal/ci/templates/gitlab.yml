@@ -1,0 +1,21 @@
+# Written by tenon ci init. The pipeline is tenon ci: this file only runs it.
+ci:
+  image: golang:1.27
+  variables:
+    GIT_DEPTH: "0"
+    GOMODCACHE: $CI_PROJECT_DIR/.go/mod
+    GOCACHE: $CI_PROJECT_DIR/.go/cache
+  cache:
+    key: go
+    paths: [.go/]
+  script:
+    - echo /.go/ >> .git/info/exclude
+    - go tool tenon ci
+  artifacts:
+    when: always
+    paths: [dist/reports/]
+    reports:
+      junit: dist/reports/junit.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: dist/reports/coverage.xml

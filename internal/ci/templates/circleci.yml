@@ -1,0 +1,26 @@
+# Written by tenon ci init. The pipeline is tenon ci: this file only runs it.
+# CircleCI is detected but not published to: the release stays in dist/.
+version: 2.1
+jobs:
+  ci:
+    docker:
+      - image: cimg/go:1.27
+    steps:
+      - checkout
+      - run: git fetch --tags --force --quiet
+      - restore_cache:
+          keys:
+            - go-{{ checksum "go.sum" }}
+      - run: go tool tenon ci
+      - save_cache:
+          key: go-{{ checksum "go.sum" }}
+          paths: [/home/circleci/go/pkg/mod, /home/circleci/.cache/go-build]
+      - store_test_results:
+          path: dist/reports
+workflows:
+  ci:
+    jobs:
+      - ci:
+          filters:
+            tags:
+              only: /^v.*/

@@ -1,0 +1,70 @@
+package ci
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/smxgit/tenon/internal/yaml"
+)
+
+func TestInitFiles(t *testing.T) {
+	paths := map[string]string{
+		"github": ".github/workflows/ci.yml", "gitlab": ".gitlab-ci.yml", "forgejo": ".forgejo/workflows/ci.yml",
+		"bitbucket": "bitbucket-pipelines.yml", "azure": "azure-pipelines.yml", "jenkins": "Jenkinsfile",
+		"circleci": ".circleci/config.yml", "woodpecker": ".woodpecker.yaml", "shell": "ci.sh",
+	}
+	if len(Platforms) != len(paths) {
+		t.Errorf("Platforms %q", Platforms)
+	}
+	fullFetch := []string{"fetch-depth: 0", "GIT_DEPTH: \"0\"", "depth: full", "fetchDepth: 0", "git fetch --tags", "tags: true"}
+	for _, p := range Platforms {
+		path, content, err := InitFile(p)
+		if err != nil || path != paths[p] {
+			t.Errorf("%s: %q, %v", p, path, err)
+			continue
+		}
+		s := string(content)
+		if !strings.Contains(s, "go tool tenon ci") {
+			t.Errorf("%s does not run go tool tenon ci", p)
+		}
+		if !containsAny(s, fullFetch) {
+			t.Errorf("%s does not fetch the tags:\n%s", p, s)
+		}
+		if n := strings.Count(s, "\n"); n > 45 {
+			t.Errorf("%s has %d lines: the pipeline belongs in tenon ci", p, n)
+		}
+		if strings.HasSuffix(path, ".yml") || strings.HasSuffix(path, ".yaml") {
+			if _, err := yaml.Parse(content); err != nil {
+				t.Errorf("%s: %v\n%s", p, err, s)
+			}
+		}
+	}
+	if _, _, err := InitFile("travis"); err == nil || !strings.Contains(err.Error(), "github, gitlab") {
+		t.Errorf("unknown platform: %v", err)
+	}
+	_, gh, _ := InitFile("github")
+	for _, want := range []string{"contents: write", "packages: write", "GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}", "go-version-file: go.mod"} {
+		if !strings.Contains(string(gh), want) {
+			t.Errorf("github workflow lacks %q", want)
+		}
+	}
+	_, fj, _ := InitFile("forgejo")
+	if !strings.Contains(string(fj), "FORGEJO_TOKEN: ${{ secrets.FORGEJO_TOKEN }}") {
+		t.Error("forgejo workflow does not pass FORGEJO_TOKEN")
+	}
+	_, gl, _ := InitFile("gitlab")
+	for _, want := range []string{"junit: dist/reports/junit.xml", "coverage_format: cobertura"} {
+		if !strings.Contains(string(gl), want) {
+			t.Errorf("gitlab file lacks %q", want)
+		}
+	}
+}
+
+func containsAny(s string, subs []string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}

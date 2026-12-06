@@ -148,3 +148,23 @@ func TestCIUnknownForge(t *testing.T) {
 		t.Errorf("no release in dist/: %v", err)
 	}
 }
+
+func TestCIInit(t *testing.T) {
+	dir := t.TempDir()
+	if err := run(context.Background(), []string{"ci", "init", "--platform", "gitlab", "--dir", dir}, &strings.Builder{}, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".gitlab-ci.yml")); err != nil {
+		t.Fatal(err)
+	}
+	err := run(context.Background(), []string{"ci", "init", "--platform", "gitlab", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "exists") {
+		t.Errorf("second init: %v", err)
+	}
+	if err := run(context.Background(), []string{"ci", "init", "--platform", "shell", "--dir", dir}, &strings.Builder{}, &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "ci.sh")); err != nil || fi.Mode()&0o100 == 0 {
+		t.Errorf("ci.sh: %v %v", fi, err)
+	}
+}

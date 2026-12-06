@@ -22,6 +22,9 @@ import (
 )
 
 func ciCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "init" {
+		return ciInitCmd(args[1:], stdout, stderr)
+	}
 	fs := flag.NewFlagSet("tenon ci", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", ".", "the module of the application")
@@ -43,7 +46,7 @@ first failure:
 
 Detected: GitHub Actions, GitLab CI, Forgejo and Gitea Actions (publish);
 Bitbucket, Azure Pipelines, Jenkins, CircleCI, Woodpecker (dist/ only).
-"tenon ci init" writes the CI file of a platform.
+"tenon ci init --platform <name>" writes the CI file of a platform.
 
 Options:
 `)
@@ -263,5 +266,58 @@ func writeTree(dir string, files map[string][]byte) error {
 			return err
 		}
 	}
+	return nil
+}
+
+func ciInitCmd(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("tenon ci init", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	platform := fs.String("platform", "", "the CI platform: "+strings.Join(ci.Platforms, ", "))
+	dir := fs.String("dir", ".", "the project")
+	fs.Usage = func() {
+		fmt.Fprint(stderr, `Usage: tenon ci init --platform <name> [--dir dir]
+
+Writes the CI file of a platform, which runs go tool tenon ci with the
+full history and tags, and caches the Go caches. An existing file is
+kept: remove it first to write it again.
+
+Options:
+`)
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *platform == "" || fs.NArg() > 0 {
+		fs.Usage()
+		return errors.New("tenon ci init: --platform is required")
+	}
+	name, content, err := ci.InitFile(*platform)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(*dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	mode := os.FileMode(0o644)
+	if strings.HasSuffix(name, ".sh") {
+		mode = 0o755
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%s exists: remove it to write it again", path)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(content); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, "wrote", path)
 	return nil
 }

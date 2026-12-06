@@ -1,0 +1,28 @@
+# Written by tenon ci init. The pipeline is tenon ci: this file only runs it.
+# Azure Pipelines is detected but not published to: the release stays in dist/.
+trigger:
+  branches:
+    include: [main]
+  tags:
+    include: ["v*"]
+pool:
+  vmImage: ubuntu-latest
+variables:
+  GOMODCACHE: $(Pipeline.Workspace)/gomod
+steps:
+  - checkout: self
+    fetchDepth: 0
+    fetchTags: true
+  - task: GoTool@0
+    inputs:
+      version: "1.27.0"
+  - task: Cache@2
+    inputs:
+      key: 'go | "$(Agent.OS)" | go.sum'
+      path: $(Pipeline.Workspace)/gomod
+  - script: go tool tenon ci
+    displayName: tenon ci
+  - task: PublishTestResults@2
+    condition: always()
+    inputs:
+      testResultsFiles: dist/reports/junit.xml
