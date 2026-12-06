@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -709,4 +710,39 @@ func FuzzBindScalar(f *testing.F) {
 		}
 		_, _ = BindErr[T](c, "")
 	})
+}
+
+func TestRequiredError(t *testing.T) {
+	type Required struct {
+		URL  string `validate:"required"`
+		Name string `validate:"required"`
+		Port int
+	}
+	c := load(t, setup{files: map[string]string{"application.yaml": "url:\nport: ten\n"}})
+	_, err := BindErr[Required](c, "")
+	var keys []string
+	var visit func(error)
+	visit = func(err error) {
+		if re, ok := err.(*RequiredError); ok {
+			keys = append(keys, re.Key)
+			return
+		}
+		if j, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, e := range j.Unwrap() {
+				visit(e)
+			}
+		}
+	}
+	visit(err)
+	slices.Sort(keys)
+	if !slices.Equal(keys, []string{"name", "url"}) {
+		t.Errorf("required keys %v in %v", keys, err)
+	}
+	if !strings.Contains(err.Error(), "not a valid int") {
+		t.Errorf("the other error is lost: %v", err)
+	}
+	var re *RequiredError
+	if !errors.As(err, &re) || re.Origin == "" {
+		t.Errorf("errors.As: %+v", re)
+	}
 }

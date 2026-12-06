@@ -56,6 +56,7 @@ Commands:
   ci        run the CI pipeline: checks, tests, build; on a tag, release and publish
   config    print the resolved configuration and where each value comes from
   dev       run the application with rebuild and browser reload
+  doctor    check the production configuration before deployment
   gen       gen resource: add a table with its repository, API, pages and tests
   generate  write Bind, Validate, JSON codecs and schemas from the types
   migrate   apply, revert or list the database migrations (up, down, status)
@@ -81,6 +82,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return ciCmd(ctx, args[1:], stdout, stderr)
 	case "cert":
 		return certCmd(ctx, args[1:], os.Stdin, stdout, stderr)
+	case "doctor":
+		return doctorCmd(ctx, args[1:], stdout, stderr)
 	case "dev":
 		return dev(ctx, args[1:], stderr)
 	case "new":

@@ -440,3 +440,32 @@ func TestVersion(t *testing.T) {
 		t.Errorf("Version() = %q", v)
 	}
 }
+
+// TestInspectDoctor: TENON_INSPECT=doctor lists the required values that
+// are missing instead of failing, and describes the security settings.
+func TestInspectDoctor(t *testing.T) {
+	type DB struct {
+		URL string `cfg:"url" validate:"required"`
+	}
+	var out bytes.Buffer
+	err := RunContext(t.Context(), func(a *App) error {
+		config.Bind[DB](a.Config(), "datasource")
+		return nil
+	}, WithConfig(testConfig(baseYAML+"security:\n  csrf:\n    off: true\n", "TENON_INSPECT=doctor")),
+		WithLogOutput(io.Discard), WithInspectOutput(&out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"profiles":["dev"]`, `"missing":["datasource.url"]`, `"tls_mode":""`, `"csrf_off":true`, `"log_level":"info"`, `"trusted_proxies":0`} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output %s lacks %s", out.String(), want)
+		}
+	}
+	// Errors other than a missing value still fail.
+	err = RunContext(t.Context(), func(*App) error { return nil },
+		WithConfig(testConfig(baseYAML+"log:\n  level: loud\n", "TENON_INSPECT=doctor")),
+		WithLogOutput(io.Discard), WithInspectOutput(io.Discard))
+	if err == nil || !strings.Contains(err.Error(), "log.level") {
+		t.Errorf("bad level: %v", err)
+	}
+}
