@@ -20,7 +20,6 @@ import (
 	"github.com/smxgit/tenon/internal/oci"
 	"github.com/smxgit/tenon/internal/project"
 	"github.com/smxgit/tenon/internal/release"
-	"github.com/smxgit/tenon/internal/yaml"
 )
 
 func releaseCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
@@ -57,8 +56,8 @@ Options:
 		return fmt.Errorf("tenon release reads the targets and outputs of %s: %w", project.FileName, err)
 	}
 	o := p.Build.Outputs
-	for key, n := range map[string]*yaml.Node{"packages": o.Packages, "installers": o.Installers, "deploy": o.Deploy} {
-		if n != nil {
+	for key, set := range map[string]bool{"packages": o.Packages != nil, "installers": o.Installers != nil, "deploy": o.Deploy != nil} {
+		if set {
 			return fmt.Errorf("%s: build.outputs.%s arrives in a later v0.6 release", project.FileName, key)
 		}
 	}

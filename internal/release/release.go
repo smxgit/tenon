@@ -92,13 +92,7 @@ func Archives(p *project.Project, bins []build.Result, version string, mtime tim
 	version = strings.TrimPrefix(version, "v")
 	var paths []string
 	for _, r := range bins {
-		format := formats[0]
-		if len(formats) > 1 {
-			format = "tar.gz"
-			if r.Target.OS == "windows" {
-				format = "zip"
-			}
-		}
+		format := project.ArchiveFormat(formats, r.Target)
 		bin, err := os.ReadFile(r.Path)
 		if err != nil {
 			return nil, err

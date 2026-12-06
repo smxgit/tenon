@@ -115,7 +115,7 @@ func TestReleaseRefuses(t *testing.T) {
 		t.Errorf("dirty tree: %v", err)
 	}
 	dir = releaseApp(t, "localhost:5000/app")
-	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(releaseYAML, "REPO", "x", 1)+"    packages: { formats: [deb] }\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "tenon.yaml"), []byte(strings.Replace(releaseYAML, "REPO", "x", 1)+"    packages: { formats: [deb], maintainer: m }\n"), 0o644)
 	err = run(context.Background(), []string{"release", "--dir", dir}, &strings.Builder{}, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "arrives in a later v0.6 release") {
 		t.Errorf("packages: %v", err)

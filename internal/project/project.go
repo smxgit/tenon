@@ -29,6 +29,9 @@ type Project struct {
 	// the module path unless tenon.yaml says otherwise.
 	Name  string
 	Build Build
+	// ReleaseURL is release.url: where the release files are downloaded,
+	// with {{version}} for the tag. Installer manifests point there.
+	ReleaseURL string
 }
 
 // Build is the build section of tenon.yaml.
@@ -54,8 +57,25 @@ type Outputs struct {
 	Image    *Image
 	// Dockerfile writes a Dockerfile that uses the built binaries.
 	Dockerfile bool
-	// Packages, Installers and Deploy are read by later releases of v0.6.
-	Packages, Installers, Deploy *yaml.Node
+	// Packages are deb, rpm and apk packages of the linux binaries.
+	Packages *Packages
+	// Installers are manifests of homebrew, scoop and winget.
+	Installers []string
+	// Deploy are deployment manifests: kustomize, helm, compose,
+	// systemd, launchd.
+	Deploy []string
+}
+
+// Packages is build.outputs.packages.
+type Packages struct {
+	// Formats are deb, rpm and apk by default.
+	Formats []string
+	// Service installs a systemd unit (an OpenRC script in the apk).
+	Service bool
+	// Maintainer, such as "Acme <ops@acme.example>", is required.
+	Maintainer string
+	// Description defaults to the project name.
+	Description, License, Homepage string
 }
 
 // Archives is build.outputs.archives.
@@ -219,7 +239,7 @@ func list(pr yaml.Pair) ([]string, error) {
 }
 
 func (p *Project) read(root *yaml.Node) error {
-	top, err := mapping(root, "tenon.yaml", "name", "build")
+	top, err := mapping(root, "tenon.yaml", "name", "release", "build")
 	if err != nil {
 		return err
 	}
@@ -229,6 +249,17 @@ func (p *Project) read(root *yaml.Node) error {
 		}
 		if !validName(p.Name) {
 			return errAt(pr.Line, "name %q: want letters, digits, '.', '_' or '-', starting with a letter or digit: it names files", p.Name)
+		}
+	}
+	if pr, ok := top["release"]; ok {
+		r, err := mapping(pr.Value, "release", "url")
+		if err != nil {
+			return err
+		}
+		if pr, ok := r["url"]; ok {
+			if p.ReleaseURL, err = scalar(pr); err != nil {
+				return err
+			}
 		}
 	}
 	pr, ok := top["build"]
@@ -365,15 +396,121 @@ func (p *Project) readOutputs(n *yaml.Node) error {
 			return errAt(pr.Line, "dockerfile: it builds the image: add build.outputs.image")
 		}
 	}
-	out.Packages, out.Installers, out.Deploy = node(o, "packages"), node(o, "installers"), node(o, "deploy")
+	if pr, ok := o["packages"]; ok {
+		if out.Packages, err = p.readPackages(pr); err != nil {
+			return err
+		}
+	}
+	if pr, ok := o["installers"]; ok {
+		if out.Installers, err = names(pr, "homebrew", "scoop", "winget"); err != nil {
+			return err
+		}
+		if p.ReleaseURL == "" {
+			return errAt(pr.Line, "installers need release.url in tenon.yaml, such as https://github.com/acme/shop/releases/download/{{version}}")
+		}
+		for _, k := range out.Installers {
+			if err := p.archiveFor(k); err != nil {
+				return errAt(pr.Line, "%v", err)
+			}
+		}
+	}
+	if pr, ok := o["deploy"]; ok {
+		if out.Deploy, err = names(pr, "kustomize", "helm", "compose", "systemd", "launchd"); err != nil {
+			return err
+		}
+		for _, k := range out.Deploy {
+			if out.Image == nil && (k == "kustomize" || k == "helm" || k == "compose") {
+				return errAt(pr.Line, "deploy: %s needs build.outputs.image", k)
+			}
+		}
+	}
 	return nil
 }
 
-func node(m map[string]yaml.Pair, key string) *yaml.Node {
-	if pr, ok := m[key]; ok {
-		return pr.Value
+// names reads a list of distinct values among known.
+func names(pr yaml.Pair, known ...string) ([]string, error) {
+	l, err := list(pr)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	for i, s := range l {
+		if !slices.Contains(known, s) {
+			return nil, errAt(pr.Line, "%s: %q: want %s", pr.Key, s, strings.Join(known, ", "))
+		}
+		if slices.Contains(l[:i], s) {
+			return nil, errAt(pr.Line, "%s: %s is listed twice", pr.Key, s)
+		}
+	}
+	return l, nil
+}
+
+// archiveFor checks that an installer finds its archives: tar.gz of a
+// darwin or linux target for homebrew, zip of a windows target for scoop
+// and winget.
+func (p *Project) archiveFor(kind string) error {
+	a := p.Build.Outputs.Archives
+	want := "tar.gz"
+	oses := []string{"darwin", "linux"}
+	if kind != "homebrew" {
+		want, oses = "zip", []string{"windows"}
+	}
+	if a != nil {
+		for _, t := range p.Build.Targets {
+			if slices.Contains(oses, t.OS) && ArchiveFormat(a.Formats, t) == want {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("installers: %s needs build.outputs.archives with a %s archive of a %s target", kind, want, strings.Join(oses, " or "))
+}
+
+// ArchiveFormat is the format of a target's archive: with both formats,
+// zip for windows and tar.gz for the others.
+func ArchiveFormat(formats []string, t Target) string {
+	if len(formats) == 1 {
+		return formats[0]
+	}
+	if t.OS == "windows" {
+		return "zip"
+	}
+	return "tar.gz"
+}
+
+func (p *Project) readPackages(pr yaml.Pair) (*Packages, error) {
+	m, err := mapping(pr.Value, "packages", "formats", "service", "maintainer", "description", "license", "homepage")
+	if err != nil {
+		return nil, err
+	}
+	pk := &Packages{Formats: []string{"deb", "rpm", "apk"}, Service: true, Description: p.Name}
+	if f, ok := m["formats"]; ok {
+		if pk.Formats, err = names(f, "deb", "rpm", "apk"); err != nil {
+			return nil, err
+		}
+		if len(pk.Formats) == 0 {
+			return nil, errAt(f.Line, "formats: want deb, rpm, apk or some of them")
+		}
+	}
+	if s, ok := m["service"]; ok {
+		v, err := scalar(s)
+		if err != nil {
+			return nil, err
+		}
+		if v != "true" && v != "false" {
+			return nil, errAt(s.Line, "service: want true or false, not %q", v)
+		}
+		pk.Service = v == "true"
+	}
+	for key, dst := range map[string]*string{"maintainer": &pk.Maintainer, "description": &pk.Description, "license": &pk.License, "homepage": &pk.Homepage} {
+		if s, ok := m[key]; ok {
+			if *dst, err = scalar(s); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if pk.Maintainer == "" {
+		return nil, errAt(pr.Line, `packages: maintainer is required, such as "Acme <ops@acme.example>"`)
+	}
+	return pk, nil
 }
 
 func (p *Project) readImage(pr yaml.Pair) (*Image, error) {
