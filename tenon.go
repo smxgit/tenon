@@ -40,6 +40,8 @@ type App struct {
 	sessions security.SessionStore
 	// db is the database component, if the application has one.
 	db *database
+	// installErrs are the errors of [App.Install], reported after wiring.
+	installErrs []error
 }
 
 // SessionStore sets where sessions are kept. The default keeps them in
@@ -578,7 +580,8 @@ func runWire(wire func(a *App) error, a *App) (err error) {
 			err = fmt.Errorf("wiring: %v", r)
 		}
 	}()
-	if err := wire(a); err != nil {
+	err = errors.Join(append([]error{wire(a)}, a.installErrs...)...)
+	if err != nil {
 		return fmt.Errorf("wiring: %w", err)
 	}
 	return nil
