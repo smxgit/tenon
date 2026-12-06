@@ -53,7 +53,8 @@ func TestInitFiles(t *testing.T) {
 		t.Error("forgejo workflow does not pass RELEASE_TOKEN")
 	}
 	_, gl, _ := InitFile("gitlab")
-	for _, want := range []string{"junit: dist/reports/junit.xml", "coverage_format: cobertura"} {
+	// A GitLab clone may have no .git/info: create it before excluding the Go cache.
+	for _, want := range []string{"junit: dist/reports/junit.xml", "coverage_format: cobertura", "mkdir -p .git/info"} {
 		if !strings.Contains(string(gl), want) {
 			t.Errorf("gitlab file lacks %q", want)
 		}

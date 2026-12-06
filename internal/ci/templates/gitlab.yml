@@ -9,7 +9,7 @@ ci:
     key: go
     paths: [.go/]
   script:
-    - echo /.go/ >> .git/info/exclude
+    - mkdir -p .git/info && echo /.go/ >> .git/info/exclude
     - go tool tenon ci
   artifacts:
     when: always
