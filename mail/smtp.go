@@ -3,8 +3,10 @@ package mail
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
+	"os"
 	"net/smtp"
 	"strconv"
 	"time"
@@ -15,8 +17,16 @@ import (
 // message.
 func (m *Mailer) sendSMTP(ctx context.Context, rcpt []string, raw []byte) (err error) {
 	defer func() {
-		if err != nil && ctx.Err() != nil {
-			err = ctx.Err()
+		if err == nil {
+			return
+		}
+		// The connection's deadline is the context's: when it fires first,
+		// the context is about to end, and that is the error to report.
+		if _, ok := ctx.Deadline(); ok && errors.Is(err, os.ErrDeadlineExceeded) {
+			<-ctx.Done()
+		}
+		if ctx.Err() != nil {
+			err = fmt.Errorf("mail: %w", ctx.Err())
 		}
 	}()
 	host := m.smtp.Host
