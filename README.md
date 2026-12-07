@@ -197,7 +197,7 @@ otherwise derived from the HTML. A message can also carry `Subject`,
 The mailer sends with SMTP, configured under `mail.smtp`: STARTTLS by
 default, never falling back to clear text, implicit TLS, or `none`, which
 only the `dev` profile accepts. The sender is `mail.from`. Under
-`tenon dev`, nothing leaves: each message appears live in the Mail page
+`tenon dev` with the `dev` profile, nothing leaves: each message appears live in the Mail page
 of the Dev UI, with its HTML at desktop and phone widths, its text part,
 its headers and attachments. The inbox outlives restarts of the
 application. The same page previews each template with

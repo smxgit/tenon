@@ -18,6 +18,6 @@
 // mail/<name>.sample.json holds the data the Dev UI previews it with.
 //
 // The mailer sends with SMTP, configured under mail.smtp, from mail.from.
-// Under tenon dev it sends nothing: each message, exactly the bytes it
-// would send, appears in the Mail page of the Dev UI.
+// Under tenon dev with the dev profile it sends nothing: each message,
+// exactly the bytes it would send, appears in the Mail page of the Dev UI.
 package mail

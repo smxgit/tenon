@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/smxgit/tenon/internal/devmail"
@@ -32,7 +33,8 @@ func (r *runner) listenDev() (stop func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(r.devSock, 0o600); err != nil {
+	// Windows has no modes: the private work directory guards the socket.
+	if err := os.Chmod(r.devSock, 0o600); err != nil && runtime.GOOS != "windows" {
 		ln.Close()
 		return nil, err
 	}

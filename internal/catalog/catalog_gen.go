@@ -471,7 +471,7 @@ var entries = []Entry{
 		Name:        "mail",
 		Category:    "messaging",
 		Summary:     "Sends e-mail: one wiring line, templates with ready-made blocks, and every message captured in the Dev UI while developing.",
-		Description: "Install it in the wiring function, with the templates embedded from the mail directory: //go:embed mail var mailFiles embed.FS a.Install(mail.Module(mailFiles)) mailer := a.Need[*mail.Mailer]() A template is mail/<name>.html, an html/template that defines \"subject\" and \"content\"; mail/<name>.txt, a text/template, gives the text part, which is otherwise derived from the HTML. Blocks lay out the content in HTML that mail clients render: {{template \"button\" args \"Label\" \"Confirm\" \"URL\" .URL}}, and header, paragraph, image, divider, columns, footer. mail/<name>.sample.json holds the data the Dev UI previews it with. The mailer sends with SMTP, configured under mail.smtp, from mail.from. Under tenon dev it sends nothing: each message, exactly the bytes it would send, appears in the Mail page of the Dev UI.",
+		Description: "Install it in the wiring function, with the templates embedded from the mail directory: //go:embed mail var mailFiles embed.FS a.Install(mail.Module(mailFiles)) mailer := a.Need[*mail.Mailer]() A template is mail/<name>.html, an html/template that defines \"subject\" and \"content\"; mail/<name>.txt, a text/template, gives the text part, which is otherwise derived from the HTML. Blocks lay out the content in HTML that mail clients render: {{template \"button\" args \"Label\" \"Confirm\" \"URL\" .URL}}, and header, paragraph, image, divider, columns, footer. mail/<name>.sample.json holds the data the Dev UI previews it with. The mailer sends with SMTP, configured under mail.smtp, from mail.from. Under tenon dev with the dev profile it sends nothing: each message, exactly the bytes it would send, appears in the Mail page of the Dev UI.",
 		Wiring: Wiring{
 			Kind:    Install,
 			Code:    "mail.Module(mailFiles)",
@@ -484,13 +484,12 @@ var entries = []Entry{
 			{
 				Path: "mail.smtp.host",
 				Type: "string",
-				Doc:  "Host is the SMTP server. Required, except under tenon dev, which\ncaptures every message.",
+				Doc:  "Host is the SMTP server. Required, except in the dev profile: tenon\ndev captures every message, and elsewhere Send fails without it.",
 			},
 			{
-				Path:    "mail.smtp.port",
-				Type:    "int",
-				Default: "587",
-				Doc:     "Port is its port: 587 for STARTTLS, 465 for implicit TLS.",
+				Path: "mail.smtp.port",
+				Type: "int",
+				Doc:  "Port is its port; unset, 465 for implicit TLS and 587 otherwise.",
 			},
 			{
 				Path: "mail.smtp.username",

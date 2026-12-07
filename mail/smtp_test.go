@@ -252,3 +252,20 @@ func TestSendWithoutTemplate(t *testing.T) {
 		}
 	}
 }
+
+// An unset port follows the TLS mode: 465 for implicit TLS, 587 otherwise.
+func TestDefaultPort(t *testing.T) {
+	for _, c := range []struct {
+		cfg  smtpConfig
+		want int
+	}{
+		{smtpConfig{TLS: "tls"}, 465},
+		{smtpConfig{TLS: "starttls"}, 587},
+		{smtpConfig{TLS: "none"}, 587},
+		{smtpConfig{TLS: "tls", Port: 2465}, 2465},
+	} {
+		if got := c.cfg.port(); got != c.want {
+			t.Errorf("%+v: port %d, want %d", c.cfg, got, c.want)
+		}
+	}
+}

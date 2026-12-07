@@ -30,7 +30,7 @@ func (m *Mailer) sendSMTP(ctx context.Context, rcpt []string, raw []byte) (err e
 		}
 	}()
 	host := m.smtp.Host
-	addr := net.JoinHostPort(host, strconv.Itoa(m.smtp.Port))
+	addr := net.JoinHostPort(host, strconv.Itoa(m.smtp.port()))
 	tlsConfig := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 	if m.tlsConfig != nil {
 		tlsConfig = m.tlsConfig.Clone()

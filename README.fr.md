@@ -204,7 +204,7 @@ HTML. Un message peut aussi porter directement `Subject`, `HTML` ou
 Le mailer envoie par SMTP, configuré sous `mail.smtp` : STARTTLS par
 défaut, sans jamais retomber en clair, TLS direct, ou `none`, que seul le
 profil `dev` accepte. L'expéditeur est `mail.from`. Sous `tenon dev`,
-rien ne part : chaque message apparaît en direct dans la page Mail de la
+avec le profil `dev`, rien ne part : chaque message apparaît en direct dans la page Mail de la
 Dev UI, avec son HTML en largeur bureau et téléphone, sa partie texte,
 ses en-têtes et ses pièces jointes. La boîte survit aux redémarrages de
 l'application. La même page prévisualise chaque template avec

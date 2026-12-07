@@ -23,17 +23,28 @@ type mailConfig struct {
 
 // smtpConfig is mail.smtp.
 type smtpConfig struct {
-	// Host is the SMTP server. Required, except under tenon dev, which
-	// captures every message.
+	// Host is the SMTP server. Required, except in the dev profile: tenon
+	// dev captures every message, and elsewhere Send fails without it.
 	Host string `cfg:"host"`
-	// Port is its port: 587 for STARTTLS, 465 for implicit TLS.
-	Port int `cfg:"port" default:"587"`
+	// Port is its port; unset, 465 for implicit TLS and 587 otherwise.
+	Port int `cfg:"port"`
 	// Username and Password authenticate, over TLS only.
 	Username string                `cfg:"username"`
 	Password config.Secret[string] `cfg:"password"`
 	// TLS is starttls, tls (implicit, usually port 465) or none, which
 	// only the dev profile accepts.
 	TLS string `cfg:"tls" default:"starttls"`
+}
+
+// port is the port to dial: Port, or the usual one for the TLS mode.
+func (c smtpConfig) port() int {
+	switch {
+	case c.Port != 0:
+		return c.Port
+	case c.TLS == "tls":
+		return 465
+	}
+	return 587
 }
 
 // Module returns the mail module. fsys holds the mail directory, as
