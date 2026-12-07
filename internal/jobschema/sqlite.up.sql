@@ -1,0 +1,24 @@
+-- Tables of the jobs module (tenon add jobs). Times are Unix milliseconds.
+CREATE TABLE tenon_jobs (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name VARCHAR(64) NOT NULL,
+	queue VARCHAR(64) NOT NULL,
+	args TEXT NOT NULL,
+	state VARCHAR(16) NOT NULL,
+	attempt INTEGER NOT NULL,
+	max_attempts INTEGER NOT NULL,
+	run_at BIGINT NOT NULL,
+	locked_until BIGINT,
+	locked_by VARCHAR(32),
+	unique_key VARCHAR(255),
+	last_error TEXT NOT NULL,
+	traceparent VARCHAR(64) NOT NULL,
+	created_at BIGINT NOT NULL,
+	finished_at BIGINT
+);
+CREATE UNIQUE INDEX tenon_jobs_unique ON tenon_jobs (unique_key);
+CREATE INDEX tenon_jobs_fetch ON tenon_jobs (queue, state, run_at);
+CREATE TABLE tenon_schedules (
+	name VARCHAR(64) NOT NULL PRIMARY KEY,
+	last_slot BIGINT NOT NULL
+);
