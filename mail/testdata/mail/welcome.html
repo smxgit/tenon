@@ -1,0 +1,10 @@
+{{define "subject"}}Welcome, {{.Name}}{{end}}
+{{define "content"}}
+{{template "header" args "Title" "Welcome"}}
+{{template "paragraph" args "Text" (printf "Hello %s, thanks for joining." .Name)}}
+{{template "button" args "Label" "Confirm" "URL" .URL}}
+{{template "divider"}}
+{{template "columns" args "Left" "Left side" "Right" "Right side"}}
+{{template "image" args "Src" "https://x.test/logo.png" "Alt" "Logo"}}
+{{template "footer" args "Text" "You get this e-mail because you signed up."}}
+{{end}}
