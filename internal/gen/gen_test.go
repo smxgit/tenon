@@ -184,3 +184,42 @@ func TestCheck(t *testing.T) {
 		t.Fatalf("Check of an edited file = %q, %v", stale, err)
 	}
 }
+
+// TestGenJobArgs: the argument types of jobs.Define get codecs, so that
+// Enqueue does no reflection.
+func TestGenJobArgs(t *testing.T) {
+	dir := moduleDir(t)
+	write(t, dir, "jobs.go", `package notes
+
+import (
+	"context"
+
+	"github.com/smxgit/tenon/jobs"
+)
+
+type WelcomeArgs struct {
+	UserID string
+	Count  int
+}
+
+func wire(q *jobs.Queue) {
+	jobs.Define(q, "welcome", func(ctx context.Context, in WelcomeArgs) error { return nil })
+	jobs.Define(q, "count", func(ctx context.Context, n int) error { return nil })
+}
+`)
+	if ch, err := Dir(dir); err != nil || !ch {
+		ents, _ := os.ReadDir(dir)
+		t.Fatalf("Dir = %v, %v; files %v", ch, err, ents)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(b)
+	if !strings.Contains(got, "func tenonEncodeWelcomeArgs(") || !strings.Contains(got, "web.RegisterJSON(web.JSONCodec[WelcomeArgs]{") {
+		t.Errorf("no codec for WelcomeArgs:\n%s", got)
+	}
+	if strings.Contains(got, "JSONCodec[int]") {
+		t.Errorf("a codec for int, which web registers:\n%s", got)
+	}
+}

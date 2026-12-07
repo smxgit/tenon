@@ -36,6 +36,8 @@ func typeCheck(fset *token.FileSet, dir string, files []*ast.File) (*types.Packa
 		Types: map[ast.Expr]types.TypeAndValue{},
 		Defs:  map[*ast.Ident]types.Object{},
 		Uses:  map[*ast.Ident]types.Object{},
+		// Instances gives the type arguments of jobs.Define calls.
+		Instances: map[*ast.Ident]types.Instance{},
 	}
 	var errs []error
 	conf := types.Config{

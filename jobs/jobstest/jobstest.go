@@ -45,6 +45,7 @@ func Run(t *testing.T, db *data.DB) {
 		{"ScheduleTwoInstances", testScheduleTwoInstances},
 		{"ScheduleCatchUp", testScheduleCatchUp},
 		{"RunSchedule", testRunSchedule},
+		{"UnlistedQueue", testUnlistedQueue},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			up(t, db)
@@ -651,5 +652,43 @@ func testRunSchedule(t *testing.T, db *data.DB) {
 	infos, err := q.Schedules(ctx)
 	if err != nil || len(infos) != 1 || infos[0].Name != "manual" || infos[0].Spec != "0 3 * * *" || !infos[0].Last.Equal(at("2027-01-01T03:00:00Z")) || infos[0].Next.IsZero() {
 		t.Errorf("Schedules = %+v, %v", infos, err)
+	}
+}
+
+// logBuffer collects log output for a test.
+type logBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func testUnlistedQueue(t *testing.T, db *data.DB) {
+	var logs logBuffer
+	q, err := jobs.NewQueue(db, jobs.DefaultConfig(), slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := make(chan struct{}, 1)
+	j := jobs.Define(q, "unlisted", func(context.Context, Args) error { ran <- struct{}{}; return nil }, jobs.OnQueue("reports"))
+	start(t, q)
+	if !strings.Contains(logs.String(), "queue=reports") {
+		t.Errorf("no warning naming the queue:\n%s", logs.String())
+	}
+	j.Enqueue(t.Context(), Args{})
+	select {
+	case <-ran:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a job on an unlisted queue did not run")
 	}
 }

@@ -302,6 +302,7 @@ func load(fset *token.FileSet, dir string) (*pkgInfo, error) {
 				}
 			}
 		}
+		jobsName := importName(f, jobsPkg)
 		ast.Inspect(f, func(n ast.Node) bool {
 			var ft *ast.FuncType
 			switch n := n.(type) {
@@ -309,6 +310,17 @@ func load(fset *token.FileSet, dir string) (*pkgInfo, error) {
 				ft = n.Type
 			case *ast.FuncLit:
 				ft = n.Type
+			case *ast.CallExpr:
+				// jobs.Define: its argument type gets a codec.
+				fun := ast.Unparen(n.Fun)
+				if ix, ok := fun.(*ast.IndexExpr); ok {
+					fun = ix.X
+				}
+				if sel, ok := fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Define" && jobsName != "" {
+					if x, ok := sel.X.(*ast.Ident); ok && x.Name == jobsName {
+						p.handlers = true
+					}
+				}
 			}
 			if in := handlerInput(ft); in != "" {
 				p.inputs[in] = true
@@ -320,6 +332,21 @@ func load(fset *token.FileSet, dir string) (*pkgInfo, error) {
 		})
 	}
 	return p, nil
+}
+
+// importName returns the name under which f imports path, "" if it does
+// not.
+func importName(f *ast.File, path string) string {
+	for _, im := range f.Imports {
+		if strings.Trim(im.Path.Value, `"`) != path {
+			continue
+		}
+		if im.Name != nil {
+			return im.Name.Name
+		}
+		return path[strings.LastIndex(path, "/")+1:]
+	}
+	return ""
 }
 
 // ignored reports a file excluded by a //go:build constraint that names
