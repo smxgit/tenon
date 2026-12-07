@@ -23,6 +23,7 @@ func Run(t *testing.T, db *data.DB) {
 	t.Run("Migrate", func(t *testing.T) { testMigrate(t, db) })
 	t.Run("Values", func(t *testing.T) { testValues(t, db) })
 	t.Run("Tx", func(t *testing.T) { testTx(t, db) })
+	t.Run("AfterCommit", func(t *testing.T) { testAfterCommit(t, db) })
 	t.Run("Unique", func(t *testing.T) { testUnique(t, db) })
 	t.Run("ConcurrentMigrate", func(t *testing.T) { testConcurrentMigrate(t, db) })
 	t.Run("Sessions", func(t *testing.T) { runSessions(t, db) })
@@ -331,5 +332,62 @@ func runSessions(t *testing.T, db *data.DB) {
 	}
 	if _, err := s.Get(ctx, key); !errors.Is(err, security.ErrNoSession) {
 		t.Errorf("deleted: %v", err)
+	}
+}
+
+// retryDialect reports errRetry as retryable, to make Tx run fn again.
+type retryDialect struct{ data.Dialect }
+
+var errRetry = errors.New("datatest: retry")
+
+func (d retryDialect) Retryable(err error) bool { return errors.Is(err, errRetry) || d.Dialect.Retryable(err) }
+
+func testAfterCommit(t *testing.T, db *data.DB) {
+	ctx := t.Context()
+	ran := 0
+	if err := db.Tx(ctx, func(ctx context.Context) error {
+		db.AfterCommit(ctx, func() { ran++ })
+		// A joined transaction defers to the outer commit.
+		if err := db.Tx(ctx, func(ctx context.Context) error {
+			db.AfterCommit(ctx, func() { ran++ })
+			return nil
+		}); err != nil {
+			return err
+		}
+		if ran != 0 {
+			t.Errorf("ran %d times before the commit", ran)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ran != 2 {
+		t.Errorf("ran %d times after the commit, want 2", ran)
+	}
+
+	ran = 0
+	err := db.Tx(ctx, func(ctx context.Context) error {
+		db.AfterCommit(ctx, func() { ran++ })
+		return errAbort
+	})
+	if !errors.Is(err, errAbort) || ran != 0 {
+		t.Errorf("rolled back: err %v, ran %d times", err, ran)
+	}
+
+	// A retried transaction runs the functions of its last attempt only.
+	rdb := data.New(db.SQL(), retryDialect{db.Dialect()})
+	ran, attempts := 0, 0
+	if err := rdb.Tx(ctx, func(ctx context.Context) error {
+		attempts++
+		rdb.AfterCommit(ctx, func() { ran++ })
+		if attempts == 1 {
+			return errRetry
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 || ran != 1 {
+		t.Errorf("attempts %d, ran %d times, want 2 and 1", attempts, ran)
 	}
 }

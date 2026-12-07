@@ -72,6 +72,12 @@ func RequestIDFrom(ctx context.Context) string {
 	return id
 }
 
+// WithTrace returns a copy of ctx that carries t, for work that continues
+// a request elsewhere, such as a background job.
+func WithTrace(ctx context.Context, t Trace) context.Context {
+	return context.WithValue(ctx, traceKey, t)
+}
+
 // TraceFrom returns the trace context stored by [RequestID].
 func TraceFrom(ctx context.Context) (Trace, bool) {
 	tc, ok := ctx.Value(traceKey).(Trace)

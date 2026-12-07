@@ -202,12 +202,36 @@ type querier interface {
 
 type txKey struct{ db *DB }
 
+// txState is the transaction a context carries, with the functions to run
+// once it commits.
+type txState struct {
+	tx    *sql.Tx
+	after []func()
+}
+
+func (db *DB) txOf(ctx context.Context) *txState {
+	st, _ := ctx.Value(txKey{db}).(*txState)
+	return st
+}
+
 // on returns the transaction of ctx for this database, or the pool.
 func (db *DB) on(ctx context.Context) querier {
-	if tx, ok := ctx.Value(txKey{db}).(*sql.Tx); ok {
-		return tx
+	if st := db.txOf(ctx); st != nil {
+		return st.tx
 	}
 	return db.sql
+}
+
+// AfterCommit runs fn once the transaction of ctx commits, and never if it
+// rolls back; with no transaction in ctx, it runs fn now. A transaction
+// that Tx runs again runs the functions of its last attempt only.
+func (db *DB) AfterCommit(ctx context.Context, fn func()) {
+	st := db.txOf(ctx)
+	if st == nil {
+		fn()
+		return
+	}
+	st.after = append(st.after, fn)
 }
 
 // Exec runs a statement, in the transaction of ctx if there is one.
@@ -232,8 +256,7 @@ func (db *DB) QueryRow(ctx context.Context, query string, a ...any) *RowOne {
 
 // InTx reports whether ctx carries a transaction of db.
 func (db *DB) InTx(ctx context.Context) bool {
-	_, ok := ctx.Value(txKey{db}).(*sql.Tx)
-	return ok
+	return db.txOf(ctx) != nil
 }
 
 // Tx runs fn in a transaction: the queries db runs with the context fn
@@ -274,7 +297,8 @@ func (db *DB) tx(ctx context.Context, fn func(ctx context.Context) error) (err e
 			_ = tx.Rollback() // a panic: undo, then let it go on
 		}
 	}()
-	if err := fn(context.WithValue(ctx, txKey{db}, tx)); err != nil {
+	st := &txState{tx: tx}
+	if err := fn(context.WithValue(ctx, txKey{db}, st)); err != nil {
 		done = true
 		if rb := tx.Rollback(); rb != nil && !errors.Is(rb, sql.ErrTxDone) {
 			return errors.Join(err, fmt.Errorf("data: rollback: %w", rb))
@@ -282,7 +306,13 @@ func (db *DB) tx(ctx context.Context, fn func(ctx context.Context) error) (err e
 		return err
 	}
 	done = true
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for _, f := range st.after {
+		f()
+	}
+	return nil
 }
 
 // Row is a row to scan: *sql.Row or *sql.Rows.
