@@ -22,6 +22,7 @@ import (
 	"github.com/smxgit/tenon/app"
 	"github.com/smxgit/tenon/config"
 	"github.com/smxgit/tenon/data"
+	"github.com/smxgit/tenon/internal/devhook"
 	"github.com/smxgit/tenon/observe"
 	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/server"
@@ -383,6 +384,8 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	health := observe.NewHealth(log, 0)
 	a := &App{lc: app.New(), cfg: cfg, log: log, router: router, health: health}
 
+	devSetup(a, cfg, o.config.Env)
+	defer devhook.Forget(a)
 	if err := runWire(wire, a); err != nil {
 		return err
 	}

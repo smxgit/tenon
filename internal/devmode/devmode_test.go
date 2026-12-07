@@ -4,10 +4,14 @@ package devmode
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -74,5 +78,79 @@ func TestAPIError(t *testing.T) {
 	res, body := serve(t, h, "GET", "/_tenon/api/routes")
 	if res.StatusCode != 500 || !strings.Contains(body, `"error":"boom`) {
 		t.Errorf("= %d %q", res.StatusCode, body)
+	}
+}
+
+// devSocket serves POST /mail on a unix socket and records what it gets.
+func devSocket(t *testing.T, status int) (string, chan CapturedMail) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "dv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan CapturedMail, 1)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m CapturedMail
+		if r.Method != "POST" || r.URL.Path != "/mail" || json.UnmarshalRead(r.Body, &m) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		got <- m
+		w.WriteHeader(status)
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return sock, got
+}
+
+func TestCaptureClient(t *testing.T) {
+	sock, got := devSocket(t, 204)
+	raw := []byte("Subject: hi\r\n\r\nbody")
+	if err := Capture(sock)(context.Background(), "a@x.test", []string{"b@y.test"}, raw); err != nil {
+		t.Fatal(err)
+	}
+	m := <-got
+	if m.From != "a@x.test" || len(m.To) != 1 || m.To[0] != "b@y.test" || string(m.Raw) != string(raw) {
+		t.Errorf("got %+v", m)
+	}
+	sock, _ = devSocket(t, 500)
+	if err := Capture(sock)(context.Background(), "a@x.test", []string{"b@y.test"}, raw); err == nil {
+		t.Error("500 is not an error")
+	}
+}
+
+func TestMailPreviewAPI(t *testing.T) {
+	h := API(Source{
+		Routes: fixed(`[]`), Config: fixed(`[]`),
+		MailNames: fixed(`[{"name":"welcome"}]`),
+		MailPreview: func(name string) ([]byte, error) {
+			if name != "welcome" {
+				return nil, ErrNotFound
+			}
+			return []byte(`{"name":"welcome"}`), nil
+		},
+	})
+	for _, c := range []struct {
+		path string
+		code int
+		body string
+	}{
+		{"/_tenon/api/mail/preview", 200, `[{"name":"welcome"}]`},
+		{"/_tenon/api/mail/preview/welcome", 200, `{"name":"welcome"}`},
+		{"/_tenon/api/mail/preview/nope", 404, `{"error":"not found"}`},
+	} {
+		if res, body := serve(t, h, "GET", c.path); res.StatusCode != c.code || body != c.body {
+			t.Errorf("%s = %d %q", c.path, res.StatusCode, body)
+		}
+	}
+	h = API(Source{Routes: fixed(`[]`), Config: fixed(`[]`)})
+	if res, body := serve(t, h, "GET", "/_tenon/api/mail/preview"); res.StatusCode != 404 || body != `{"error":"no mail"}` {
+		t.Errorf("without mail = %d %q", res.StatusCode, body)
 	}
 }
