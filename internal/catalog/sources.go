@@ -75,6 +75,13 @@ var sources = []source{
 		Name: "acme", Category: "web", Dir: "server", Subject: "ACMEConfig", Wiring: Wiring{Kind: ConfigOnly},
 		Config: []configRef{{"server", "ACMEConfig", "server.tls.acme"}},
 	},
+	{
+		Name: "mail", Category: "messaging", Dir: "mail",
+		Wiring: Wiring{Kind: Install, Code: "mail.Module(mailFiles)", Imports: []string{"github.com/smxgit/tenon/mail"},
+			Embed: "mail", Var: "mailFiles", Detect: "mail.Module"},
+		Config:  []configRef{{"mail", "mailConfig", "mail"}},
+		Example: "ExampleMailer_Send",
+	},
 	{Name: "log", Category: "ops", Dir: "observe", Subject: "LogConfig", Config: []configRef{{"observe", "LogConfig", "log"}}},
 	{Name: "management", Category: "ops", Dir: "server", Subject: "ManagementConfig", Config: []configRef{{"server", "ManagementConfig", "management"}}},
 	{
