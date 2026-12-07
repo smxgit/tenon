@@ -1,0 +1,17 @@
+{{/*
+  An e-mail template: "subject" is the subject, "content" the body, laid
+  out with blocks: header, paragraph, button, image, divider, columns,
+  footer. welcome.sample.json is the data the Dev UI previews it with;
+  welcome.txt, if you add it, is the text part, otherwise derived from
+  the HTML. Send it with:
+
+    mailer.Send(ctx, mail.Message{To: []string{user.Email}, Template: "welcome", Data: data})
+*/}}
+{{define "subject"}}Welcome, {{.Name}}{{end}}
+
+{{define "content"}}
+{{template "header" args "Title" (printf "Welcome, %s" .Name)}}
+{{template "paragraph" args "Text" "Thanks for signing up. Confirm your address to get started."}}
+{{template "button" args "Label" "Confirm my address" "URL" .ConfirmURL}}
+{{template "footer" args "Text" "You get this e-mail because someone signed up with this address. If it was not you, ignore it."}}
+{{end}}

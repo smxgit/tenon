@@ -212,3 +212,22 @@ func Finish(ctx context.Context, o Options, out io.Writer) error {
 	}
 	return nil
 }
+
+// ModuleFiles returns the files tenon add creates for the module name,
+// relative to the main package: none for most modules.
+func ModuleFiles(name string) (map[string][]byte, error) {
+	root := "files/modules/" + name
+	out := map[string][]byte{}
+	err := fs.WalkDir(files, root, func(p string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) && p == root {
+			return fs.SkipAll
+		}
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(files, p)
+		out[strings.TrimPrefix(p, root+"/")] = b
+		return err
+	})
+	return out, err
+}

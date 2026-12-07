@@ -82,6 +82,9 @@ func mustLookup(t *testing.T, name string) Entry {
 
 var readme = []byte("# Migrations\n")
 
+// dbFiles are the files a database entry creates.
+var dbFiles = map[string][]byte{"migrations/README.md": readme}
+
 var fake = Entry{
 	Name: "fake", Category: "test", Summary: "A fake module.",
 	Wiring: Wiring{Kind: Install, Code: "fake.Module(fakeFiles)", Imports: []string{"example.com/fake"},
@@ -91,7 +94,7 @@ var fake = Entry{
 
 func TestApplyDatabaseLikeTenonNew(t *testing.T) {
 	nodb, want := render(t, ""), render(t, "sqlite")
-	r, err := Apply(nodb, ".", mustLookup(t, "sqlite"), readme)
+	r, err := Apply(nodb, ".", mustLookup(t, "sqlite"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +114,7 @@ func TestApplyDatabaseLikeTenonNew(t *testing.T) {
 }
 
 func TestApplySecondDatabase(t *testing.T) {
-	r, err := Apply(render(t, "sqlite"), ".", mustLookup(t, "pg"), readme)
+	r, err := Apply(render(t, "sqlite"), ".", mustLookup(t, "pg"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +128,7 @@ func TestApplySecondDatabase(t *testing.T) {
 }
 
 func TestApplyInstall(t *testing.T) {
-	r, err := Apply(render(t, ""), ".", fake, readme)
+	r, err := Apply(render(t, ""), ".", fake, dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +142,7 @@ func TestApplyInstall(t *testing.T) {
 			t.Errorf("main.go lacks %q:\n%s", want, m)
 		}
 	}
-	again, err := Apply(applied(render(t, ""), r), ".", fake, readme)
+	again, err := Apply(applied(render(t, ""), r), ".", fake, dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +169,7 @@ func main() {
 func TestApplyClosure(t *testing.T) {
 	e := fake
 	e.Wiring.Embed, e.Wiring.Var, e.Wiring.Code = "", "", "fake.Module()"
-	r, err := Apply(Project{"main.go": []byte(closure)}, ".", e, readme)
+	r, err := Apply(Project{"main.go": []byte(closure)}, ".", e, dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +198,7 @@ func wire(app *t.App) error {
 func TestApplyAlias(t *testing.T) {
 	e := fake
 	e.Wiring.Embed, e.Wiring.Var, e.Wiring.Code = "", "", "fake.Module()"
-	r, err := Apply(Project{"main.go": []byte(alias)}, ".", e, readme)
+	r, err := Apply(Project{"main.go": []byte(alias)}, ".", e, dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +209,7 @@ func TestApplyAlias(t *testing.T) {
 
 func TestApplyWiringNotFound(t *testing.T) {
 	p := Project{"main.go": []byte("package main\n\nfunc main() {}\n")}
-	r, err := Apply(p, ".", fake, readme)
+	r, err := Apply(p, ".", fake, dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,21 +222,21 @@ func TestApplyYAML(t *testing.T) {
 	e := fake
 	e.Wiring = Wiring{Kind: ConfigOnly}
 	main := []byte(closure)
-	r, err := Apply(Project{"main.go": main}, ".", e, readme)
+	r, err := Apply(Project{"main.go": main}, ".", e, dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c := change(t, r, "config/application.yaml"); c.Old != nil || string(c.New) != e.YAML() {
 		t.Errorf("created = %q", c.New)
 	}
-	r, err = Apply(Project{"main.go": main, "config/application.yaml": []byte("log:\n  level: info")}, ".", e, readme)
+	r, err = Apply(Project{"main.go": main, "config/application.yaml": []byte("log:\n  level: info")}, ".", e, dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c := change(t, r, "config/application.yaml"); string(c.New) != "log:\n  level: info\n\n"+e.YAML() {
 		t.Errorf("appended = %q", c.New)
 	}
-	again, err := Apply(applied(Project{"main.go": main, "config/application.yaml": []byte("x: 1\n")}, r), ".", e, readme)
+	again, err := Apply(applied(Project{"main.go": main, "config/application.yaml": []byte("x: 1\n")}, r), ".", e, dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +247,7 @@ func TestApplyYAML(t *testing.T) {
 
 func TestApplySnippet(t *testing.T) {
 	p := render(t, "sqlite")
-	r, err := Apply(p, ".", mustLookup(t, "sql-sessions"), readme)
+	r, err := Apply(p, ".", mustLookup(t, "sql-sessions"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +294,7 @@ func TestApplyEmbedVarInAnotherFile(t *testing.T) {
 		"main.go":  []byte(wireOnly("")),
 		"embed.go": []byte("package main\n\nimport \"embed\"\n\n//go:embed migrations\nvar migrations embed.FS\n"),
 	}
-	r, err := Apply(p, ".", mustLookup(t, "sqlite"), readme)
+	r, err := Apply(p, ".", mustLookup(t, "sqlite"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +309,7 @@ func TestApplyNameCollisionPrintsSnippet(t *testing.T) {
 		"\tdb, err := open()\n\t_, _ = db, err\n",
 		"\tvar sub string\n\t_ = sub\n",
 	} {
-		r, err := Apply(Project{"main.go": []byte(wireOnly(body))}, ".", mustLookup(t, "sqlite"), readme)
+		r, err := Apply(Project{"main.go": []byte(wireOnly(body))}, ".", mustLookup(t, "sqlite"), dbFiles)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -315,7 +318,7 @@ func TestApplyNameCollisionPrintsSnippet(t *testing.T) {
 		}
 	}
 	// A new variable next to err is fine.
-	r, err := Apply(Project{"main.go": []byte(wireOnly("\tx, err := open()\n\t_, _ = x, err\n"))}, ".", mustLookup(t, "sqlite"), readme)
+	r, err := Apply(Project{"main.go": []byte(wireOnly("\tx, err := open()\n\t_, _ = x, err\n"))}, ".", mustLookup(t, "sqlite"), dbFiles)
 	if err != nil || !slices.Contains(paths(r), "main.go") {
 		t.Errorf("x, err: %v %+v", err, r)
 	}
@@ -324,7 +327,7 @@ func TestApplyNameCollisionPrintsSnippet(t *testing.T) {
 func TestApplyBuildConstraints(t *testing.T) {
 	dev := "//go:build tenonnever\n\n" + strings.Replace(wireOnly(""), "wire", "wireDev", -1)
 	p := Project{"a_dev.go": []byte(dev), "main.go": []byte(wireOnly(""))}
-	r, err := Apply(p, ".", mustLookup(t, "sqlite"), readme)
+	r, err := Apply(p, ".", mustLookup(t, "sqlite"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +339,7 @@ func TestApplyBuildConstraints(t *testing.T) {
 func TestApplySeveralRunCallsPrintsSnippet(t *testing.T) {
 	other := strings.Replace(strings.Replace(wireOnly(""), "func main() { tenon.Run(wire) }", "func other() { tenon.Run(wire2) }", 1), "func wire(", "func wire2(", 1)
 	p := Project{"main.go": []byte(wireOnly("")), "other.go": []byte(other)}
-	r, err := Apply(p, ".", mustLookup(t, "sqlite"), readme)
+	r, err := Apply(p, ".", mustLookup(t, "sqlite"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -359,7 +362,7 @@ func wire(a *tenon.App) error {
 	return nil
 }
 `
-	r, err := Apply(Project{"main.go": []byte(src)}, ".", mustLookup(t, "sqlite"), readme)
+	r, err := Apply(Project{"main.go": []byte(src)}, ".", mustLookup(t, "sqlite"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +374,7 @@ func wire(a *tenon.App) error {
 func TestApplyMultiLineDatabaseCall(t *testing.T) {
 	body := "\tdb := a.Database(\n\t\tsqlite.Driver(),\n\t)\n\t_ = db\n"
 	src := strings.Replace(wireOnly(body), "\"github.com/smxgit/tenon/web\"", "\"github.com/smxgit/tenon/web\"\n\t\"github.com/smxgit/tenon/starters/sqlite\"", 1)
-	r, err := Apply(Project{"main.go": []byte(src)}, ".", mustLookup(t, "pg"), readme)
+	r, err := Apply(Project{"main.go": []byte(src)}, ".", mustLookup(t, "pg"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +385,7 @@ func TestApplyMultiLineDatabaseCall(t *testing.T) {
 
 func TestApplyBlankEmbedImport(t *testing.T) {
 	src := strings.Replace(wireOnly(""), "import (\n", "import (\n\t_ \"embed\"\n\n", 1)
-	r, err := Apply(Project{"main.go": []byte(src)}, ".", mustLookup(t, "sqlite"), readme)
+	r, err := Apply(Project{"main.go": []byte(src)}, ".", mustLookup(t, "sqlite"), dbFiles)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,5 +398,29 @@ func TestAuthEntry(t *testing.T) {
 	e := mustLookup(t, "auth")
 	if e.Wiring.Kind != Snippet || !strings.Contains(e.Wiring.Code, "security.NewAuth") || e.Example == "" {
 		t.Errorf("auth = %+v", e)
+	}
+}
+
+func TestApplyCreatesFiles(t *testing.T) {
+	files := map[string][]byte{"fake/hello.html": []byte("hello"), "fake/hello.sample.json": []byte("{}")}
+	r, err := Apply(render(t, ""), ".", fake, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := change(t, r, "fake/hello.html"); c.Old != nil || string(c.New) != "hello" {
+		t.Errorf("created %+v", c)
+	}
+	change(t, r, "fake/hello.sample.json")
+}
+
+func TestApplyKeepsExistingFiles(t *testing.T) {
+	p := render(t, "")
+	p["fake/hello.html"] = []byte("mine")
+	r, err := Apply(p, ".", fake, map[string][]byte{"fake/hello.html": []byte("hello"), "fake/new.html": []byte("new")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(paths(r), "fake/hello.html") || !slices.Contains(paths(r), "fake/new.html") {
+		t.Errorf("changes %v", paths(r))
 	}
 }

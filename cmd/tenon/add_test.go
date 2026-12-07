@@ -183,3 +183,35 @@ func TestAddYesWritesAndBuilds(t *testing.T) {
 		t.Errorf("second add: %v\n%s", err, again)
 	}
 }
+
+func TestAddMail(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds an application")
+	}
+	dir := newApp(t, true)
+	out, err := runAdd(t, "", "--yes", "--dir", dir, "mail")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"+\ta.Install(mail.Module(mailFiles))", "+//go:embed mail", "+var mailFiles embed.FS",
+		"+++ mail/welcome.html", "+++ mail/welcome.sample.json", "+#     host:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, args := range [][]string{{"build", "./..."}, {"vet", "./..."}} {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %v: %v\n%s", args, err, b)
+		}
+	}
+	// The application starts with the dev profile, under tenon dev or with
+	// an SMTP host: here with a host, and the welcome template renders.
+	cmd := exec.Command("go", "run", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TENON_PROFILE=dev", "TENON_INSPECT=routes", "TENON_MAIL_FROM=shop@example.com", "TENON_MAIL_SMTP_HOST=localhost")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go run: %v\n%s", err, b)
+	}
+}

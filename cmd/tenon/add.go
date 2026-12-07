@@ -298,7 +298,14 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 			fmt.Fprintf(w, "%s is built in, nothing to add: see tenon add --info %s for its keys.\n", e.Name, e.Name)
 			continue
 		}
-		r, err := catalog.Apply(p, pkg, e, readme)
+		files, err := scaffold.ModuleFiles(e.Name)
+		if err != nil {
+			return err
+		}
+		if e.Wiring.Kind == catalog.Database {
+			files["migrations/README.md"] = readme
+		}
+		r, err := catalog.Apply(p, pkg, e, files)
 		if err != nil {
 			return err
 		}

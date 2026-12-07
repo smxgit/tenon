@@ -172,6 +172,38 @@ its line: the application then refuses its leftover keys, and
 `tenon doctor` names the module they belong to. A module of your own
 implements `tenon.Module` and is installed with `a.Install(m)`.
 
+### Mail
+
+`tenon add mail` installs the `mail` module with an example template.
+The application then sends with one call:
+
+```go
+mailer := a.Need[*mail.Mailer]() // in the wiring function
+err := mailer.Send(ctx, mail.Message{
+	To:       []string{user.Email},
+	Template: "welcome", // mail/welcome.html
+	Data:     map[string]any{"Name": user.Name, "ConfirmURL": url},
+})
+```
+
+A template is `mail/<name>.html`. It defines `subject` and `content`,
+laid out with blocks that mail clients render, such as
+`{{template "button" args "Label" "Confirm" "URL" .URL}}`. The blocks are
+header, paragraph, button, image, divider, columns and footer, coloured
+by `mail.theme.*`. `mail/<name>.txt` gives the text part, which is
+otherwise derived from the HTML. A message can also carry `Subject`,
+`HTML` or `Text` directly, and attachments.
+
+The mailer sends with SMTP, configured under `mail.smtp`: STARTTLS by
+default, never falling back to clear text, implicit TLS, or `none`, which
+only the `dev` profile accepts. The sender is `mail.from`. Under
+`tenon dev`, nothing leaves: each message appears live in the Mail page
+of the Dev UI, with its HTML at desktop and phone widths, its text part,
+its headers and attachments. The inbox outlives restarts of the
+application. The same page previews each template with
+`mail/<name>.sample.json`. To check real delivery in preproduction, point
+`mail.smtp` at a Mailpit or any SMTP server.
+
 ## Commands
 
 The CLI is declared in each project with the `tool` directive of
