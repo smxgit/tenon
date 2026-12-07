@@ -93,3 +93,16 @@ func TestInstallProvidesBeforeNeed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A panic in the wiring, such as Need of what a failed Install should have
+// provided, keeps the Install error: it says why.
+func TestInstallErrorKeptOnPanic(t *testing.T) {
+	_, err := inspectRoutes(t, func(a *App) error {
+		a.Install(failing{errors.New("mail.smtp.host is required")})
+		a.Need[*strings.Builder]()
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "mail.smtp.host is required") || !strings.Contains(err.Error(), "strings.Builder") {
+		t.Errorf("err = %v", err)
+	}
+}

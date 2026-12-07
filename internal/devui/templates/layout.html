@@ -24,6 +24,7 @@
   <a href="/_tenon/config" {{if eq .Nav "config"}}aria-current="page"{{end}}>Configuration</a>
   <a href="/_tenon/database" {{if eq .Nav "database"}}aria-current="page"{{end}}>Database</a>
   <a href="/_tenon/tests" {{if eq .Nav "tests"}}aria-current="page"{{end}}>Tests</a>
+  {{if .Mail}}<a href="/_tenon/mail" {{if eq .Nav "mail"}}aria-current="page"{{end}}>Mail</a>{{end}}
   <a href="/_tenon/modules" {{if eq .Nav "modules"}}aria-current="page"{{end}}>Modules</a>
   <a href="/_tenon/audit" {{if eq .Nav "audit"}}aria-current="page"{{end}}>Audit</a>
 </nav>

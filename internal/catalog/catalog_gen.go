@@ -468,6 +468,83 @@ var entries = []Entry{
 		},
 	},
 	{
+		Name:        "mail",
+		Category:    "messaging",
+		Summary:     "Sends e-mail: one wiring line, templates with ready-made blocks, and every message captured in the Dev UI while developing.",
+		Description: "Install it in the wiring function, with the templates embedded from the mail directory: //go:embed mail var mailFiles embed.FS a.Install(mail.Module(mailFiles)) mailer := a.Need[*mail.Mailer]() A template is mail/<name>.html, an html/template that defines \"subject\" and \"content\"; mail/<name>.txt, a text/template, gives the text part, which is otherwise derived from the HTML. Blocks lay out the content in HTML that mail clients render: {{template \"button\" args \"Label\" \"Confirm\" \"URL\" .URL}}, and header, paragraph, image, divider, columns, footer. mail/<name>.sample.json holds the data the Dev UI previews it with. The mailer sends with SMTP, configured under mail.smtp, from mail.from. Under tenon dev with the dev profile it sends nothing: each message, exactly the bytes it would send, appears in the Mail page of the Dev UI.",
+		Wiring: Wiring{
+			Kind:    Install,
+			Code:    "mail.Module(mailFiles)",
+			Imports: []string{"github.com/smxgit/tenon/mail"},
+			Embed:   "mail",
+			Var:     "mailFiles",
+			Detect:  "mail.Module",
+		},
+		Keys: []Key{
+			{
+				Path: "mail.smtp.host",
+				Type: "string",
+				Doc:  "Host is the SMTP server. Required, except in the dev profile: tenon\ndev captures every message, and elsewhere Send fails without it.",
+			},
+			{
+				Path: "mail.smtp.port",
+				Type: "int",
+				Doc:  "Port is its port; unset, 465 for implicit TLS and 587 otherwise.",
+			},
+			{
+				Path: "mail.smtp.username",
+				Type: "string",
+				Doc:  "Username and Password authenticate, over TLS only.",
+			},
+			{
+				Path:   "mail.smtp.password",
+				Type:   "string",
+				Secret: true,
+			},
+			{
+				Path:    "mail.smtp.tls",
+				Type:    "string",
+				Default: "starttls",
+				Doc:     "TLS is starttls, tls (implicit, usually port 465) or none, which\nonly the dev profile accepts.",
+			},
+			{
+				Path:     "mail.from",
+				Type:     "string",
+				Doc:      "From is the sender of every message, such as\n\"Shop <shop@example.com>\".",
+				Required: true,
+			},
+			{
+				Path: "mail.theme.name",
+				Type: "string",
+				Doc:  "Name is the name shown at the top of each message; \"\" means the\ndisplay name of mail.from.",
+			},
+			{
+				Path: "mail.theme.logo",
+				Type: "string",
+				Doc:  "Logo is the URL of an image shown at the top of each message.",
+			},
+			{
+				Path:    "mail.theme.color",
+				Type:    "string",
+				Default: "#2563eb",
+				Doc:     "Color is the color of buttons and links, as #rrggbb.",
+			},
+			{
+				Path:    "mail.theme.background",
+				Type:    "string",
+				Default: "#f4f4f5",
+				Doc:     "Background is the color around the message, as #rrggbb.",
+			},
+			{
+				Path:    "mail.theme.text",
+				Type:    "string",
+				Default: "#18181b",
+				Doc:     "Text is the color of the text, as #rrggbb.",
+			},
+		},
+		Example: "// Send a message from the template mail/welcome.html, with its data. The\n// mailer comes from the wiring function: a.Need[*mail.Mailer]().\nvar mailer *mail.Mailer\t// a.Need[*mail.Mailer]()\n\ndata := map[string]any{\"Name\": \"Zoë\", \"ConfirmURL\": \"https://example.com/confirm\"}\nerr := mailer.Send(context.Background(), mail.Message{To: []string{\"zoe@example.com\"}, Template: \"welcome\", Data: data})\nif err != nil {\n\tlog.Printf(\"welcome e-mail: %v\", err)\n}\n",
+	},
+	{
 		Name:        "log",
 		Category:    "ops",
 		Summary:     "Sets the structured logs: minimum level and format.",

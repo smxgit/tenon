@@ -396,3 +396,56 @@ func TestInstanceEnvDropsEditor(t *testing.T) {
 		}
 	}
 }
+
+const mailMain = `package main
+
+import (
+	"context"
+	"embed"
+
+	"github.com/smxgit/tenon"
+	"github.com/smxgit/tenon/mail"
+	"github.com/smxgit/tenon/web"
+)
+
+//go:embed mail
+var mailFiles embed.FS
+
+func main() { tenon.Run(wire) }
+
+func wire(a *tenon.App) error {
+	a.Install(mail.Module(mailFiles))
+	m := a.Need[*mail.Mailer]()
+	a.Group("/", web.Public()).GET("/send", func(ctx context.Context, _ web.NoInput) (string, error) {
+		return "sent", m.Send(ctx, mail.Message{To: []string{"zoe@example.com"}, Template: "welcome", Data: map[string]any{"Name": "Zoë"}})
+	})
+	a.Group("/api", web.Public()).GET("/version", func(context.Context, web.NoInput) (string, error) { return "VERSION", nil })
+	return nil
+}
+`
+
+func TestMailCapturedLive(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a real application")
+	}
+	dir := newProject(t)
+	writeFile(t, dir, "main.go", strings.ReplaceAll(mailMain, "VERSION", "v1"))
+	os.MkdirAll(filepath.Join(dir, "mail"), 0o755)
+	writeFile(t, dir, "mail/welcome.html", `{{define "subject"}}Welcome, {{.Name}}{{end}}{{define "content"}}{{template "paragraph" args "Text" "Hi"}}{{end}}`)
+	writeFile(t, dir, "mail/welcome.sample.json", `{"Name": "Zoë"}`)
+	writeFile(t, dir, "application.yaml", "mail:\n  from: Shop <shop@example.com>\n")
+	c := startDev(t, Options{Dir: dir})
+	c.eventuallyAt("/api/version", "v1")
+	if code, body := c.get("/send"); code != 200 {
+		t.Fatalf("send = %d %s", code, body)
+	}
+	c.eventuallyAt("/_tenon/mail", "Welcome, Zoë")
+	writeFile(t, dir, "main.go", strings.ReplaceAll(mailMain, "VERSION", "v2"))
+	c.eventuallyAt("/api/version", "v2")
+	if _, body := c.get("/_tenon/mail"); !strings.Contains(body, "Welcome, Zoë") {
+		t.Error("the inbox did not survive the restart")
+	}
+	if code, body := c.get("/_tenon/mail/preview/welcome"); !strings.Contains(body, "Welcome") {
+		t.Errorf("preview = %d:\n%s", code, body)
+	}
+}

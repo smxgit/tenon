@@ -786,3 +786,11 @@ func TestEditorVarIsReserved(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TENON_DEV_SOCKET is set by tenon dev for dev builds to send it events.
+func TestDevSocketIsReserved(t *testing.T) {
+	c := load(t, setup{env: []string{"TENON_DEV_SOCKET=/tmp/dev.sock"}})
+	if err := c.CheckUnused(); err != nil {
+		t.Fatal(err)
+	}
+}

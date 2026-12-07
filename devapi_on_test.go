@@ -3,9 +3,17 @@
 package tenon
 
 import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/smxgit/tenon/internal/devhook"
 )
 
 func TestDevAPIOnUnixManagement(t *testing.T) {
@@ -40,5 +48,120 @@ func TestDevAPIMigrationsWithDatabase(t *testing.T) {
 	}
 	if code, body := fetch(t, c, "POST", base+"/_tenon/api/migrations/up"); code != 200 || body != `{"applied":[]}` {
 		t.Errorf("migrate up = %d %q", code, body)
+	}
+}
+
+// mailModule stands for the mail module: it reads the capture hook and
+// registers its templates, as mail.Module does.
+type mailModule struct{ capture *devhook.CaptureFunc }
+
+func (m mailModule) Install(a *App) error {
+	*m.capture = devhook.Capture(a)
+	devhook.SetMail(a, devhook.MailSource{
+		Names: func() []string { return []string{"welcome", "broken"} },
+		Render: func(name string) (devhook.Preview, bool) {
+			switch name {
+			case "welcome":
+				return devhook.Preview{Name: name, Subject: "Welcome, Zoë", HTML: "<p>Hi</p>", Text: "Hi"}, true
+			case "broken":
+				return devhook.Preview{Name: name, Error: "broken.sample.json: bad"}, true
+			}
+			return devhook.Preview{}, false
+		},
+	})
+	return nil
+}
+
+func devSock(t *testing.T) (string, chan string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "dv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "d.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 1)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got <- string(b)
+		w.WriteHeader(204)
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return sock, got
+}
+
+func TestDevCaptureWiring(t *testing.T) {
+	sock, got := devSock(t)
+	var capture devhook.CaptureFunc
+	startMgmt(t, "unix", func(a *App) error {
+		a.Install(mailModule{&capture})
+		return helloWire(a)
+	}, "TENON_DEV_SOCKET="+sock)
+	if capture == nil {
+		t.Fatal("no capture in the dev profile with TENON_DEV_SOCKET")
+	}
+	if err := capture(context.Background(), "a@x.test", []string{"b@y.test"}, []byte("raw")); err != nil {
+		t.Fatal(err)
+	}
+	if body := <-got; !strings.Contains(body, `"from":"a@x.test"`) {
+		t.Errorf("socket got %s", body)
+	}
+}
+
+func TestNoCaptureWithoutSocketOrDev(t *testing.T) {
+	var capture devhook.CaptureFunc
+	startMgmt(t, "unix", func(a *App) error {
+		a.Install(mailModule{&capture})
+		return helloWire(a)
+	})
+	if capture != nil {
+		t.Error("capture without TENON_DEV_SOCKET")
+	}
+	sock, _ := devSock(t)
+	err := RunContext(context.Background(), func(a *App) error {
+		a.Install(mailModule{&capture})
+		return nil
+	}, WithConfig(testConfig(baseYAML, "TENON_PROFILE=test", "TENON_DEV_SOCKET="+sock, "TENON_INSPECT=routes")),
+		WithLogOutput(io.Discard), WithInspectOutput(io.Discard))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capture != nil {
+		t.Error("capture outside the dev profile")
+	}
+}
+
+func TestMailPreviewOverDevAPI(t *testing.T) {
+	var capture devhook.CaptureFunc
+	c, base := startMgmt(t, "unix", func(a *App) error {
+		a.Install(mailModule{&capture})
+		return helloWire(a)
+	})
+	if code, body := fetch(t, c, "GET", base+"/_tenon/api/mail/preview"); code != 200 || body != `[{"name":"welcome"},{"name":"broken"}]` {
+		t.Errorf("names = %d %s", code, body)
+	}
+	if code, body := fetch(t, c, "GET", base+"/_tenon/api/mail/preview/welcome"); code != 200 || !strings.Contains(body, `"subject":"Welcome, Zoë"`) || !strings.Contains(body, `"html":"<p>Hi</p>"`) {
+		t.Errorf("welcome = %d %s", code, body)
+	}
+	if code, body := fetch(t, c, "GET", base+"/_tenon/api/mail/preview/broken"); code != 200 || !strings.Contains(body, `"error":"broken.sample.json: bad"`) {
+		t.Errorf("broken = %d %s", code, body)
+	}
+	if code, _ := fetch(t, c, "GET", base+"/_tenon/api/mail/preview/nope"); code != 404 {
+		t.Errorf("nope = %d", code)
+	}
+	if code, _ := fetch(t, c, "GET", base+"/_tenon/api/mail/preview"); code != 200 {
+		t.Error("lost")
+	}
+}
+
+func TestNoMailPreviewWithoutModule(t *testing.T) {
+	c, base := startMgmt(t, "unix", helloWire)
+	if code, body := fetch(t, c, "GET", base+"/_tenon/api/mail/preview"); code != 404 || body != `{"error":"no mail"}` {
+		t.Errorf("= %d %s", code, body)
 	}
 }

@@ -179,6 +179,38 @@ clés restantes, et `tenon doctor` indique à quel module elles
 appartiennent. Un module à vous implémente `tenon.Module` et s'installe
 avec `a.Install(m)`.
 
+### Mail
+
+`tenon add mail` installe le module `mail` avec un template d'exemple.
+L'application envoie ensuite en un appel :
+
+```go
+mailer := a.Need[*mail.Mailer]() // dans la fonction de câblage
+err := mailer.Send(ctx, mail.Message{
+	To:       []string{user.Email},
+	Template: "welcome", // mail/welcome.html
+	Data:     map[string]any{"Name": user.Name, "ConfirmURL": url},
+})
+```
+
+Un template est `mail/<nom>.html`. Il définit `subject` et `content`, mis
+en page avec des blocs que les clients mail affichent, par exemple
+`{{template "button" args "Label" "Confirmer" "URL" .URL}}`. Les blocs sont
+header, paragraph, button, image, divider, columns et footer, colorés par
+`mail.theme.*`. `mail/<nom>.txt` donne la partie texte, sinon dérivée du
+HTML. Un message peut aussi porter directement `Subject`, `HTML` ou
+`Text`, et des pièces jointes.
+
+Le mailer envoie par SMTP, configuré sous `mail.smtp` : STARTTLS par
+défaut, sans jamais retomber en clair, TLS direct, ou `none`, que seul le
+profil `dev` accepte. L'expéditeur est `mail.from`. Sous `tenon dev`,
+avec le profil `dev`, rien ne part : chaque message apparaît en direct dans la page Mail de la
+Dev UI, avec son HTML en largeur bureau et téléphone, sa partie texte,
+ses en-têtes et ses pièces jointes. La boîte survit aux redémarrages de
+l'application. La même page prévisualise chaque template avec
+`mail/<nom>.sample.json`. Pour vérifier la vraie livraison en
+préproduction, pointez `mail.smtp` vers Mailpit ou tout serveur SMTP.
+
 ## Commandes
 
 La CLI est déclarée dans chaque projet par la directive `tool` du

@@ -8,6 +8,7 @@ package devmode
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 )
 
@@ -28,10 +29,19 @@ type Source struct {
 	Migrations func(ctx context.Context) ([]byte, error)
 	// MigrateUp applies the pending migrations and returns those applied.
 	MigrateUp func(ctx context.Context) ([]byte, error)
+	// MailNames lists the mail templates, [{"name":…}]; MailPreview
+	// renders one with its sample data, or returns ErrNotFound. Both are
+	// nil when the application installs no mail module.
+	MailNames   func() ([]byte, error)
+	MailPreview func(name string) ([]byte, error)
 }
 
+// ErrNotFound answers 404.
+var ErrNotFound = errors.New("not found")
+
 // API returns the dev API: GET /_tenon/api/routes, /_tenon/api/config,
-// /_tenon/api/migrations and POST /_tenon/api/migrations/up.
+// /_tenon/api/migrations, /_tenon/api/mail/preview[/{name}] and POST
+// /_tenon/api/migrations/up.
 func API(s Source) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_tenon/api/routes", func(w http.ResponseWriter, r *http.Request) {
@@ -46,6 +56,16 @@ func API(s Source) http.Handler {
 	mux.HandleFunc("POST /_tenon/api/migrations/up", func(w http.ResponseWriter, r *http.Request) {
 		write(w, withContext(r, s.MigrateUp))
 	})
+	mux.HandleFunc("GET /_tenon/api/mail/preview", func(w http.ResponseWriter, r *http.Request) {
+		writeOr(w, s.MailNames, "no mail")
+	})
+	mux.HandleFunc("GET /_tenon/api/mail/preview/{name}", func(w http.ResponseWriter, r *http.Request) {
+		var f func() ([]byte, error)
+		if s.MailPreview != nil {
+			f = func() ([]byte, error) { return s.MailPreview(r.PathValue("name")) }
+		}
+		writeOr(w, f, "no mail")
+	})
 	return mux
 }
 
@@ -58,17 +78,26 @@ func withContext(r *http.Request, f func(context.Context) ([]byte, error)) func(
 }
 
 // write answers with what f returns; a nil f means no database.
-func write(w http.ResponseWriter, f func() ([]byte, error)) {
+func write(w http.ResponseWriter, f func() ([]byte, error)) { writeOr(w, f, "no database") }
+
+// writeOr answers with what f returns; a nil f answers 404 with missing.
+func writeOr(w http.ResponseWriter, f func() ([]byte, error), missing string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Tenon-Devmode", Marker)
 	h.Set("Cache-Control", "no-store")
 	if f == nil {
 		w.WriteHeader(http.StatusNotFound)
-		w.Write([]byte(`{"error":"no database"}`))
+		e, _ := json.Marshal(map[string]string{"error": missing})
+		w.Write(e)
 		return
 	}
 	b, err := f()
+	if errors.Is(err, ErrNotFound) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"error":"not found"}`))
+		return
+	}
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		e, _ := json.Marshal(map[string]string{"error": err.Error()})

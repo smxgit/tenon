@@ -9,6 +9,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io"
+	"maps"
 	"path"
 	"slices"
 	"sort"
@@ -238,9 +239,10 @@ func Installed(p Project, mainPkg string) ([]string, error) {
 
 // Apply returns the changes that add e to the project: the wiring line,
 // its imports and embedded files, and its keys, commented, in
-// config/application.yaml. mainPkg is the main package directory;
-// migrationsREADME is the README a new migrations directory gets.
-func Apply(p Project, mainPkg string, e Entry, migrationsREADME []byte) (Result, error) {
+// config/application.yaml. mainPkg is the main package directory; files
+// are created relative to it when they are absent: the README of a new
+// migrations directory, the example templates of a module.
+func Apply(p Project, mainPkg string, e Entry, files map[string][]byte) (Result, error) {
 	ps, err := parsePkg(p, mainPkg)
 	if err != nil {
 		return Result{}, err
@@ -260,7 +262,7 @@ func Apply(p Project, mainPkg string, e Entry, migrationsREADME []byte) (Result,
 			r.Snippet = snippet(e, w.app)
 			r.Note = why + ": add this line to the wiring function yourself"
 		} else {
-			changes, err := ps.wire(p, w, e, migrationsREADME)
+			changes, err := ps.wire(p, w, e, files)
 			if err != nil {
 				return Result{}, err
 			}
@@ -310,7 +312,7 @@ type edit struct {
 func (ps *parsed) offset(pos token.Pos) int { return ps.fset.Position(pos).Offset }
 
 // wire returns the changes of the Go files for an Install or Database entry.
-func (ps *parsed) wire(p Project, w *wiring, e Entry, readme []byte) ([]Change, error) {
+func (ps *parsed) wire(p Project, w *wiring, e Entry, files map[string][]byte) ([]Change, error) {
 	var edits []edit
 	imports := slices.Clone(e.Wiring.Imports)
 	var created []Change
@@ -322,6 +324,7 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, readme []byte) ([]Change, 
 				"// "+e.Wiring.Var+" are the files of "+e.Name+".\n//\n"))
 			imports = append(imports, "embed")
 		}
+		created = ps.create(p, files)
 	} else if call := ps.databaseCall(w); call != nil {
 		at, text := ps.offset(call.Rparen), e.Wiring.Code
 		if len(call.Args) > 0 {
@@ -340,10 +343,7 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, readme []byte) ([]Change, 
 				"// migrations are the SQL migrations, applied in order: see their README.\n//\n"))
 			imports = append(imports, "embed")
 		}
-		readmePath := path.Join(ps.dir, "migrations/README.md")
-		if _, ok := p[readmePath]; !ok {
-			created = append(created, Change{Path: readmePath, New: readme})
-		}
+		created = ps.create(p, files)
 	}
 	edits = append(edits, ps.importEdits(w.f, imports)...)
 	src, err := apply(w.f.src, edits)
@@ -351,6 +351,19 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, readme []byte) ([]Change, 
 		return nil, fmt.Errorf("%s: %w", w.f.path, err)
 	}
 	return append([]Change{{Path: w.f.path, Old: w.f.src, New: src}}, created...), nil
+}
+
+// create returns the files to create: those the project lacks, in path
+// order.
+func (ps *parsed) create(p Project, files map[string][]byte) []Change {
+	var out []Change
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		full := path.Join(ps.dir, name)
+		if _, ok := p[full]; !ok {
+			out = append(out, Change{Path: full, New: files[name]})
+		}
+	}
+	return out
 }
 
 // insertionPoint is the end of the last leading a.Install, a.Access or

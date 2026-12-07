@@ -86,6 +86,11 @@ func Run(ctx context.Context, o Options) error {
 		Editor: r.o.Editor, Module: r.modulePath(), RunAll: r.runAll,
 	})
 	r.ui.SetTests(devui.TestState{Off: !r.o.Tests})
+	stopDev, err := r.listenDev()
+	if err != nil {
+		return err
+	}
+	defer stopDev()
 	r.proxy.SetUI(r.ui)
 	srv := &http.Server{Handler: r.proxy, ReadHeaderTimeout: 10 * time.Second}
 	go srv.Serve(ln)
@@ -121,7 +126,9 @@ type runner struct {
 	root  *os.Root
 	proxy *devproxy.Proxy
 	ui    *devui.UI // nil until Run listens
-	ctx   context.Context
+	// devSock is the socket dev builds send events to, "" before Run.
+	devSock string
+	ctx     context.Context
 
 	// affected and runTests are devtest.Affected and devtest.Run; tests
 	// replace them.
@@ -405,10 +412,14 @@ func (r *runner) env(in *instance) []string {
 	if !hasProfile {
 		env = append(env, "TENON_PROFILE=dev")
 	}
-	return append(env,
+	env = append(env,
 		"TENON_SERVER_ADDR=unix:"+in.appSock,
 		"TENON_MANAGEMENT_ADDR=unix:"+in.mgmtSock,
 	)
+	if r.devSock != "" {
+		env = append(env, "TENON_DEV_SOCKET="+r.devSock)
+	}
+	return env
 }
 
 // exited reports an instance that stopped on its own.
