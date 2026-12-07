@@ -3,6 +3,8 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/smxgit/tenon/data"
@@ -88,7 +90,7 @@ func (q *Queue) insert(ctx context.Context, def *definition, args []byte, e enqu
 			return ErrDuplicate
 		}
 	}
-	q.db.AfterCommit(ctx, q.wakeup)
+	q.db.AfterCommit(ctx, func() { q.wakeup(def.queue) })
 	return nil
 }
 
@@ -102,4 +104,131 @@ func (q *Queue) ignore() (verb, suffix string) {
 		return "INSERT IGNORE INTO", ""
 	}
 	return "INSERT OR IGNORE INTO", ""
+}
+
+// maxError is the longest last_error stored: TEXT holds 64 KiB on MySQL.
+const maxError = 16 << 10
+
+func errorText(err error) string {
+	s := err.Error()
+	if len(s) > maxError {
+		s = s[:maxError]
+	}
+	return strings.ToValidUTF8(s, "")
+}
+
+// marks returns n placeholders separated by commas.
+func marks(n int) string { return strings.TrimSuffix(strings.Repeat("?, ", n), ", ") }
+
+// claim takes up to n due jobs of queue, among those this instance
+// defines, for instance.
+func (q *Queue) claim(ctx context.Context, queue string, n int, instance string) ([]row, error) {
+	names := q.names(queue)
+	if len(names) == 0 || n <= 0 {
+		return nil, nil
+	}
+	now := time.Now()
+	until := ms(now.Add(q.lockFor(queue)))
+	args := []any{queue, ms(now)}
+	for _, name := range names {
+		args = append(args, name)
+	}
+	pick := "FROM tenon_jobs WHERE queue = ? AND state = 'queued' AND run_at <= ? AND name IN (" + marks(len(names)) + ")" +
+		fmt.Sprintf(" ORDER BY run_at, id LIMIT %d", n)
+	if q.db.Dialect().Name() == "sqlite" {
+		return dataAll(ctx, q, "UPDATE tenon_jobs SET state = 'running', attempt = attempt + 1, locked_until = ?, locked_by = ?"+
+			" WHERE id IN (SELECT id "+pick+") RETURNING "+columns, append([]any{until, instance}, args...)...)
+	}
+	var out []row
+	err := q.db.Tx(ctx, func(ctx context.Context) error {
+		rows, err := dataAll(ctx, q, "SELECT "+columns+" "+pick+" FOR UPDATE SKIP LOCKED", args...)
+		if err != nil || len(rows) == 0 {
+			out = nil
+			return err
+		}
+		ids := []any{until, instance}
+		for _, r := range rows {
+			ids = append(ids, r.ID)
+		}
+		if _, err := q.db.Exec(ctx, "UPDATE tenon_jobs SET state = 'running', attempt = attempt + 1, locked_until = ?, locked_by = ?"+
+			" WHERE id IN ("+marks(len(rows))+")", ids...); err != nil {
+			return err
+		}
+		for i := range rows {
+			rows[i].Attempt++
+			rows[i].State = Running
+		}
+		out = rows
+		return nil
+	})
+	return out, err
+}
+
+func dataAll(ctx context.Context, q *Queue, query string, args ...any) ([]row, error) {
+	return data.All(ctx, q.db, scanRow, query, args...)
+}
+
+// releaseExpired returns to the queue the jobs whose claim expired: their
+// instance died or is stuck.
+func (q *Queue) releaseExpired(ctx context.Context, now time.Time) error {
+	_, err := q.db.Exec(ctx, "UPDATE tenon_jobs SET state = 'queued', locked_until = NULL, locked_by = NULL"+
+		" WHERE state = 'running' AND locked_until < ?", ms(now))
+	return err
+}
+
+// update records how a run of r ended, if instance still holds it.
+func (q *Queue) update(r row, instance, set string, args ...any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := q.db.Exec(ctx, "UPDATE tenon_jobs SET "+set+" WHERE id = ? AND locked_by = ? AND state = 'running'",
+		append(args, r.ID, instance)...)
+	return err
+}
+
+func (q *Queue) finish(r row, instance string, now time.Time) error {
+	return q.update(r, instance, "state = 'done', finished_at = ?, unique_key = NULL, locked_until = NULL", ms(now))
+}
+
+func (q *Queue) release(r row, instance string) error {
+	return q.update(r, instance, "state = 'queued', attempt = attempt - 1, locked_until = NULL, locked_by = NULL")
+}
+
+func (q *Queue) fail(r row, instance string, now time.Time, err error) error {
+	return q.update(r, instance, "state = 'failed', finished_at = ?, last_error = ?, unique_key = NULL, locked_until = NULL",
+		ms(now), errorText(err))
+}
+
+func (q *Queue) retry(r row, instance string, at time.Time, err error) error {
+	return q.update(r, instance, "state = 'queued', run_at = ?, last_error = ?, locked_until = NULL, locked_by = NULL",
+		ms(at), errorText(err))
+}
+
+// sweep deletes ended jobs past their retention, 1000 at a time.
+func (q *Queue) sweep(ctx context.Context, now time.Time) error {
+	for _, c := range []struct {
+		states string
+		keep   time.Duration
+	}{{"'done', 'cancelled'", q.cfg.Retention.Done}, {"'failed'", q.cfg.Retention.Failed}} {
+		for {
+			ids, err := data.All(ctx, q.db, func(r data.Row, id *any) error {
+				var n int64
+				err := r.Scan(&n)
+				*id = n
+				return err
+			}, "SELECT id FROM tenon_jobs WHERE state IN ("+c.states+") AND finished_at < ? LIMIT 1000", ms(now.Add(-c.keep)))
+			if err != nil {
+				return err
+			}
+			if len(ids) == 0 {
+				break
+			}
+			if _, err := q.db.Exec(ctx, "DELETE FROM tenon_jobs WHERE id IN ("+marks(len(ids))+")", ids...); err != nil {
+				return err
+			}
+			if len(ids) < 1000 {
+				break
+			}
+		}
+	}
+	return nil
 }

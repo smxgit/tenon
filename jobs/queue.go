@@ -69,7 +69,7 @@ type Queue struct {
 	mu      sync.Mutex
 	defs    map[string]*definition
 	started bool
-	wake    chan struct{}
+	w       *workers // set by Start
 }
 
 // NewQueue returns a queue of the jobs stored in db. A zero duration or
@@ -103,7 +103,7 @@ func NewQueue(db *data.DB, c Config, log *slog.Logger) (*Queue, error) {
 	if err != nil {
 		return nil, fmt.Errorf("jobs.timezone: %w", err)
 	}
-	return &Queue{db: db, cfg: c, log: log, loc: loc, defs: map[string]*definition{}, wake: make(chan struct{}, 1)}, nil
+	return &Queue{db: db, cfg: c, log: log, loc: loc, defs: map[string]*definition{}}, nil
 }
 
 // define records a job definition, or panics.
@@ -131,14 +131,6 @@ func (q *Queue) define(name string, opts []Option) *definition {
 	}
 	q.defs[name] = def
 	return def
-}
-
-// wakeup tells the fetch loops that a job was enqueued.
-func (q *Queue) wakeup() {
-	select {
-	case q.wake <- struct{}{}:
-	default:
-	}
 }
 
 // Filter selects jobs for List.

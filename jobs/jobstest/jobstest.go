@@ -5,14 +5,17 @@ package jobstest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/smxgit/tenon/data"
 	"github.com/smxgit/tenon/internal/jobschema"
 	"github.com/smxgit/tenon/jobs"
+	"github.com/smxgit/tenon/observe"
 )
 
 // Run runs the suite on db. Each test creates the jobs tables and drops
@@ -27,6 +30,16 @@ func Run(t *testing.T, db *data.DB) {
 		{"Unique", testUnique},
 		{"Check", testCheck},
 		{"Ops", testOps},
+		{"RunDone", testRunDone},
+		{"Drain", testDrain},
+		{"Retry", testRetry},
+		{"Panic", testPanic},
+		{"BadArgs", testBadArgs},
+		{"ExpiredLock", testExpiredLock},
+		{"StopMidJob", testStopMidJob},
+		{"TwoQueues", testTwoQueues},
+		{"Info", testInfo},
+		{"Retention", testRetention},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			up(t, db)
@@ -220,5 +233,307 @@ func testOps(t *testing.T, db *data.DB) {
 	}
 	if err := q.CancelJob(ctx, mail[0].ID); err == nil {
 		t.Error("cancelled twice")
+	}
+}
+
+// start starts q and stops it when the test ends.
+func start(t *testing.T, q *jobs.Queue) {
+	t.Helper()
+	if err := q.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		q.Stop(ctx)
+	})
+}
+
+// eventually polls cond for up to d.
+func eventually(t *testing.T, d time.Duration, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(d); !cond(); {
+		if time.Now().After(end) {
+			t.Fatalf("after %v: %s", d, what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func only(t *testing.T, q *jobs.Queue, name string) jobs.JobInfo {
+	t.Helper()
+	list, err := q.List(t.Context(), jobs.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []jobs.JobInfo
+	for _, j := range list {
+		if j.Name == name {
+			out = append(out, j)
+		}
+	}
+	if len(out) != 1 {
+		t.Fatalf("%d jobs %s, want 1: %+v", len(out), name, out)
+	}
+	return out[0]
+}
+
+func testRunDone(t *testing.T, db *data.DB) {
+	// An hour between polls: the job runs because Enqueue wakes the queue.
+	q := newQueue(t, db, func(c *jobs.Config) { c.Poll = time.Hour })
+	ran := make(chan int, 1)
+	j := jobs.Define(q, "done", func(_ context.Context, a Args) error { ran <- a.N; return nil })
+	start(t, q)
+	time.Sleep(50 * time.Millisecond) // the first poll has passed
+	if err := db.Tx(t.Context(), func(ctx context.Context) error { return j.Enqueue(ctx, Args{N: 5}, jobs.Unique("k")) }); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case n := <-ran:
+		if n != 5 {
+			t.Errorf("args N = %d", n)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the job did not run within 2s of its commit")
+	}
+	eventually(t, 2*time.Second, "job done", func() bool { return only(t, q, "done").State == jobs.Done })
+	if n := count(t, db, "unique_key IS NOT NULL"); n != 0 {
+		t.Errorf("unique key kept on a done job")
+	}
+	if got := only(t, q, "done"); got.Attempt != 1 || got.FinishedAt.IsZero() {
+		t.Errorf("done job %+v", got)
+	}
+}
+
+func testDrain(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, func(c *jobs.Config) { c.Enabled = false })
+	var mu sync.Mutex
+	var seen []int
+	var j *jobs.Job[Args]
+	j = jobs.Define(q, "drain", func(ctx context.Context, a Args) error {
+		mu.Lock()
+		seen = append(seen, a.N)
+		mu.Unlock()
+		if a.N == 1 {
+			return j.Enqueue(ctx, Args{N: 10})
+		}
+		return nil
+	})
+	ctx := t.Context()
+	for n := 1; n <= 3; n++ {
+		if err := j.Enqueue(ctx, Args{N: n}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := j.Enqueue(ctx, Args{N: 99}, jobs.In(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(len(seen)) != "4" || count(t, db, "state = 'done'") != 4 || count(t, db, "state = 'queued'") != 1 {
+		t.Errorf("drained %v; %d done, %d queued", seen, count(t, db, "state = 'done'"), count(t, db, "state = 'queued'"))
+	}
+}
+
+var errBoom = errors.New("boom")
+
+func testRetry(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, func(c *jobs.Config) { c.Backoff.Base = 10 * time.Second })
+	ctx := t.Context()
+	plain := jobs.Define(q, "plain", func(context.Context, Args) error { return errBoom })
+	in := jobs.Define(q, "retry-in", func(context.Context, Args) error { return jobs.RetryIn(time.Second, errBoom) })
+	cancel := jobs.Define(q, "cancel", func(context.Context, Args) error { return jobs.Cancel(errBoom) })
+	two := jobs.Define(q, "two", func(context.Context, Args) error { return jobs.RetryIn(time.Millisecond, errBoom) }, jobs.MaxAttempts(2))
+	for _, j := range []*jobs.Job[Args]{plain, in, cancel, two} {
+		if err := j.Enqueue(ctx, Args{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := q.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	p := only(t, q, "plain")
+	if p.State != jobs.Queued || p.Attempt != 1 || p.LastError != "boom" || !near(p.RunAt, now.Add(10*time.Second), 2*time.Second) {
+		t.Errorf("plain after a failure: %+v (now %v)", p, now)
+	}
+	if r := only(t, q, "retry-in"); r.State != jobs.Queued || !near(r.RunAt, now.Add(time.Second), 900*time.Millisecond) {
+		t.Errorf("RetryIn: %+v", r)
+	}
+	if c := only(t, q, "cancel"); c.State != jobs.Failed || c.Attempt != 1 || c.FinishedAt.IsZero() {
+		t.Errorf("Cancel: %+v", c)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if err := q.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if tw := only(t, q, "two"); tw.State != jobs.Failed || tw.Attempt != 2 {
+		t.Errorf("after max attempts: %+v", tw)
+	}
+}
+
+func testPanic(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	j := jobs.Define(q, "panics", func(context.Context, Args) error { panic("kaboom") }, jobs.MaxAttempts(1))
+	ok := jobs.Define(q, "after", noop)
+	ctx := t.Context()
+	j.Enqueue(ctx, Args{})
+	ok.Enqueue(ctx, Args{})
+	if err := q.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p := only(t, q, "panics")
+	if p.State != jobs.Failed || !strings.Contains(p.LastError, "panic: kaboom") || !strings.Contains(p.LastError, ".go:") {
+		t.Errorf("panic: %+v", p)
+	}
+	if only(t, q, "after").State != jobs.Done {
+		t.Error("the queue stopped after a panic")
+	}
+}
+
+func testBadArgs(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	j := jobs.Define(q, "bad-args", noop)
+	ctx := t.Context()
+	j.Enqueue(ctx, Args{N: 1})
+	if _, err := db.Exec(ctx, `UPDATE tenon_jobs SET args = '{"N":"not a number"}'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if b := only(t, q, "bad-args"); b.State != jobs.Failed || b.Attempt != 1 || !strings.Contains(b.LastError, "decode") {
+		t.Errorf("bad args: %+v", b)
+	}
+}
+
+func testExpiredLock(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, func(c *jobs.Config) { c.Poll = 20 * time.Millisecond })
+	j := jobs.Define(q, "stuck", noop)
+	ctx := t.Context()
+	j.Enqueue(ctx, Args{})
+	past := time.Now().Add(-time.Minute).UnixMilli()
+	if _, err := db.Exec(ctx, "UPDATE tenon_jobs SET state = 'running', attempt = 1, locked_until = ?, locked_by = 'dead'", past); err != nil {
+		t.Fatal(err)
+	}
+	start(t, q)
+	eventually(t, 3*time.Second, "the stuck job runs", func() bool { return only(t, q, "stuck").State == jobs.Done })
+	if a := only(t, q, "stuck").Attempt; a != 2 {
+		t.Errorf("attempt %d, want 2", a)
+	}
+}
+
+func testStopMidJob(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	running := make(chan struct{})
+	var cancelled bool
+	j := jobs.Define(q, "slow", func(ctx context.Context, _ Args) error {
+		close(running)
+		<-ctx.Done()
+		cancelled = true
+		return ctx.Err()
+	})
+	if err := q.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	j.Enqueue(t.Context(), Args{})
+	select {
+	case <-running:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the job did not start")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	q.Stop(ctx)
+	s := only(t, q, "slow")
+	if !cancelled || s.State != jobs.Queued || s.Attempt != 0 {
+		t.Errorf("after Stop: cancelled %v, %+v", cancelled, s)
+	}
+}
+
+func testTwoQueues(t *testing.T, db *data.DB) {
+	const total = 1000
+	var mu sync.Mutex
+	runs := map[int]int{}
+	define := func() (*jobs.Queue, *jobs.Job[Args]) {
+		q := newQueue(t, db, func(c *jobs.Config) { c.Queues = map[string]int{"default": 4}; c.Poll = 20 * time.Millisecond })
+		return q, jobs.Define(q, "count", func(_ context.Context, a Args) error {
+			mu.Lock()
+			runs[a.N]++
+			mu.Unlock()
+			return nil
+		})
+	}
+	q1, j := define()
+	q2, _ := define()
+	ctx := t.Context()
+	if err := db.Tx(ctx, func(ctx context.Context) error {
+		for n := range total {
+			if err := j.Enqueue(ctx, Args{N: n}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	start(t, q1)
+	start(t, q2)
+	eventually(t, 60*time.Second, "1000 jobs done", func() bool { return count(t, db, "state = 'done'") == total })
+	mu.Lock()
+	defer mu.Unlock()
+	for n := range total {
+		if runs[n] != 1 {
+			t.Fatalf("job %d ran %d times", n, runs[n])
+		}
+	}
+}
+
+func testInfo(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	var info jobs.JobInfo
+	var deadline time.Duration
+	var trace observe.Trace
+	j := jobs.Define(q, "info", func(ctx context.Context, _ Args) error {
+		info, _ = jobs.Info(ctx)
+		d, _ := ctx.Deadline()
+		deadline = time.Until(d)
+		trace, _ = observe.TraceFrom(ctx)
+		return nil
+	}, jobs.Timeout(time.Minute))
+	tr := observe.Trace{TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "00f067aa0ba902b7", Sampled: true}
+	if err := j.Enqueue(observe.WithTrace(t.Context(), tr), Args{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Drain(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if info.Name != "info" || info.Attempt != 1 || info.ID == 0 {
+		t.Errorf("Info = %+v", info)
+	}
+	if deadline < 50*time.Second || deadline > time.Minute {
+		t.Errorf("deadline in %v, want about 1m", deadline)
+	}
+	if trace != tr {
+		t.Errorf("trace %+v, want %+v", trace, tr)
+	}
+}
+
+func testRetention(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, func(c *jobs.Config) { c.Retention.Done = time.Millisecond; c.Poll = 20 * time.Millisecond })
+	done := jobs.Define(q, "old-done", noop)
+	fail := jobs.Define(q, "old-failed", func(context.Context, Args) error { return jobs.Cancel(errBoom) })
+	ctx := t.Context()
+	done.Enqueue(ctx, Args{})
+	fail.Enqueue(ctx, Args{})
+	if err := q.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(10 * time.Millisecond)
+	start(t, q)
+	eventually(t, 3*time.Second, "the done job deleted", func() bool { return count(t, db, "name = 'old-done'") == 0 })
+	if n := count(t, db, "name = 'old-failed'"); n != 1 {
+		t.Errorf("a failed job within its retention was deleted")
 	}
 }
