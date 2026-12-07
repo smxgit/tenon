@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"github.com/smxgit/tenon/internal/devmail"
 	"html/template"
 	"net/http"
 	"strings"
@@ -12,7 +13,7 @@ import (
 )
 
 // pageNames are the pages, each templates/<name>.html in the layout.
-var pageNames = []string{"overview", "routes", "config", "database", "modules", "module", "audit", "tests", "cover"}
+var pageNames = []string{"overview", "routes", "config", "database", "modules", "module", "audit", "tests", "cover", "mail", "message", "preview"}
 
 func parsePages() map[string]*template.Template {
 	funcs := template.FuncMap{"badge": badge}
@@ -47,6 +48,13 @@ func (u *UI) routes() *http.ServeMux {
 	mux.HandleFunc("GET /_tenon/tests", u.testsPage)
 	mux.HandleFunc("POST /_tenon/tests/run", u.runAll)
 	mux.HandleFunc("GET /_tenon/tests/cover", u.coverPage)
+	mux.HandleFunc("GET /_tenon/mail", u.mailPage)
+	mux.HandleFunc("POST /_tenon/mail/clear", u.clearMail)
+	mux.HandleFunc("GET /_tenon/mail/preview/{name}", u.previewPage)
+	mux.HandleFunc("GET /_tenon/mail/preview/{name}/html", u.previewHTML)
+	mux.HandleFunc("GET /_tenon/mail/msg/{id}", u.messagePage)
+	mux.HandleFunc("GET /_tenon/mail/msg/{id}/html", u.messageHTML)
+	mux.HandleFunc("GET /_tenon/mail/msg/{id}/att/{n}", u.attachment)
 	mux.HandleFunc("GET /_tenon/modules", u.modulesPage)
 	mux.HandleFunc("GET /_tenon/modules/{name}", u.modulePage)
 	mux.HandleFunc("GET /_tenon/audit", u.auditPage)
@@ -68,6 +76,8 @@ type view struct {
 	// TestsBadge and TestsClass are the tests badge, "" for none.
 	TestsBadge, TestsClass string
 	Token                  string
+	// Mail shows Mail in the nav.
+	Mail bool
 	// Stale is set when the application did not answer and the page shows
 	// older data, from StaleAt; Down when there is nothing to show.
 	Stale   bool
@@ -80,7 +90,7 @@ type view struct {
 
 func (u *UI) view(nav, title string) *view {
 	badge, class := u.testBadge()
-	return &view{TestsBadge: badge, TestsClass: class, Title: title, Nav: nav, Name: u.o.Name, Profile: u.o.Profile, Addr: "localhost:" + u.port, Build: u.buildState(), Token: u.token}
+	return &view{Mail: nav == "mail" || u.mailShown(), TestsBadge: badge, TestsClass: class, Title: title, Nav: nav, Name: u.o.Name, Profile: u.o.Profile, Addr: "localhost:" + u.port, Build: u.buildState(), Token: u.token}
 }
 
 // use decodes f into v and records on the view how fresh it is. It
@@ -160,6 +170,8 @@ func (u *UI) overview(w http.ResponseWriter, r *http.Request) {
 		NoDatabase            bool
 		Modules               []string
 		Tests                 string // summary, "" when unknown or off
+		Mail                  []devmail.Message
+		MailShown             bool
 	}
 	okR := v.use(u.cache.get(r.Context(), "routes"), &routes)
 	okC := v.use(u.cache.get(r.Context(), "config"), &entries)
@@ -170,6 +182,8 @@ func (u *UI) overview(w http.ResponseWriter, r *http.Request) {
 		if res, s := u.merged(); !s.Off && len(res.Packages) > 0 {
 			o.Tests = res.Summary()
 		}
+		o.Mail, o.MailShown = u.inbox.List(), v.Mail
+		o.Mail = o.Mail[:min(len(o.Mail), 3)]
 		v.Data = o
 	}
 	u.render(w, "overview", v)

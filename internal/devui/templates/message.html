@@ -1,0 +1,29 @@
+{{define "content"}}
+{{with .Data}}
+<p><a href="/_tenon/mail">← Mail</a></p>
+{{with .Msg.Err}}<p class="banner fail">{{.}}</p>{{end}}
+<table class="headers">
+<tbody>
+<tr><th>Envelope from</th><td class="code">{{.Msg.From}}</td></tr>
+<tr><th>Envelope to</th><td class="code">{{range $i, $t := .Msg.To}}{{if $i}}, {{end}}{{$t}}{{end}}</td></tr>
+{{range .Msg.Header}}<tr><th>{{.Name}}</th><td class="code">{{.Value}}</td></tr>{{end}}
+</tbody>
+</table>
+{{if .Msg.HTML}}
+<div class="row">
+  <h2>HTML</h2>
+  <a href="/_tenon/mail/msg/{{.Msg.ID}}" {{if not .Phone}}aria-current="page"{{end}}>Desktop</a>
+  <a href="/_tenon/mail/msg/{{.Msg.ID}}?w=phone" {{if .Phone}}aria-current="page"{{end}}>Phone</a>
+</div>
+<iframe sandbox src="/_tenon/mail/msg/{{.Msg.ID}}/html" width="{{.Width}}" height="700" class="mail" title="HTML part"></iframe>
+{{end}}
+{{if .Msg.Text}}<h2>Text</h2>
+<pre>{{.Msg.Text}}</pre>{{end}}
+{{with .Msg.Attachments}}<h2>Attachments</h2>
+<ul class="list">
+{{range $i, $a := .}}<li><a href="/_tenon/mail/msg/{{$.Data.Msg.ID}}/att/{{$i}}">{{$a.Name}}</a> <span class="origin">{{$a.ContentType}}, {{$a.Size}} bytes</span></li>{{end}}
+</ul>{{end}}
+{{if .Msg.Err}}<h2>Raw message</h2>
+<pre>{{.Raw}}</pre>{{end}}
+{{end}}
+{{end}}

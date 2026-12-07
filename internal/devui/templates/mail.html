@@ -1,0 +1,33 @@
+{{define "content"}}
+{{with .Data}}
+<section>
+<div class="row">
+  <h2>Inbox</h2>
+  {{if .Messages}}<form method="post" action="/_tenon/mail/clear"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Clear</button></form>{{end}}
+</div>
+{{if .Messages}}
+<table>
+<thead><tr><th>Subject</th><th>From</th><th>To</th><th>Received</th></tr></thead>
+<tbody>
+{{range .Messages}}<tr>
+  <td><a href="/_tenon/mail/msg/{{.ID}}">{{or .Subject "(no subject)"}}</a>{{if .Err}} <span class="chip st-fail">unreadable</span>{{end}}{{with .Attachments}} <span class="origin">· {{len .}} attachment{{if ne (len .) 1}}s{{end}}</span>{{end}}</td>
+  <td class="code">{{.From}}</td>
+  <td class="code">{{range $i, $t := .To}}{{if $i}}, {{end}}{{$t}}{{end}}</td>
+  <td class="origin">{{.At.Format "15:04:05"}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{else}}
+<p>No e-mail yet. Under <code class="code">tenon dev</code>, every message the application sends appears here instead of leaving.</p>
+{{end}}
+</section>
+{{with .Previews}}
+<section>
+<h2>Templates</h2>
+<ul class="list">
+{{range .}}<li><a href="/_tenon/mail/preview/{{.Name}}">{{.Name}}</a></li>{{end}}
+</ul>
+</section>
+{{end}}
+{{end}}
+{{end}}

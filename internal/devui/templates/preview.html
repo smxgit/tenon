@@ -1,0 +1,17 @@
+{{define "content"}}
+{{with .Data}}
+<p><a href="/_tenon/mail">← Mail</a> · rendered with <code class="code">mail/{{.Name}}.sample.json</code></p>
+{{with .P.Error}}<p class="banner fail">{{.}}</p>{{end}}
+{{if .P.HTML}}
+<p><strong>Subject:</strong> {{.P.Subject}}</p>
+<div class="row">
+  <h2>HTML</h2>
+  <a href="/_tenon/mail/preview/{{.Name}}" {{if not .Phone}}aria-current="page"{{end}}>Desktop</a>
+  <a href="/_tenon/mail/preview/{{.Name}}?w=phone" {{if .Phone}}aria-current="page"{{end}}>Phone</a>
+</div>
+<iframe sandbox src="/_tenon/mail/preview/{{.Name}}/html" width="{{.Width}}" height="700" class="mail" title="HTML part"></iframe>
+{{end}}
+{{if .P.Text}}<h2>Text</h2>
+<pre>{{.P.Text}}</pre>{{end}}
+{{end}}
+{{end}}

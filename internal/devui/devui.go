@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/smxgit/tenon/internal/devmail"
 	"github.com/smxgit/tenon/internal/devtest"
 )
 
@@ -73,6 +74,7 @@ type UI struct {
 	build   *BuildState
 	clients map[chan struct{}]struct{}
 	tests   TestState
+	inbox   devmail.Inbox
 	known   map[string]devtest.Package // latest result of each package
 	lastRun *devtest.Result
 
