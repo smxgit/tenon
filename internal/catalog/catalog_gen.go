@@ -543,7 +543,7 @@ var entries = []Entry{
 				Doc:     "Text is the color of the text, as #rrggbb.",
 			},
 		},
-		Example: "// Send a message from the template mail/welcome.html, with its data. The\n// mailer comes from the wiring function: a.Need[*mail.Mailer]().\nvar mailer *mail.Mailer\t// a.Need[*mail.Mailer]()\n\nerr := mailer.Send(context.Background(), mail.Message{\n\tTo:\t\t[]string{\"zoe@example.com\"},\n\tTemplate:\t\"welcome\",\n\tData:\t\tmap[string]any{\"Name\": \"Zoë\", \"URL\": \"https://example.com/confirm\"},\n})\nif err != nil {\n\n}\n",
+		Example: "// Send a message from the template mail/welcome.html, with its data. The\n// mailer comes from the wiring function: a.Need[*mail.Mailer]().\nvar mailer *mail.Mailer\t// a.Need[*mail.Mailer]()\n\ndata := map[string]any{\"Name\": \"Zoë\", \"ConfirmURL\": \"https://example.com/confirm\"}\nerr := mailer.Send(context.Background(), mail.Message{To: []string{\"zoe@example.com\"}, Template: \"welcome\", Data: data})\nif err != nil {\n\tlog.Printf(\"welcome e-mail: %v\", err)\n}\n",
 	},
 	{
 		Name:        "log",

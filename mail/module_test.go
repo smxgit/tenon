@@ -40,7 +40,6 @@ func install(t *testing.T, yaml string, profile string, before func(a *tenon.App
 
 func TestModuleConfig(t *testing.T) {
 	for _, c := range []struct{ name, yaml, want string }{
-		{"no host", "mail:\n  from: shop@example.com\n", "mail.smtp.host"},
 		{"no from", "mail:\n  smtp:\n    host: smtp.example.com\n", "mail.from"},
 		{"bad from", "mail:\n  from: not an address\n  smtp:\n    host: smtp.example.com\n", "mail.from"},
 		{"bad tls", "mail:\n  from: shop@example.com\n  smtp:\n    host: smtp.example.com\n    tls: maybe\n", "mail.smtp.tls"},
@@ -85,5 +84,23 @@ func TestCaptureInsteadOfSMTP(t *testing.T) {
 	}
 	if !bytes.Contains(raw, []byte("Subject: =?utf-8?q?Welcome,_Zo=C3=AB?=")) || !bytes.Contains(raw, []byte("MIME-Version: 1.0")) {
 		t.Errorf("raw:\n%s", raw)
+	}
+}
+
+// In the dev profile, without tenon dev and without a host (an
+// application's own tests, a plain go run), the application starts; only
+// Send fails, naming the key. Elsewhere the host is required at startup.
+func TestNoHost(t *testing.T) {
+	m, err := install(t, serverYAML+"mail:\n  from: shop@example.com\n", "dev", nil)
+	if err != nil || m == nil {
+		t.Fatalf("dev without host: %v", err)
+	}
+	err = m.Send(context.Background(), mail.Message{To: []string{"zoe@example.com"}, Template: "welcome", Data: map[string]any{"Name": "Z"}})
+	if err == nil || !strings.Contains(err.Error(), "mail.smtp.host") {
+		t.Errorf("Send without host: %v", err)
+	}
+	_, err = install(t, "server:\n  addr: 127.0.0.1:0\n  tls:\n    mode: off\n  trusted-proxies: [10.0.0.0/8]\nmanagement:\n  addr: 127.0.0.1:0\nmail:\n  from: shop@example.com\n", "prod", nil)
+	if err == nil || !strings.Contains(err.Error(), "mail.smtp.host") {
+		t.Errorf("prod without host: %v", err)
 	}
 }

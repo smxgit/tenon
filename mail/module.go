@@ -63,7 +63,9 @@ func (mod module) Install(a *tenon.App) error {
 	default:
 		return fmt.Errorf("mail.smtp.tls: %q is not starttls, tls or none", c.SMTP.TLS)
 	}
-	if capture == nil && c.SMTP.Host == "" {
+	// The dev profile starts without a host, for the application's own
+	// tests and a plain go run: only Send fails.
+	if capture == nil && c.SMTP.Host == "" && !a.Config().Active("dev") {
 		return fmt.Errorf("mail.smtp.host is required: the SMTP server that sends (tenon dev captures messages instead)")
 	}
 	if c.Theme.Name == "" {

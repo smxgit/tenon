@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
 	"net/smtp"
+	"os"
 	"strconv"
 	"time"
 )

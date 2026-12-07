@@ -68,6 +68,9 @@ func (m *Mailer) Send(ctx context.Context, msg Message) error {
 	if m.capture != nil {
 		return m.capture(ctx, m.fromAddr, rcpt, raw)
 	}
+	if m.smtp.Host == "" {
+		return errors.New("mail: not sent: mail.smtp.host is not set (tenon dev captures messages instead)")
+	}
 	return m.sendSMTP(ctx, rcpt, raw)
 }
 

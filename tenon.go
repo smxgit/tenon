@@ -581,7 +581,9 @@ func describeDoctor(w io.Writer, cfg *config.Config, missing []string, unknown [
 func runWire(wire func(a *App) error, a *App) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			err = fmt.Errorf("wiring: %v", r)
+			// A failed Install often causes the panic, as Need of what it
+			// should have provided: keep its error, which says why.
+			err = fmt.Errorf("wiring: %w", errors.Join(append(slices.Clone(a.installErrs), fmt.Errorf("%v", r))...))
 		}
 	}()
 	err = errors.Join(append([]error{wire(a)}, a.installErrs...)...)
