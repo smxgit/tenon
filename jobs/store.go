@@ -73,8 +73,13 @@ func (q *Queue) insert(ctx context.Context, def *definition, args []byte, e enqu
 	}
 	var unique any
 	verb, suffix := "INSERT INTO", ""
-	if e.unique != "" {
+	switch {
+	case e.key != "":
+		unique = e.key
+	case e.unique != "":
 		unique = def.name + ":" + e.unique
+	}
+	if unique != nil {
 		verb, suffix = q.ignore()
 	}
 	res, err := q.db.Exec(ctx, verb+" tenon_jobs (name, queue, args, state, attempt, max_attempts, run_at, unique_key, last_error, traceparent, created_at)"+

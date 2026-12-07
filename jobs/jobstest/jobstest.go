@@ -40,6 +40,11 @@ func Run(t *testing.T, db *data.DB) {
 		{"TwoQueues", testTwoQueues},
 		{"Info", testInfo},
 		{"Retention", testRetention},
+		{"ScheduleFirstStart", testScheduleFirstStart},
+		{"ScheduleTick", testScheduleTick},
+		{"ScheduleTwoInstances", testScheduleTwoInstances},
+		{"ScheduleCatchUp", testScheduleCatchUp},
+		{"RunSchedule", testRunSchedule},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			up(t, db)
@@ -535,5 +540,116 @@ func testRetention(t *testing.T, db *data.DB) {
 	eventually(t, 3*time.Second, "the done job deleted", func() bool { return count(t, db, "name = 'old-done'") == 0 })
 	if n := count(t, db, "name = 'old-failed'"); n != 1 {
 		t.Errorf("a failed job within its retention was deleted")
+	}
+}
+
+func nothing(context.Context) error { return nil }
+
+func at(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func lastSlot(t *testing.T, db *data.DB, name string) time.Time {
+	t.Helper()
+	var n int64
+	if err := db.QueryRow(t.Context(), "SELECT last_slot FROM tenon_schedules WHERE name = ?", name).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return time.UnixMilli(n).UTC()
+}
+
+func testScheduleFirstStart(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	jobs.Schedule(q, "nightly", "0 3 * * *", nothing)
+	if err := q.Tick(t.Context(), at("2027-01-01T10:02:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastSlot(t, db, "nightly"); !got.Equal(at("2027-01-01T03:00:00Z")) {
+		t.Errorf("last slot %v, want the current one, 03:00", got)
+	}
+	if n := count(t, db, "1 = 1"); n != 0 {
+		t.Errorf("%d jobs on first start, want 0: the first run is the next slot", n)
+	}
+}
+
+func testScheduleTick(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	jobs.Schedule(q, "every5", "*/5 * * * *", nothing)
+	ctx := t.Context()
+	for _, now := range []string{"2027-01-01T10:02:00Z", "2027-01-01T10:06:00Z", "2027-01-01T10:07:00Z"} {
+		if err := q.Tick(ctx, at(now)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, db, "unique_key = ?", "schedule:every5:2027-01-01T10:05:00Z"); n != 1 || count(t, db, "1 = 1") != 1 {
+		t.Errorf("slot jobs: %d with the slot key, %d in all; want 1 and 1", n, count(t, db, "1 = 1"))
+	}
+	if got := lastSlot(t, db, "every5"); !got.Equal(at("2027-01-01T10:05:00Z")) {
+		t.Errorf("last slot %v", got)
+	}
+}
+
+func testScheduleTwoInstances(t *testing.T, db *data.DB) {
+	q1, q2 := newQueue(t, db, nil), newQueue(t, db, nil)
+	jobs.Schedule(q1, "shared", "*/5 * * * *", nothing)
+	jobs.Schedule(q2, "shared", "*/5 * * * *", nothing)
+	ctx := t.Context()
+	if err := q1.Tick(ctx, at("2027-01-01T10:02:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for _, q := range []*jobs.Queue{q1, q2, q1, q2} {
+		wg.Go(func() {
+			if err := q.Tick(ctx, at("2027-01-01T10:06:00Z")); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := count(t, db, "name = 'shared'"); n != 1 {
+		t.Errorf("%d jobs for one slot, want 1", n)
+	}
+}
+
+func testScheduleCatchUp(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	jobs.Schedule(q, "catch-up", "*/5 * * * *", nothing)
+	ctx := t.Context()
+	q.Tick(ctx, at("2027-01-01T10:02:00Z"))
+	// All instances were down from 10:02 to 10:21: three slots missed.
+	q2 := newQueue(t, db, nil)
+	jobs.Schedule(q2, "catch-up", "*/5 * * * *", nothing)
+	if err := q2.Tick(ctx, at("2027-01-01T10:21:00Z")); err != nil {
+		t.Fatal(err)
+	}
+	if n, k := count(t, db, "1 = 1"), count(t, db, "unique_key = ?", "schedule:catch-up:2027-01-01T10:20:00Z"); n != 1 || k != 1 {
+		t.Errorf("%d jobs (%d for 10:20), want one, for the latest slot", n, k)
+	}
+}
+
+func testRunSchedule(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	jobs.Schedule(q, "manual", "0 3 * * *", nothing)
+	ctx := t.Context()
+	q.Tick(ctx, at("2027-01-01T10:02:00Z"))
+	if err := q.RunSchedule(ctx, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, db, "name = 'manual' AND unique_key IS NULL"); n != 1 {
+		t.Errorf("%d jobs, want 1 without a unique key", n)
+	}
+	if got := lastSlot(t, db, "manual"); !got.Equal(at("2027-01-01T03:00:00Z")) {
+		t.Errorf("RunSchedule moved the last slot to %v", got)
+	}
+	if err := q.RunSchedule(ctx, "unknown"); err == nil {
+		t.Error("RunSchedule of an unknown schedule succeeded")
+	}
+	infos, err := q.Schedules(ctx)
+	if err != nil || len(infos) != 1 || infos[0].Name != "manual" || infos[0].Spec != "0 3 * * *" || !infos[0].Last.Equal(at("2027-01-01T03:00:00Z")) || infos[0].Next.IsZero() {
+		t.Errorf("Schedules = %+v, %v", infos, err)
 	}
 }

@@ -70,6 +70,9 @@ type Queue struct {
 	defs    map[string]*definition
 	started bool
 	w       *workers // set by Start
+	// seen is the last slot Tick handled for each schedule, so that it
+	// goes to the database once per slot.
+	seen map[string]time.Time
 }
 
 // NewQueue returns a queue of the jobs stored in db. A zero duration or
@@ -103,7 +106,7 @@ func NewQueue(db *data.DB, c Config, log *slog.Logger) (*Queue, error) {
 	if err != nil {
 		return nil, fmt.Errorf("jobs.timezone: %w", err)
 	}
-	return &Queue{db: db, cfg: c, log: log, loc: loc, defs: map[string]*definition{}}, nil
+	return &Queue{db: db, cfg: c, log: log, loc: loc, defs: map[string]*definition{}, seen: map[string]time.Time{}}, nil
 }
 
 // define records a job definition, or panics.

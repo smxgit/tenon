@@ -220,6 +220,9 @@ func (q *Queue) maintain() {
 		if err := q.releaseExpired(w.jobCtx, now); err != nil {
 			q.log.Error("jobs: release expired claims", "err", err)
 		}
+		if err := q.Tick(w.jobCtx, now); err != nil {
+			q.log.Error("jobs: schedules", "err", err)
+		}
 		if now.Sub(w.lastSweep) >= time.Minute {
 			w.lastSweep = now
 			if err := q.sweep(w.jobCtx, now); err != nil {

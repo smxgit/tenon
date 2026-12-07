@@ -63,3 +63,13 @@ func TestNewQueueConfig(t *testing.T) {
 		t.Errorf("defaults not applied: %+v", q.cfg)
 	}
 }
+
+func TestScheduleBadSpec(t *testing.T) {
+	q := testQueue(t)
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(r.(string), "nightly") {
+			t.Errorf("panic %v, want one naming the schedule", r)
+		}
+	}()
+	Schedule(q, "nightly", "61 * * * *", func(context.Context) error { return nil })
+}

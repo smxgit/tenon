@@ -71,6 +71,8 @@ type enqueue struct {
 	at     time.Time
 	delay  time.Duration
 	unique string
+	// key is a unique key used as is, for schedule slots.
+	key string
 }
 
 // EnqueueOption changes one Enqueue.
