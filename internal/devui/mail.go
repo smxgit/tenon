@@ -27,7 +27,7 @@ func (u *UI) AddMail(m devmail.Message) {
 // mailShown reports whether the nav shows Mail: the mail module is
 // installed, or e-mail was captured.
 func (u *UI) mailShown() bool {
-	if len(u.inbox.List()) > 0 {
+	if u.inbox.Len() > 0 {
 		return true
 	}
 	installed, _ := u.installed()

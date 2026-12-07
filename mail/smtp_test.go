@@ -269,3 +269,26 @@ func TestDefaultPort(t *testing.T) {
 		}
 	}
 }
+
+// Send checks every header before anything leaves: a line break in any
+// address or in the subject is an error, and the capture never runs.
+func TestSendRefusesInjection(t *testing.T) {
+	m := &Mailer{from: "Shop <shop@example.com>", fromAddr: "shop@example.com", templates: testTemplates(t)}
+	m.capture = func(context.Context, string, []string, []byte) error {
+		t.Error("captured a message with a line break in a header")
+		return nil
+	}
+	for _, bad := range []Message{
+		{To: []string{"Zoë\r\nBcc: x@evil.test <zoe@example.com>"}, Subject: "s", Text: "t"},
+		{To: []string{"zoe@example.com"}, Cc: []string{"a@b.com\nX: y"}, Subject: "s", Text: "t"},
+		{To: []string{"zoe@example.com"}, Bcc: []string{"a@b.com\r"}, Subject: "s", Text: "t"},
+		{To: []string{"zoe@example.com"}, ReplyTo: "a@b.com\r\nX: y", Subject: "s", Text: "t"},
+		{To: []string{"zoe@example.com"}, Subject: "s\r\nBcc: x@evil.test", Text: "t"},
+		{To: []string{"zoe@example.com"}, Subject: "s", Text: "t", Attachments: []Attachment{{Name: "a\r\n.pdf", Data: []byte("x")}}},
+		{To: []string{"zoe@example.com"}, Template: "welcome", Data: map[string]any{"Name": "Z\r\nBcc: x@evil.test", "URL": "u"}},
+	} {
+		if err := m.Send(context.Background(), bad); err == nil || !strings.Contains(err.Error(), "line break") {
+			t.Errorf("%+v: %v", bad, err)
+		}
+	}
+}

@@ -131,12 +131,18 @@ func tagName(tag string) (string, bool) {
 
 // skipUntilClose skips past the closing tag of name, or to the end.
 func skipUntilClose(s, name string) string {
-	i := strings.Index(asciiLower(s), "</"+name)
-	if i < 0 {
-		return ""
+	for i := 0; ; {
+		j := strings.Index(s[i:], "</")
+		if j < 0 {
+			return ""
+		}
+		i += j
+		if end := i + 2 + len(name); end <= len(s) && asciiLower(s[i+2:end]) == name {
+			_, rest := readTag(s[i:])
+			return rest
+		}
+		i += 2
 	}
-	_, rest := readTag(s[i:])
-	return rest
 }
 
 // attr returns the value of an attribute of a tag, "" if absent.

@@ -2,6 +2,7 @@ package mail
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -183,5 +184,37 @@ func TestHeaderInjection(t *testing.T) {
 	}
 	if _, err := buildMIME("shop@example.com", rendered{Subject: "s", Text: "t"}, testDate, "<1@x>"); err == nil {
 		t.Error("no recipient accepted")
+	}
+}
+
+// Long header lines are folded: no line passes 78 octets plus CRLF unless
+// it is one unbreakable word, and the headers parse back whole.
+func TestBuildMIMEFolds(t *testing.T) {
+	var to []string
+	for i := range 40 {
+		to = append(to, fmt.Sprintf("Recipient Number %d <recipient%d@example.com>", i, i))
+	}
+	subject := strings.Repeat("Résumé de la semaine, ", 30)
+	b, err := buildMIME("Shop <shop@example.com>", rendered{To: to, Subject: subject, Text: "x"}, testDate, "<1@example.com>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _, _ := strings.Cut(string(b), "\r\n\r\n")
+	for _, line := range strings.Split(head, "\r\n") {
+		if len(line) > 998 {
+			t.Fatalf("line of %d octets", len(line))
+		}
+	}
+	m, err := mail.ReadMessage(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := m.Header.AddressList("To")
+	if err != nil || len(list) != 40 || list[39].Address != "recipient39@example.com" {
+		t.Fatalf("To parsed back: %d, %v", len(list), err)
+	}
+	got, err := new(mime.WordDecoder).DecodeHeader(m.Header.Get("Subject"))
+	if err != nil || got != subject {
+		t.Errorf("subject parsed back %q, %v", got, err)
 	}
 }

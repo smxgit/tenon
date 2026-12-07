@@ -5,11 +5,12 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"github.com/smxgit/tenon/internal/devmail"
 	"html/template"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/smxgit/tenon/internal/devmail"
 )
 
 // pageNames are the pages, each templates/<name>.html in the layout.

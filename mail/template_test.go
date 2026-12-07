@@ -85,6 +85,10 @@ func TestLoadErrors(t *testing.T) {
 	if _, err := loadTemplates(broken, testTheme); err == nil || !strings.Contains(err.Error(), "broken.html") {
 		t.Errorf("broken template: %v", err)
 	}
+	orphan := fstest.MapFS{"welcom.txt": {Data: []byte("x")}}
+	if _, err := loadTemplates(orphan, testTheme); err == nil || !strings.Contains(err.Error(), "welcom.txt") {
+		t.Errorf("text without html: %v", err)
+	}
 	noSubject := fstest.MapFS{"a.html": {Data: []byte(`{{define "content"}}x{{end}}`)}}
 	if _, err := loadTemplates(noSubject, testTheme); err == nil || !strings.Contains(err.Error(), "subject") {
 		t.Errorf("no subject: %v", err)

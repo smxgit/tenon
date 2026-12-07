@@ -47,3 +47,19 @@ func TestInboxCaps(t *testing.T) {
 		t.Errorf("total cap: %d kept", len(list))
 	}
 }
+
+func TestInboxLen(t *testing.T) {
+	var in Inbox
+	if in.Len() != 0 {
+		t.Fatal("empty inbox has messages")
+	}
+	in.Add(Parse("a@x.test", []string{"b@y.test"}, []byte("Subject: s\r\n\r\nx")))
+	in.Add(Parse("a@x.test", []string{"b@y.test"}, []byte("Subject: t\r\n\r\nx")))
+	if in.Len() != 2 {
+		t.Errorf("Len = %d", in.Len())
+	}
+	in.Clear()
+	if in.Len() != 0 {
+		t.Errorf("Len after Clear = %d", in.Len())
+	}
+}

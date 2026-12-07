@@ -136,7 +136,8 @@ func buildMIME(from string, r rendered, date time.Time, msgID string) ([]byte, e
 	}
 	var out bytes.Buffer
 	for _, k := range order {
-		fmt.Fprintf(&out, "%s: %s\r\n", k, h.Get(k))
+		out.WriteString(fold(k + ": " + h.Get(k)))
+		out.WriteString("\r\n")
 	}
 	out.WriteString("\r\n")
 	out.Write(body.Bytes())
@@ -236,4 +237,31 @@ func writeBase64(w io.Writer, data []byte) {
 		enc = enc[76:]
 	}
 	io.WriteString(w, enc+"\r\n")
+}
+
+// fold breaks a header line at spaces so that no line passes 78 octets
+// (RFC 5322 section 2.2.3): a word longer than that stays whole, still
+// far under the 998-octet limit for the headers buildMIME writes.
+func fold(line string) string {
+	const width = 78
+	if len(line) <= width {
+		return line
+	}
+	var b strings.Builder
+	n := 0 // octets on the current line
+	for i, word := range strings.Split(line, " ") {
+		switch {
+		case i == 0:
+		case n+1+len(word) > width:
+			b.WriteString("\r\n")
+			n = 0
+			fallthrough
+		default:
+			b.WriteByte(' ')
+			n++
+		}
+		b.WriteString(word)
+		n += len(word)
+	}
+	return b.String()
 }

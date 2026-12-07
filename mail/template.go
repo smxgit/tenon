@@ -98,6 +98,11 @@ func loadTemplates(fsys fs.FS, theme themeConfig) (*templates, error) {
 			ts.text[strings.TrimSuffix(file, ext)] = t
 		}
 	}
+	for name := range ts.text {
+		if _, ok := ts.html[name]; !ok {
+			return nil, fmt.Errorf("mail: %s.txt has no %s.html: a text part belongs to an HTML template", name, name)
+		}
+	}
 	return ts, nil
 }
 

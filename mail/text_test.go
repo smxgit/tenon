@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -48,4 +49,18 @@ func FuzzTextFromHTML(f *testing.F) {
 			t.Errorf("more than one blank line in %q", out)
 		}
 	})
+}
+
+// Many style blocks take linear time: each close tag is found without
+// lowercasing the rest of the document.
+func TestTextFromHTMLManyStyles(t *testing.T) {
+	html := strings.Repeat("<STYLE>p{}</Style><p>x</p>", 20000)
+	start := time.Now()
+	got := textFromHTML(html)
+	if strings.Count(got, "x") != 20000 || strings.Contains(got, "p{}") {
+		t.Fatalf("text wrong: %.80q", got)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("took %v", d)
+	}
 }

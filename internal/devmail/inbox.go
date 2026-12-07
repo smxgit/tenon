@@ -42,8 +42,15 @@ func (in *Inbox) Add(m Message) Message {
 	return m
 }
 
+// Len returns the number of messages.
+func (in *Inbox) Len() int {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return len(in.msgs)
+}
+
 // List returns the messages, newest first, without their raw bytes, HTML
-// and attachment data.
+// or attachment data.
 func (in *Inbox) List() []Message {
 	in.mu.Lock()
 	defer in.mu.Unlock()
