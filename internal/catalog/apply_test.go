@@ -442,3 +442,32 @@ func TestApplyNeedsDatabase(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestApplyIgnore(t *testing.T) {
+	e := fake
+	e.Ignore = "/data/"
+	p := render(t, "")
+	r, err := Apply(p, ".", e, dbFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := change(t, r, ".gitignore")
+	if string(g.New) != string(p[".gitignore"])+"/data/\n" {
+		t.Errorf(".gitignore = %q", g.New)
+	}
+	p[".gitignore"] = []byte("/shop\n/data/\n")
+	r, _ = Apply(p, ".", e, dbFiles)
+	if slices.Contains(paths(r), ".gitignore") {
+		t.Errorf("/data/ added twice: %v", paths(r))
+	}
+	p[".gitignore"] = []byte("/shop")
+	r, _ = Apply(p, ".", e, dbFiles)
+	if g := change(t, r, ".gitignore"); string(g.New) != "/shop\n/data/\n" {
+		t.Errorf("no final newline: %q", g.New)
+	}
+	delete(p, ".gitignore")
+	r, _ = Apply(p, ".", e, dbFiles)
+	if g := change(t, r, ".gitignore"); string(g.New) != "/data/\n" {
+		t.Errorf("no .gitignore: %q", g.New)
+	}
+}

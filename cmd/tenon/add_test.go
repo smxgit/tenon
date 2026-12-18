@@ -254,3 +254,27 @@ func TestAddJobs(t *testing.T) {
 		t.Errorf("without a database: %v\n%s", err, out)
 	}
 }
+
+func TestAddFiles(t *testing.T) {
+	dir := newApp(t, false)
+	out, err := runAdd(t, "", "--yes", "--dir", dir, "files")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"+\ta.Install(files.Module())", "+++ .gitignore", "+/data/", "mount a volume on files.dir"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	ignore, _ := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if strings.Count(string(ignore), "/data/") != 1 {
+		t.Errorf(".gitignore:\n%s", ignore)
+	}
+	out, err = runAdd(t, "", "--yes", "--dir", dir, "files")
+	if err != nil || !strings.Contains(out, "already installed") {
+		t.Errorf("second add: %v\n%s", err, out)
+	}
+	if again, _ := os.ReadFile(filepath.Join(dir, ".gitignore")); string(again) != string(ignore) {
+		t.Errorf(".gitignore changed:\n%s", again)
+	}
+}

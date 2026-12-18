@@ -118,7 +118,7 @@ func (g *generator) load(dir string, withTypes bool) (*loaded, error) {
 }
 
 func (g *generator) entry(s source) (Entry, error) {
-	e := Entry{Name: s.Name, Category: s.Category, Module: s.Module, Wiring: s.Wiring}
+	e := Entry{Name: s.Name, Category: s.Category, Module: s.Module, Wiring: s.Wiring, Ignore: s.Ignore, Note: s.Note}
 	l, err := g.load(s.Dir, false)
 	if err != nil {
 		return e, err
@@ -433,5 +433,7 @@ func writeEntry(b *bytes.Buffer, e Entry) {
 		b.WriteString("},\n")
 	}
 	str("Example", e.Example)
+	str("Ignore", e.Ignore)
+	str("Note", e.Note)
 	b.WriteString("},\n")
 }

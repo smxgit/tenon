@@ -277,7 +277,29 @@ func Apply(p Project, mainPkg string, e Entry, files map[string][]byte) (Result,
 	if c, ok := yamlChange(p, path.Join(ps.dir, ConfigFile), e); ok {
 		r.Changes = append(r.Changes, c)
 	}
+	if c, ok := ignoreChange(p, e); ok {
+		r.Changes = append(r.Changes, c)
+	}
 	return r, nil
+}
+
+// ignoreChange appends e.Ignore to the .gitignore at the module root, or
+// creates it, unless the line is there.
+func ignoreChange(p Project, e Entry) (Change, bool) {
+	if e.Ignore == "" {
+		return Change{}, false
+	}
+	old := p[GitIgnore]
+	for line := range strings.Lines(string(old)) {
+		if strings.TrimSpace(line) == e.Ignore {
+			return Change{}, false
+		}
+	}
+	b := slices.Clone(old)
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		b = append(b, '\n')
+	}
+	return Change{Path: GitIgnore, Old: old, New: append(b, e.Ignore+"\n"...)}, true
 }
 
 func snippet(e Entry, app string) string {

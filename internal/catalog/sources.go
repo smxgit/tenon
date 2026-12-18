@@ -14,6 +14,8 @@ type source struct {
 	Config []configRef
 	// Example is the name of an Example function in Dir's tests.
 	Example string
+	// Ignore and Note are copied to the Entry.
+	Ignore, Note string
 }
 
 // configRef is a configuration struct bound under Prefix.
@@ -88,6 +90,14 @@ var sources = []source{
 			Detect: "jobs.Module", After: "Database"},
 		Config:  []configRef{{"jobs", "Config", "jobs"}},
 		Example: "ExampleDefine",
+	},
+	{
+		Name: "files", Category: "web", Dir: "files",
+		Wiring:  Wiring{Kind: Install, Code: "files.Module()", Imports: []string{"github.com/smxgit/tenon/files"}, Detect: "files.Module"},
+		Config:  []configRef{{"files", "Config", "files"}},
+		Example: "ExampleStore_Save",
+		Ignore:  "/data/",
+		Note:    "In a container, mount a volume on files.dir (data/files by default): the files written there are lost with the container otherwise",
 	},
 	{Name: "log", Category: "ops", Dir: "observe", Subject: "LogConfig", Config: []configRef{{"observe", "LogConfig", "log"}}},
 	{Name: "management", Category: "ops", Dir: "server", Subject: "ManagementConfig", Config: []configRef{{"server", "ManagementConfig", "management"}}},

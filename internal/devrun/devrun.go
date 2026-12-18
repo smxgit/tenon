@@ -545,7 +545,12 @@ func (t *tailBuffer) String() string {
 
 // ignore skips files that the dev loop writes itself.
 func (r *runner) ignore(rel string, isDir bool) bool {
-	return !isDir && rel == r.generated
+	if isDir {
+		// data/ holds what the application writes, such as the files
+		// module's zones: a write there is not a change to the code.
+		return rel == "data"
+	}
+	return rel == r.generated
 }
 
 // tailwindOutput returns the -o / --output argument of a Tailwind command.

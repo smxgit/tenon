@@ -131,3 +131,18 @@ func TestEveryEntryComplete(t *testing.T) {
 		t.Errorf("%d entries", len(seen))
 	}
 }
+
+func TestCatalogFiles(t *testing.T) {
+	e, ok := Lookup("files")
+	if !ok {
+		t.Fatal("no files entry")
+	}
+	for path, def := range map[string]string{"files.dir": "data/files", "files.public-path": "/files", "files.public-url": ""} {
+		if k := key(t, e, path); k.Default != def {
+			t.Errorf("%s default = %q", path, k.Default)
+		}
+	}
+	if e.Ignore != "/data/" || !strings.Contains(e.Note, "volume") || !strings.Contains(e.Example, "store.Save") {
+		t.Errorf("entry = %+v", e)
+	}
+}

@@ -626,6 +626,40 @@ var entries = []Entry{
 		Example: "// Define a job and a schedule while wiring, then enqueue the job from a\n// handler: inside a db.Tx, it is committed or rolled back with the rest.\ntype WelcomeArgs struct{ UserID string }\nvar q *jobs.Queue\t// a.Need[*jobs.Queue]() after a.Install(jobs.Module(db))\n\nif q == nil {\n\treturn\n}\nwelcome := jobs.Define(q, \"welcome\", func(ctx context.Context, in WelcomeArgs) error {\n\treturn nil\n}, jobs.OnQueue(\"mail\"), jobs.MaxAttempts(5))\njobs.Schedule(q, \"purge-sessions\", \"0 3 * * *\", func(ctx context.Context) error {\n\treturn nil\n})\nif err := welcome.Enqueue(context.Background(), WelcomeArgs{UserID: \"42\"}); err != nil {\n\tlog.Print(err)\n}\n",
 	},
 	{
+		Name:        "files",
+		Category:    "web",
+		Summary:     "Stores the files an application receives or makes, in a public or a private zone, under keys the server chooses.",
+		Description: "a.Install(files.Module()) store := a.Need[*files.Store]() f, err := store.Save(ctx, in.Avatar, files.Public) // in.Avatar is a web.Upload url := store.URL(f.Key) // served by Tenon under files.public-path The public zone is served with an immutable cache. The private zone has no URL: a handler checks who asks, then returns store.Download. Both send headers that keep a browser from running what it receives. The application keeps keys in its own tables. A file is written before the row that points to it: when saving the row fails, delete the file.",
+		Wiring: Wiring{
+			Kind:    Install,
+			Code:    "files.Module()",
+			Imports: []string{"github.com/smxgit/tenon/files"},
+			Detect:  "files.Module",
+		},
+		Keys: []Key{
+			{
+				Path:    "files.dir",
+				Type:    "string",
+				Default: "data/files",
+				Doc:     "Dir holds the public and private zones, created at startup. In a\ncontainer, mount a volume there. Unused with another Backend.",
+			},
+			{
+				Path:    "files.public-path",
+				Type:    "string",
+				Default: "/files",
+				Doc:     "PublicPath is where Tenon serves the public zone.",
+			},
+			{
+				Path: "files.public-url",
+				Type: "string",
+				Doc:  "PublicURL is the base URL of public files when a CDN serves the\npublic zone, such as https://cdn.example.com/files; URL uses it.",
+			},
+		},
+		Example: "// Store an uploaded avatar in the public zone and show it by its URL. The\n// store comes from the wiring function: a.Need[*files.Store]().\ntype AvatarInput struct {\n\tAvatar web.Upload `file:\"avatar\" validate:\"required,maxsize=5MB,types=image/png image/jpeg image/webp\"`\n}\nvar store *files.Store\t// a.Need[*files.Store]() after a.Install(files.Module())\n\nif store == nil {\n\treturn\n}\n// In the handler of the upload route, with in an AvatarInput:\nvar in AvatarInput\nf, err := store.Save(context.Background(), in.Avatar, files.Public)\nif errors.Is(err, files.ErrType) {\n\tlog.Print(\"not an image\")\n}\nlog.Print(store.URL(f.Key))\n",
+		Ignore:  "/data/",
+		Note:    "In a container, mount a volume on files.dir (data/files by default): the files written there are lost with the container otherwise",
+	},
+	{
 		Name:        "log",
 		Category:    "ops",
 		Summary:     "Sets the structured logs: minimum level and format.",
