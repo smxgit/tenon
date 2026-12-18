@@ -491,3 +491,36 @@ func TestUnknownKeyStillFailsStartup(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestAppOnShutdown(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	addr, hook := listenHook()
+	called := make(chan struct{}, 2)
+	done := make(chan error, 1)
+	go func() {
+		done <- RunContext(ctx, func(a *App) error {
+			a.OnShutdown(func() { called <- struct{}{} })
+			a.Group("/api", web.Public()).GET("/x", func(context.Context, web.NoInput) (string, error) { return "x", nil })
+			return nil
+		}, WithConfig(testConfig(baseYAML)), WithLogOutput(io.Discard), hook)
+	}()
+	<-addr.app
+	waitReady(t, "http://"+<-addr.mgmt+"/readyz")
+	select {
+	case <-called:
+		t.Fatal("OnShutdown ran before shutdown")
+	default:
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-called:
+	case <-time.After(time.Second):
+		t.Fatal("OnShutdown did not run")
+	}
+	if len(called) != 0 {
+		t.Error("OnShutdown ran twice")
+	}
+}

@@ -43,7 +43,15 @@ type App struct {
 	db *database
 	// installErrs are the errors of [App.Install], reported after wiring.
 	installErrs []error
+	// onShutdown are the functions of [App.OnShutdown].
+	onShutdown []func()
 }
+
+// OnShutdown registers f to run, in its own goroutine, when the server's
+// shutdown begins: after /readyz turns red and the drain delay, before the
+// wait for in-flight requests. Long-lived responses such as event streams
+// end there, so that they do not hold the shutdown until its timeout.
+func (a *App) OnShutdown(f func()) { a.onShutdown = append(a.onShutdown, f) }
 
 // SessionStore sets where sessions are kept. The default keeps them in
 // memory, which suits a single instance: use a shared store when several
@@ -425,6 +433,9 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 		return err
 	}
 	health.Add("tls", srv) // fails when an ACME certificate was not renewed in time
+	for _, f := range a.onShutdown {
+		srv.OnShutdown(f)
+	}
 	mux := http.NewServeMux()
 	mux.Handle("/livez", health.LivezHandler())
 	mux.Handle("/readyz", health.ReadyzHandler())

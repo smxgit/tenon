@@ -464,6 +464,12 @@ func (s *Server) Serve() error {
 	return fmt.Errorf("server: %s: %w", s.name, err)
 }
 
+// OnShutdown registers f to run, in its own goroutine, as soon as
+// Shutdown begins, before it waits for in-flight requests: long-lived
+// responses such as event streams end there instead of holding the
+// shutdown until its timeout.
+func (s *Server) OnShutdown(f func()) { s.srv.RegisterOnShutdown(f) }
+
 // Shutdown stops accepting connections and waits for in-flight requests
 // until ctx is done.
 func (s *Server) Shutdown(ctx context.Context) error {
