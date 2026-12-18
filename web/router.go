@@ -171,10 +171,13 @@ func (r *Router) build() {
 	r.handler = h
 }
 
-// recoverer turns a panic in a handler into a logged 500 response.
+// recoverer turns a panic in a handler into a logged 500 response; once
+// the response started, it logs and cuts the connection instead, so that
+// the client sees a truncated response, not one that looks complete.
 // http.ErrAbortHandler keeps its meaning.
 func (r *Router) recoverer(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	return http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		w := &startedWriter{ResponseWriter: rw}
 		defer func() {
 			v := recover()
 			if v == nil {
@@ -186,11 +189,40 @@ func (r *Router) recoverer(next http.Handler) http.Handler {
 			r.log.LogAttrs(req.Context(), slog.LevelError, "panic serving request",
 				slog.String("method", req.Method), slog.String("path", req.URL.Path),
 				slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
+			if w.started {
+				panic(http.ErrAbortHandler)
+			}
 			http.Error(w, "internal error", http.StatusInternalServerError)
 		}()
 		next.ServeHTTP(w, req)
 	})
 }
+
+// startedWriter records whether the response started.
+type startedWriter struct {
+	http.ResponseWriter
+	started bool
+}
+
+func (w *startedWriter) WriteHeader(code int) {
+	if code >= 200 {
+		w.started = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *startedWriter) Write(p []byte) (int, error) {
+	w.started = true
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *startedWriter) Flush() {
+	w.started = true
+	http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// Unwrap gives http.ResponseController the connection's writer.
+func (w *startedWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // register adds a route. It panics on a missing access rule, an invalid
 // pattern, a path under /_tenon (the Dev UI's) or a registration after
