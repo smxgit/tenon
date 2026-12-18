@@ -146,3 +146,18 @@ func TestCatalogFiles(t *testing.T) {
 		t.Errorf("entry = %+v", e)
 	}
 }
+
+func TestCatalogSSE(t *testing.T) {
+	e, ok := Lookup("sse")
+	if !ok {
+		t.Fatal("no sse entry")
+	}
+	for path, def := range map[string]string{"sse.keep-alive": "15s", "sse.max-streams": "10000", "sse.max-age": "5m"} {
+		if k := key(t, e, path); k.Default != def {
+			t.Errorf("%s default = %q", path, k.Default)
+		}
+	}
+	if !strings.Contains(e.Example, "hub.Publish") || e.Wiring.Code != "sse.Module()" {
+		t.Errorf("entry = %+v", e)
+	}
+}

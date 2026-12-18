@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/smxgit/tenon/internal/assets/htmx"
@@ -86,4 +87,36 @@ func TestFragmentDecision(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHTMXExtension(t *testing.T) {
+	path := HTMXExtensionPath("sse")
+	if !regexp.MustCompile(`^/_assets/hx-sse-4\.0\.2\.[0-9a-f]{12}\.min\.js$`).MatchString(path) {
+		t.Fatalf("HTMXExtensionPath = %q", path)
+	}
+	r, _ := newTestRouter(t)
+	r.HTMXExtension("sse")
+	r.HTMXExtension("sse") // twice is once
+	r.Page("/", Head(), Public())
+	rec := do(r, "GET", path, "")
+	if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), htmx.SSE) || rec.Header().Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		t.Fatalf("GET = %d %v", rec.Code, rec.Header())
+	}
+	page := do(r, "GET", "/", "").Body.String()
+	h, e := strings.Index(page, HTMXPath()), strings.Index(page, `<script src="`+path+`" defer></script>`)
+	if h < 0 || e < h || strings.Count(page, path) != 1 {
+		t.Errorf("page:\n%s", page)
+	}
+
+	plain, _ := newTestRouter(t)
+	plain.Page("/", Head(), Public())
+	if do(plain, "GET", path, "").Code == 200 || strings.Contains(do(plain, "GET", "/", "").Body.String(), "hx-sse") {
+		t.Error("the extension is served without HTMXExtension")
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("HTMXExtension(nope) did not panic")
+		}
+	}()
+	plain.HTMXExtension("nope")
 }

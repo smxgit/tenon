@@ -20,7 +20,7 @@ func TestReadAssetsLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(as) != 1 || as[0] != (Asset{Name: "htmx.org", Ecosystem: "npm", Version: "4.0.2", File: "internal/assets/htmx/htmx.min.js",
+	if len(as) != 2 || as[1].File != "internal/assets/htmx/hx-sse.min.js" || as[0] != (Asset{Name: "htmx.org", Ecosystem: "npm", Version: "4.0.2", File: "internal/assets/htmx/htmx.min.js",
 		SHA256: "fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd", License: "0BSD"}) {
 		t.Errorf("%+v", as)
 	}
@@ -43,12 +43,14 @@ func TestLockedAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(as) != 1 || as[0].Name != "htmx.org" || !strings.HasSuffix(as[0].File, "internal/assets/htmx/htmx.min.js") {
+	// htmx.min.js and hx-sse.min.js.
+	if len(as) != 2 || as[0].Name != "htmx.org" || !strings.HasSuffix(as[0].File, "internal/assets/htmx/htmx.min.js") ||
+		!strings.HasSuffix(as[1].File, "internal/assets/htmx/hx-sse.min.js") {
 		t.Errorf("%+v", as)
 	}
 	// Tenon itself: its own assets.lock, once.
 	as, err = LockedAssets(context.Background(), "../..")
-	if err != nil || len(as) != 1 {
+	if err != nil || len(as) != 2 {
 		t.Errorf("%+v %v", as, err)
 	}
 }

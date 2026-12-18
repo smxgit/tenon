@@ -188,6 +188,44 @@ itself, and `files.download-timeout` (30 minutes) replaces
 container, mount a volume on `files.dir`. `files.WithBackend` stores files
 elsewhere, such as S3.
 
+### Realtime
+
+`tenon add sse` installs the `sse` module: Server-Sent Events, with htmx's
+`hx-sse` extension embedded and linked by `web.Head()`. A stream is a page
+route with its own access rule; its handler chooses the topics, never the
+browser:
+
+```go
+hub := a.Need[*sse.Hub]()
+a.GET("/events", func(ctx context.Context, _ web.NoInput) (web.View, error) {
+	u, _ := security.CurrentUser(ctx)
+	return hub.Subscribe(ctx, "orders", sse.Topic("user", u.ID))
+}, security.LoggedIn())
+
+hub.Publish(ctx, "orders", sse.Signal("orders-changed"))            // the page reloads a part
+hub.Publish(ctx, sse.Topic("user", id), sse.HTML(views.Notice(n))) // htmx swaps the fragment
+```
+
+```html
+<div hx-sse:connect="/events" hx-target="#notices" hx-swap="afterbegin"></div>
+<section hx-get="/orders/list" hx-trigger="orders-changed from:body">…</section>
+```
+
+A signal is the safest default: each page reloads with its own user's
+rights. A fragment is rendered once and sent to every subscriber of its
+topic, so per-user content goes to a per-user topic (`sse.Topic` turns
+any id, an e-mail included, into a valid topic). Inside a transaction,
+publish after the commit: `db.AfterCommit(ctx, func() { hub.Publish(…) })`.
+A stream closes after `sse.max-age` (5 minutes) and the browser
+reconnects through the access rule, so a logout stops the events. A
+signal already waiting for a client is not queued twice, and a client
+too slow to read is dropped and reconnects: a page that must not miss a
+change reloads on reconnection too
+(`hx-trigger="orders-changed from:body, htmx:sse:after:connection from:body"`); `sse.max-streams`
+(10 000) bounds the streams of an instance; shutdown closes them at once.
+For now an event only reaches the browsers connected to the instance
+that published it.
+
 ### Dev UI
 
 While `tenon dev` runs, `http://localhost:8080/_tenon/` shows the running

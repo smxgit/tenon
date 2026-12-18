@@ -288,3 +288,21 @@ func TestAddFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestAddSSE(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds an application")
+	}
+	dir := newApp(t, true)
+	out, err := runAdd(t, "", "--yes", "--dir", dir, "sse")
+	if err != nil || !strings.Contains(out, "+\ta.Install(sse.Module())") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, args := range [][]string{{"build", "./..."}, {"vet", "./..."}} {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %v: %v\n%s", args, err, b)
+		}
+	}
+}

@@ -506,3 +506,33 @@ func TestLocalMode(t *testing.T) {
 		}
 	}
 }
+
+func TestOnShutdown(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{})
+	cfg := defaults()
+	cfg.Addr = "127.0.0.1:0"
+	s, err := New(cfg, Env{Dev: true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-release // a stream, until shutdown begins
+	}), discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.OnShutdown(func() { close(release) })
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	go s.Serve()
+	go http.Get("http://" + s.Addr().String() + "/")
+	<-started
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := s.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("Shutdown took %v: the hook did not end the request", d)
+	}
+}

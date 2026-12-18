@@ -195,6 +195,45 @@ remplace `server.write-timeout` pendant l'envoi d'un fichier. Dans un
 conteneur, montez un volume sur `files.dir`. `files.WithBackend` range les
 fichiers ailleurs, par exemple sur S3.
 
+### Temps réel
+
+`tenon add sse` installe le module `sse` : des Server-Sent Events, avec
+l'extension `hx-sse` de htmx embarquée et liée par `web.Head()`. Un flux
+est une route de page avec sa propre règle d'accès ; son handler choisit
+les canaux, jamais le navigateur :
+
+```go
+hub := a.Need[*sse.Hub]()
+a.GET("/events", func(ctx context.Context, _ web.NoInput) (web.View, error) {
+	u, _ := security.CurrentUser(ctx)
+	return hub.Subscribe(ctx, "orders", sse.Topic("user", u.ID))
+}, security.LoggedIn())
+
+hub.Publish(ctx, "orders", sse.Signal("orders-changed"))            // la page recharge une partie
+hub.Publish(ctx, sse.Topic("user", id), sse.HTML(views.Notice(n))) // htmx insère le fragment
+```
+
+```html
+<div hx-sse:connect="/events" hx-target="#notices" hx-swap="afterbegin"></div>
+<section hx-get="/orders/list" hx-trigger="orders-changed from:body">…</section>
+```
+
+Le signal est le choix le plus sûr : chaque page recharge avec les droits
+de son utilisateur. Un fragment est rendu une fois et envoyé à tous les
+abonnés de son canal ; un contenu propre à un utilisateur passe donc par
+un canal à lui (`sse.Topic` transforme n'importe quel identifiant, même
+un e-mail, en canal valide). Dans une transaction, publiez après le
+commit : `db.AfterCommit(ctx, func() { hub.Publish(…) })`. Un flux se
+ferme après `sse.max-age` (5 minutes) et le navigateur se reconnecte en
+repassant par la règle d'accès : une déconnexion arrête donc les
+événements. Un signal déjà en attente pour un client n'est pas mis deux fois en file,
+et un client trop lent à lire est déconnecté puis se reconnecte : une
+page qui ne doit manquer aucun changement recharge aussi à la reconnexion
+(`hx-trigger="orders-changed from:body, htmx:sse:after:connection from:body"`) ;
+`sse.max-streams` (10 000) borne les flux d'une instance ; l'arrêt les
+ferme aussitôt. Pour l'instant, un événement n'atteint que les
+navigateurs connectés à l'instance qui l'a publié.
+
 ### Dev UI
 
 Pendant que `tenon dev` tourne, `http://localhost:8080/_tenon/` montre

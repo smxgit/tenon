@@ -43,7 +43,8 @@ func (r *Router) assetPath(name string) (string, bool) {
 	return "", false
 }
 
-// Head renders what a page needs in its <head>: the htmx script, a
+// Head renders what a page needs in its <head>: the htmx script and the
+// extensions modules asked for (see [Router.HTMXExtension]), a
 // stylesheet link for each .css file at the root of the static files, and
 // the favicon. In templ: @web.Head(); in html/template, through
 // [TemplateLayout].
@@ -53,6 +54,9 @@ func Head() View {
 		b.WriteString(`<script src="` + HTMXPath() + `" defer></script>` + "\n")
 		st := stateFrom(ctx)
 		if st != nil && st.router != nil {
+			for _, p := range st.router.extensionPaths() {
+				b.WriteString(`<script src="` + html.EscapeString(p) + `" defer></script>` + "\n")
+			}
 			for _, css := range st.router.stylesheets() {
 				b.WriteString(`<link rel="stylesheet" href="` + html.EscapeString(css) + `">` + "\n")
 			}

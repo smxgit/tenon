@@ -78,10 +78,12 @@ type Router struct {
 	// favicon is the configured favicon, a path in the static files.
 	favicon string
 	// pages is set once an HTML route exists: the router then serves htmx.
-	pages   bool
-	once    sync.Once
-	handler http.Handler
-	serving bool
+	pages bool
+	// extensions are the htmx extensions modules asked for.
+	extensions []string
+	once       sync.Once
+	handler    http.Handler
+	serving    bool
 }
 
 // NewRouter returns an empty router.
@@ -151,6 +153,11 @@ func (r *Router) build() {
 	if r.pages {
 		r.mux.Handle(http.MethodGet+" "+HTMXPath(), r.limit(htmxAsset(), r.maxBody))
 		r.routes = append(r.routes, Route{Method: http.MethodGet, Pattern: HTMXPath(), Access: "public"})
+		for _, n := range r.extensions {
+			ext := extension(n)
+			r.mux.Handle(http.MethodGet+" "+ext.path, r.limit(ext, r.maxBody))
+			r.routes = append(r.routes, Route{Method: http.MethodGet, Pattern: ext.path, Access: "public"})
+		}
 		fav := defaultFavicon()
 		r.mux.Handle(http.MethodGet+" "+fav.path, r.limit(fav, r.maxBody))
 		r.mux.Handle(http.MethodGet+" /favicon.ico", r.limit(http.HandlerFunc(r.serveFavicon), r.maxBody))
