@@ -12,11 +12,13 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/smxgit/tenon/internal/catalog"
 	"github.com/smxgit/tenon/internal/jobschema"
 	"github.com/smxgit/tenon/internal/scaffold"
+	"github.com/smxgit/tenon/internal/sseschema"
 	"github.com/smxgit/tenon/internal/textdiff"
 )
 
@@ -270,12 +272,31 @@ func indent(s string) string {
 
 func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, stdin io.Reader, w io.Writer) error {
 	var entries []catalog.Entry
-	for _, name := range names {
+	required := map[string]bool{} // added only as another entry's requirement
+	var add func(name string) error
+	add = func(name string) error {
+		if slices.ContainsFunc(entries, func(e catalog.Entry) bool { return e.Name == name }) {
+			return nil
+		}
 		e, err := lookupEntry(name)
 		if err != nil {
 			return err
 		}
+		for _, r := range e.Requires { // added first; Apply skips those installed
+			if !slices.Contains(names, r) {
+				required[r] = true
+			}
+			if err := add(r); err != nil {
+				return err
+			}
+		}
 		entries = append(entries, e)
+		return nil
+	}
+	for _, name := range names {
+		if err := add(name); err != nil {
+			return err
+		}
 	}
 	mod, err := readGoMod(dir)
 	if err != nil {
@@ -294,6 +315,7 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 		orig[k] = v
 	}
 	var modules, after []string
+	migrations := 0 // the migrations this call adds so far
 	for _, e := range entries {
 		if e.Wiring.Kind == catalog.Core {
 			fmt.Fprintf(w, "%s is built in, nothing to add: see tenon add --info %s for its keys.\n", e.Name, e.Name)
@@ -306,13 +328,19 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 		if e.Wiring.Kind == catalog.Database {
 			files["migrations/README.md"] = readme
 		}
-		if e.Name == "jobs" {
+		if schema, ok := map[string]map[string][]byte{"jobs": jobschema.Files(), "sse-relay": sseschema.Files()}[e.Name]; ok {
+			// The files are written at the end: the versions already
+			// given in this call come after those on disk.
 			next, err := scaffold.NextMigration(filepath.Join(dir, pkg, "migrations"))
 			if err != nil {
 				return err
 			}
-			for suffix, b := range jobschema.Files() {
-				files["migrations/"+next+"_tenon_jobs."+suffix] = b
+			n, _ := strconv.Atoi(next)
+			next = fmt.Sprintf("%0*d", len(next), n+migrations)
+			migrations++
+			table := map[string]string{"jobs": "tenon_jobs", "sse-relay": "tenon_events"}[e.Name]
+			for suffix, b := range schema {
+				files["migrations/"+next+"_"+table+"."+suffix] = b
 			}
 		}
 		r, err := catalog.Apply(p, pkg, e, files)
@@ -320,7 +348,9 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 			return err
 		}
 		if r.Installed {
-			fmt.Fprintf(w, "%s is already installed.\n", e.Name)
+			if !required[e.Name] {
+				fmt.Fprintf(w, "%s is already installed.\n", e.Name)
+			}
 			continue
 		}
 		for _, c := range r.Changes {
@@ -429,6 +459,9 @@ func afterAdd(e catalog.Entry, r catalog.Result) string {
 	if e.Name == "jobs" && r.Snippet == "" {
 		b.WriteString("Next: apply the migration (tenon migrate up, or on start in dev), define jobs with jobs.Define,\n" +
 			"and run tenon generate so that their arguments are encoded without reflection.\n")
+	}
+	if e.Name == "sse-relay" && r.Snippet == "" {
+		b.WriteString("Next: apply the migration (tenon migrate up, or on start in dev).\n")
 	}
 	if e.Example != "" {
 		fmt.Fprintf(&b, "Example:\n\n%s", indent(e.Example))

@@ -12,18 +12,32 @@ func Module() tenon.Module { return module{} }
 
 type module struct{}
 
-// Install binds the sse section and provides the hub.
+// Install provides the hub and links the extension.
 func (module) Install(a *tenon.App) error {
-	c, err := config.BindErr[Config](a.Config(), "sse")
+	h, err := hubOf(a)
 	if err != nil {
 		return err
 	}
+	h.linked = true
+	a.Router().HTMXExtension("sse")
+	return nil
+}
+
+// hubOf returns the hub of a; the first module that asks, sse.Module or
+// sse.Relay, in any order, binds the sse section and provides it.
+func hubOf(a *tenon.App) (*Hub, error) {
+	if h, ok := a.Lookup[*Hub](); ok {
+		return h, nil
+	}
+	c, err := config.BindErr[Config](a.Config(), "sse")
+	if err != nil {
+		return nil, err
+	}
 	if err := c.check(); err != nil {
-		return err
+		return nil, err
 	}
 	h := newHub(c, a.Logger())
 	a.Provide(h)
 	a.OnShutdown(h.close)
-	a.Router().HTMXExtension("sse")
-	return nil
+	return h, nil
 }

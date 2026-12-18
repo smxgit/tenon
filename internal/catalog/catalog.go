@@ -75,6 +75,9 @@ type Entry struct {
 	// Note is printed once the entry is added, such as what a deployment
 	// needs; "" for none.
 	Note string
+	// Requires are the entries tenon add adds first when they are not
+	// installed.
+	Requires []string
 }
 
 // All returns the entries sorted by category, then name.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/smxgit/tenon/web"
 )
@@ -44,6 +45,9 @@ func (e Event) check() error {
 	}
 	if strings.ContainsRune(e.Data, '\r') {
 		return errors.New("sse: event data holds a carriage return")
+	}
+	if strings.ContainsRune(e.Data, 0) || !utf8.ValidString(e.Data) {
+		return errors.New("sse: event data holds a NUL byte or invalid UTF-8")
 	}
 	if len(e.Data) > maxData {
 		return fmt.Errorf("sse: event data of %d bytes, more than 64 KiB", len(e.Data))

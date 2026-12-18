@@ -104,3 +104,65 @@ func TestShutdownClosesStreams(t *testing.T) {
 		b.Close()
 	}
 }
+
+// early gets the hub before sse.Module is installed, as sse.Relay may.
+type early struct{ hub **sse.Hub }
+
+func (e early) Install(a *tenon.App) error {
+	h, err := sse.HubOf(a)
+	*e.hub = h
+	return err
+}
+
+func TestModuleOrder(t *testing.T) {
+	var first, wired *sse.Hub
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := tenon.RunContext(ctx, func(a *tenon.App) error {
+		a.Install(early{&first})
+		a.Install(sse.Module())
+		wired = a.Need[*sse.Hub]()
+		return nil
+	}, tenon.WithConfig(config.Options{
+		FS:  fstest.MapFS{"application.yaml": {Data: []byte(serverYAML)}},
+		Env: []string{"TENON_PROFILE=dev"}, Args: []string{}, SecretDirs: []string{},
+	}), tenon.WithLogOutput(io.Discard), tenon.WithInspectOutput(io.Discard))
+	if err != nil || first == nil || first != wired {
+		t.Fatalf("first %p, wired %p, err %v", first, wired, err)
+	}
+}
+
+func TestRelayConfig(t *testing.T) {
+	for key, yaml := range map[string]string{
+		"sse.poll-interval": "sse:\n  poll-interval: 0s\n",
+		"sse.retention":     "sse:\n  retention: 30s\n",
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		err := run(ctx, serverYAML+yaml, func(a *tenon.App) { a.Install(sse.Relay(nil)) })
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: %v", key, err)
+		}
+	}
+	// The keys of both modules share the sse section.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := run(ctx, serverYAML+"sse:\n  poll-interval: 2s\n  max-age: 1m\n", func(a *tenon.App) {}); err == nil || !strings.Contains(err.Error(), "poll-interval") {
+		t.Errorf("poll-interval without the relay: %v", err)
+	}
+}
+
+func TestRelayNeedsModule(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	err := tenon.RunContext(ctx, func(a *tenon.App) error {
+		a.Install(sse.Relay(nil))
+		return nil
+	}, tenon.WithConfig(config.Options{
+		FS:  fstest.MapFS{"application.yaml": {Data: []byte(serverYAML)}},
+		Env: []string{"TENON_PROFILE=dev"}, Args: []string{}, SecretDirs: []string{},
+	}), tenon.WithLogOutput(io.Discard), tenon.WithInspectOutput(io.Discard))
+	if err == nil || !strings.Contains(err.Error(), "sse.Relay needs sse.Module()") {
+		t.Errorf("err = %v", err)
+	}
+}

@@ -222,8 +222,7 @@ Le signal est le choix le plus sûr : chaque page recharge avec les droits
 de son utilisateur. Un fragment est rendu une fois et envoyé à tous les
 abonnés de son canal ; un contenu propre à un utilisateur passe donc par
 un canal à lui (`sse.Topic` transforme n'importe quel identifiant, même
-un e-mail, en canal valide). Dans une transaction, publiez après le
-commit : `db.AfterCommit(ctx, func() { hub.Publish(…) })`. Un flux se
+un e-mail, en canal valide). Un flux se
 ferme après `sse.max-age` (5 minutes) et le navigateur se reconnecte en
 repassant par la règle d'accès : une déconnexion arrête donc les
 événements. Un signal déjà en attente pour un client n'est pas mis deux fois en file,
@@ -231,8 +230,20 @@ et un client trop lent à lire est déconnecté puis se reconnecte : une
 page qui ne doit manquer aucun changement recharge aussi à la reconnexion
 (`hx-trigger="orders-changed from:body, htmx:sse:after:connection from:body"`) ;
 `sse.max-streams` (10 000) borne les flux d'une instance ; l'arrêt les
-ferme aussitôt. Pour l'instant, un événement n'atteint que les
-navigateurs connectés à l'instance qui l'a publié.
+ferme aussitôt.
+
+Seul, le hub n'atteint que les navigateurs connectés à l'instance qui
+publie, et dans une transaction on publie après le commit
+(`db.AfterCommit(ctx, func() { hub.Publish(…) })`). Avec plusieurs
+instances, `tenon add sse-relay` ajoute `a.Install(sse.Relay(db))` et sa
+migration : chaque événement devient une ligne de `tenon_events`, écrite
+dans la transaction du contexte (une annulation n'envoie rien, un commit
+l'envoie), et chaque instance lit les lignes des autres toutes les
+`sse.poll-interval` (1 s). Les lignes sont supprimées après
+`sse.retention` (1 minute) ; une instance qui démarre ne rejoue pas les
+anciens événements. Une transaction validée jusqu'à 30 secondes après
+une plus récente (et avant 10 000 événements plus récents) voit quand même
+ses événements livrés.
 
 ### Dev UI
 

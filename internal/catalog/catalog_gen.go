@@ -699,6 +699,35 @@ var entries = []Entry{
 		Example: "// A stream route chooses its topics after its access check, and a handler\n// publishes once its transaction commits. The page connects with\n// <div hx-sse:connect=\"/events\"></div> and reloads its list with\n// hx-trigger=\"orders-changed from:body\". The hub comes from the wiring\n// function: a.Need[*sse.Hub]() after a.Install(sse.Module()), and events\n// is registered with a.GET(\"/events\", events, security.LoggedIn()).\nvar hub *sse.Hub\nvar db *data.DB\nif hub == nil {\n\treturn\n}\nevents := func(ctx context.Context, _ web.NoInput) (web.View, error) {\n\tu, _ := security.CurrentUser(ctx)\n\treturn hub.Subscribe(ctx, \"orders\", sse.Topic(\"user\", u.ID))\n}\n_ = events\nctx := context.Background()\ndb.AfterCommit(ctx, func() {\n\tif err := hub.Publish(ctx, \"orders\", sse.Signal(\"orders-changed\")); err != nil {\n\t\tlog.Print(err)\n\t}\n})\n",
 	},
 	{
+		Name:        "sse-relay",
+		Category:    "web",
+		Summary:     "Returns the module that carries the events of the hub to every instance of the application, through db, its database, installed with sse.Module().",
+		Description: "Hub.Publish then inserts a row in tenon_events, in the transaction of its context if there is one, and delivers on this instance once it commits; every instance reads the rows of the others every sse.poll-interval. The table comes from the migration tenon add sse-relay creates. It does not replay: an instance that starts sends the events published from then on.",
+		Wiring: Wiring{
+			Kind:    Install,
+			Code:    "sse.Relay(db)",
+			Imports: []string{"github.com/smxgit/tenon/sse"},
+			Detect:  "sse.Relay",
+			After:   "Database",
+		},
+		Keys: []Key{
+			{
+				Path:    "sse.poll-interval",
+				Type:    "duration",
+				Default: "1s",
+				Doc:     "PollInterval is how often an instance reads the events of the\nothers: the most they wait for an event of another instance.",
+			},
+			{
+				Path:    "sse.retention",
+				Type:    "duration",
+				Default: "1m",
+				Doc:     "Retention is how long an event stays in tenon_events; at least 1m.",
+			},
+		},
+		Example:  "// With several instances, the relay carries each event to all of them,\n// through the application's database; Publish is unchanged, and an event\n// published inside a transaction is sent once it commits. The migration\n// that tenon add sse-relay creates holds the table.\nvar a *tenon.App\nvar db *data.DB\nif a == nil {\n\treturn\n}\na.Install(sse.Module())\na.Install(sse.Relay(db))\nhub := a.Need[*sse.Hub]()\nctx := context.Background()\nerr := db.Tx(ctx, func(ctx context.Context) error {\n\n\treturn hub.Publish(ctx, \"orders\", sse.Signal(\"orders-changed\"))\n})\nif err != nil {\n\tlog.Print(err)\n}\n",
+		Requires: []string{"sse"},
+	},
+	{
 		Name:        "log",
 		Category:    "ops",
 		Summary:     "Sets the structured logs: minimum level and format.",

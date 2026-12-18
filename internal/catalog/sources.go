@@ -14,8 +14,9 @@ type source struct {
 	Config []configRef
 	// Example is the name of an Example function in Dir's tests.
 	Example string
-	// Ignore and Note are copied to the Entry.
+	// Ignore, Note and Requires are copied to the Entry.
 	Ignore, Note string
+	Requires     []string
 }
 
 // configRef is a configuration struct bound under Prefix.
@@ -104,6 +105,14 @@ var sources = []source{
 		Wiring:  Wiring{Kind: Install, Code: "sse.Module()", Imports: []string{"github.com/smxgit/tenon/sse"}, Detect: "sse.Module"},
 		Config:  []configRef{{"sse", "Config", "sse"}},
 		Example: "ExampleHub_Publish",
+	},
+	{
+		Name: "sse-relay", Category: "web", Dir: "sse", Subject: "Relay",
+		Wiring: Wiring{Kind: Install, Code: "sse.Relay(db)", Imports: []string{"github.com/smxgit/tenon/sse"},
+			Detect: "sse.Relay", After: "Database"},
+		Config:   []configRef{{"sse", "RelayConfig", "sse"}},
+		Example:  "ExampleRelay",
+		Requires: []string{"sse"},
 	},
 	{Name: "log", Category: "ops", Dir: "observe", Subject: "LogConfig", Config: []configRef{{"observe", "LogConfig", "log"}}},
 	{Name: "management", Category: "ops", Dir: "server", Subject: "ManagementConfig", Config: []configRef{{"server", "ManagementConfig", "management"}}},

@@ -56,6 +56,9 @@ type Hub struct {
 	n      int
 	closed bool
 	shut   chan struct{}
+
+	transport Transport // nil: this instance only
+	linked    bool      // sse.Module was installed
 }
 
 func newHub(c Config, log *slog.Logger) *Hub {
@@ -104,8 +107,11 @@ func unavailable(msg string) *web.Error {
 // with ctx. Publish fails for an invalid topic or event, and, once a relay
 // is plugged in, when the relay cannot record the event.
 //
-// Inside a transaction, publish after the commit, so that a rollback sends
-// nothing: db.AfterCommit(ctx, func() { hub.Publish(ctx, topic, e) }).
+// Without a relay, an event reaches this instance's streams only; inside a
+// transaction, publish after the commit, so that a rollback sends nothing:
+// db.AfterCommit(ctx, func() { hub.Publish(ctx, topic, e) }). With
+// sse.Relay(db), it reaches every instance, and an event published inside
+// a transaction is sent once that transaction commits.
 func (h *Hub) Publish(ctx context.Context, topic string, e Event) error {
 	if !validTopic(topic) {
 		return fmt.Errorf("sse: invalid topic %q", topic)
@@ -115,13 +121,30 @@ func (h *Hub) Publish(ctx context.Context, topic string, e Event) error {
 		if err := e.view.Render(ctx, &b); err != nil {
 			return fmt.Errorf("sse: render: %w", err)
 		}
-		// The HTML parser treats \r\n and \r as \n: the same page,
-		// without the carriage returns an event's data cannot hold.
-		e.Data, e.view = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(b.String()), nil
+		// The HTML parser treats \r\n and \r as \n, and NUL bytes and
+		// invalid UTF-8 as U+FFFD: the same page, without what an
+		// event's data cannot hold, or a database column store.
+		s := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD").Replace(b.String())
+		e.Data, e.view = strings.ToValidUTF8(s, "\uFFFD"), nil
 	}
 	if err := e.check(); err != nil {
 		return err
 	}
+	h.mu.Lock()
+	t := h.transport
+	h.mu.Unlock()
+	if t == nil {
+		h.deliver(topic, e)
+		return nil
+	}
+	if err := t.Publish(ctx, topic, e, func() { h.deliver(topic, e) }); err != nil {
+		return fmt.Errorf("sse: relay: %w", err)
+	}
+	return nil
+}
+
+// deliver sends e, checked, to the streams of topic on this instance.
+func (h *Hub) deliver(topic string, e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.topics[topic] {
@@ -134,7 +157,6 @@ func (h *Hub) Publish(ctx context.Context, topic string, e Event) error {
 			s.stop()
 		}
 	}
-	return nil
 }
 
 // add registers s, unless the hub is full or closed.

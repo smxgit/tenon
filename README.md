@@ -214,17 +214,25 @@ hub.Publish(ctx, sse.Topic("user", id), sse.HTML(views.Notice(n))) // htmx swaps
 A signal is the safest default: each page reloads with its own user's
 rights. A fragment is rendered once and sent to every subscriber of its
 topic, so per-user content goes to a per-user topic (`sse.Topic` turns
-any id, an e-mail included, into a valid topic). Inside a transaction,
-publish after the commit: `db.AfterCommit(ctx, func() { hub.Publish(…) })`.
-A stream closes after `sse.max-age` (5 minutes) and the browser
+any id, an e-mail included, into a valid topic). A stream closes after `sse.max-age` (5 minutes) and the browser
 reconnects through the access rule, so a logout stops the events. A
 signal already waiting for a client is not queued twice, and a client
 too slow to read is dropped and reconnects: a page that must not miss a
 change reloads on reconnection too
 (`hx-trigger="orders-changed from:body, htmx:sse:after:connection from:body"`); `sse.max-streams`
 (10 000) bounds the streams of an instance; shutdown closes them at once.
-For now an event only reaches the browsers connected to the instance
-that published it.
+
+On its own, the hub reaches the browsers connected to the instance that
+published, and inside a transaction you publish after the commit
+(`db.AfterCommit(ctx, func() { hub.Publish(…) })`). With several
+instances, `tenon add sse-relay` adds `a.Install(sse.Relay(db))` and its
+migration: each event becomes a row of `tenon_events`, written in the
+transaction of the context (a rollback sends nothing, a commit sends it),
+and every instance reads the rows of the others every
+`sse.poll-interval` (1s). Rows are deleted after `sse.retention` (1
+minute); an instance that starts does not replay older events. A
+transaction that commits up to 30 seconds after a later one (and before
+10 000 later events) still has its events delivered.
 
 ### Dev UI
 
