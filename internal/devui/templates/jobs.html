@@ -34,11 +34,11 @@
 <tbody>
 {{range .Jobs}}<tr>
   <td class="code"><a href="/_tenon/jobs/{{.ID}}">{{.ID}}</a></td>
-  <td><a href="/_tenon/jobs/{{.ID}}">{{.Name}}</a></td>
+  <td class="nowrap"><a href="/_tenon/jobs/{{.ID}}">{{.Name}}</a></td>
   <td>{{.Queue}}</td>
   <td><span class="chip st-{{.State}}">{{.State}}</span></td>
   <td class="code">{{.Attempt}}/{{.MaxAttempts}}</td>
-  <td class="origin">{{if not .RunAt.IsZero}}{{.RunAt.Local.Format "2006-01-02 15:04:05"}}{{end}}</td>
+  <td class="origin nowrap">{{if not .RunAt.IsZero}}{{.RunAt.Local.Format "2006-01-02 15:04:05"}}{{end}}</td>
   <td class="code">{{.ErrorLine}}</td>
 </tr>{{end}}
 </tbody>
@@ -55,7 +55,7 @@
   <td>{{.Name}}</td>
   <td class="code">{{.Spec}}</td>
   <td>{{.Timezone}}</td>
-  <td class="origin">{{if not .Next.IsZero}}{{.Next.Local.Format "2006-01-02 15:04"}}{{end}}</td>
+  <td class="origin nowrap">{{if not .Next.IsZero}}{{.Next.Local.Format "2006-01-02 15:04"}}{{end}}</td>
   <td class="origin">{{if .Last.IsZero}}never{{else}}{{.Last.Local.Format "2006-01-02 15:04"}}{{end}}</td>
   <td><form method="post" action="/_tenon/jobs/schedules/{{.Name}}/run"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Run now</button></form></td>
 </tr>{{end}}

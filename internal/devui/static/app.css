@@ -47,6 +47,10 @@ th { background: var(--soft); color: var(--muted); font-weight: 600; font-size: 
 pre { padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; white-space: pre-wrap; }
 button { padding: 7px 14px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
 form { margin: 12px 0; }
+td form { margin: 0; }
+.nowrap { white-space: nowrap; }
+main > section + section { margin-top: 28px; }
+main > section > .row { margin-bottom: 8px; }
 @media (max-width: 640px) {
   .side { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
   main { padding: 16px; }

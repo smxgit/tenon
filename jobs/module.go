@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/config"
@@ -55,9 +54,9 @@ func (q *Queue) devSource() devhook.JobsSource {
 		var se stateError
 		switch {
 		case errors.Is(err, data.ErrNotFound):
-			return fmt.Errorf("%w: %v", devhook.ErrNotFound, err)
+			return devError(devhook.ErrNotFound, err)
 		case errors.As(err, &se):
-			return fmt.Errorf("%w: %v", devhook.ErrConflict, err)
+			return devError(devhook.ErrConflict, err)
 		}
 		return err
 	}
@@ -112,3 +111,11 @@ func (c component) Start(ctx context.Context) error {
 
 func (c component) Stop(ctx context.Context) error        { return c.q.Stop(ctx) }
 func (c component) CheckHealth(ctx context.Context) error { return c.q.CheckHealth(ctx) }
+
+// devError is err, its text unchanged, that also is kind for errors.Is.
+func devError(kind, err error) error { return kindError{kind, err} }
+
+type kindError struct{ kind, err error }
+
+func (e kindError) Error() string   { return e.err.Error() }
+func (e kindError) Unwrap() []error { return []error{e.kind, e.err} }

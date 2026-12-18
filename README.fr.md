@@ -248,6 +248,13 @@ elle les met encore en file, pour un tier web séparé des workers. Les
 tests exécutent les jobs en file avec `q.Drain(ctx)` et le créneau d'une
 planification avec `q.Tick(ctx, now)`.
 
+Sous `tenon dev`, la page Jobs de la Dev UI montre les compteurs par file
+et par état, les derniers jobs avec leur dernière erreur, les arguments
+de chaque job, et les planifications avec leurs prochain et dernier
+créneaux. Elle se met à jour au fil des jobs, et propose Retry sur un job
+en échec, Cancel sur un job en file, Run now sur une planification et
+Delete finished jobs.
+
 La prise de jobs utilise `FOR UPDATE SKIP LOCKED` : PostgreSQL, MySQL 8.0+
 ou MariaDB 10.6+. SQLite demande la 3.35+, qu'a le starter `sqlite`.
 
