@@ -8,7 +8,7 @@ import (
 func TestStatements(t *testing.T) {
 	for _, d := range []string{"pg", "mysql", "sqlite"} {
 		st := Statements(d, true)
-		if len(st) != 4 || !strings.HasPrefix(st[0], "CREATE TABLE tenon_jobs") || strings.Contains(strings.Join(st, ""), "--") {
+		if len(st) != 6 || !strings.HasPrefix(st[0], "CREATE TABLE tenon_jobs") || strings.Contains(strings.Join(st, ""), "--") {
 			t.Errorf("%s: %q", d, st)
 		}
 	}
@@ -17,5 +17,18 @@ func TestStatements(t *testing.T) {
 	}
 	if len(Files()) != 4 {
 		t.Error("files")
+	}
+}
+
+// The recovery and retention queries filter on state first: each dialect
+// has an index for them.
+func TestIndexes(t *testing.T) {
+	for _, d := range []string{"pg", "mysql", "sqlite"} {
+		up := strings.Join(Statements(d, true), "\n")
+		for _, want := range []string{"(state, locked_until)", "tenon_jobs (finished_at)"} {
+			if !strings.Contains(up, want) {
+				t.Errorf("%s: no index on %s", d, want)
+			}
+		}
 	}
 }

@@ -80,6 +80,9 @@ func (q *Queue) insert(ctx context.Context, def *definition, args []byte, e enqu
 		unique = def.name + ":" + e.unique
 	}
 	if unique != nil {
+		if k := unique.(string); len(k) > maxKey {
+			return fmt.Errorf("jobs: %s: the unique key %q… is longer than %d bytes", def.name, k[:32], maxKey)
+		}
 		verb, suffix = q.ignore()
 	}
 	//tenon:allow sql-concat constant columns and the dialect's INSERT IGNORE form, values are placeholders
@@ -111,6 +114,10 @@ func (q *Queue) ignore() (verb, suffix string) {
 	}
 	return "INSERT OR IGNORE INTO", ""
 }
+
+// maxKey is the longest unique key, name included: the column is
+// VARCHAR(255), which MySQL would truncate.
+const maxKey = 255
 
 // maxError is the longest last_error stored: TEXT holds 64 KiB on MySQL.
 const maxError = 16 << 10
@@ -168,7 +175,10 @@ func (q *Queue) claim(ctx context.Context, queue string, n int, instance string)
 		out = rows
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err // the commit may have failed: the rows are not ours
+	}
+	return out, nil
 }
 
 func dataAll(ctx context.Context, q *Queue, query string, args ...any) ([]row, error) {
@@ -177,21 +187,66 @@ func dataAll(ctx context.Context, q *Queue, query string, args ...any) ([]row, e
 }
 
 // releaseExpired returns to the queue the jobs whose claim expired: their
-// instance died or is stuck.
+// instance died or is stuck. It reads them first, then updates each by
+// id: a range UPDATE would lock index gaps on MySQL each poll, and
+// deadlock with the workers recording outcomes.
 func (q *Queue) releaseExpired(ctx context.Context, now time.Time) error {
-	_, err := q.db.Exec(ctx, "UPDATE tenon_jobs SET state = 'queued', locked_until = NULL, locked_by = NULL"+
-		" WHERE state = 'running' AND locked_until < ?", ms(now))
-	return err
+	type expired struct {
+		id   int64
+		last bool
+	}
+	rows, err := data.All(ctx, q.db, func(r data.Row, e *expired) error {
+		var attempt, max int
+		err := r.Scan(&e.id, &attempt, &max)
+		e.last = attempt >= max
+		return err
+	}, "SELECT id, attempt, max_attempts FROM tenon_jobs WHERE state = 'running' AND locked_until < ? LIMIT 1000", ms(now))
+	if err != nil {
+		return err
+	}
+	const still = " WHERE id = ? AND state = 'running' AND locked_until < ?"
+	for _, e := range rows {
+		if e.last {
+			// On its last attempt, the job may be what killed the
+			// instance: it fails rather than kill another.
+			_, err = q.db.Exec(ctx, "UPDATE tenon_jobs SET state = 'failed', finished_at = ?, last_error = ?, unique_key = NULL, locked_until = NULL, locked_by = NULL"+still,
+				ms(now), "the instance running it stopped during the last attempt", e.id, ms(now))
+		} else {
+			_, err = q.db.Exec(ctx, "UPDATE tenon_jobs SET state = 'queued', locked_until = NULL, locked_by = NULL"+still, e.id, ms(now))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// update records how a run of r ended, if instance still holds it.
+// update records how a run of r ended, if instance still holds it for
+// the same attempt: a run that outlived its claim, the job since taken
+// again, records nothing.
 func (q *Queue) update(r row, instance, set string, args ...any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	//tenon:allow sql-concat constant SET clauses from this file, values are placeholders
-	_, err := q.db.Exec(ctx, "UPDATE tenon_jobs SET "+set+" WHERE id = ? AND locked_by = ? AND state = 'running'",
-		append(args, r.ID, instance)...)
-	return err
+	// In a Tx, so that a deadlock is retried rather than leave the job
+	// running until its claim expires.
+	var n int64
+	err := q.db.Tx(ctx, func(ctx context.Context) error {
+		//tenon:allow sql-concat constant SET clauses from this file, values are placeholders
+		res, err := q.db.Exec(ctx, "UPDATE tenon_jobs SET "+set+" WHERE id = ? AND locked_by = ? AND attempt = ? AND state = 'running'",
+			append(args, r.ID, instance, r.Attempt)...)
+		if err != nil {
+			return err
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		q.log.Warn("jobs: the run outlived its claim: its outcome is dropped", "job_id", r.ID, "job", r.Name, "attempt", r.Attempt)
+	}
+	return nil
 }
 
 func (q *Queue) finish(r row, instance string, now time.Time) error {

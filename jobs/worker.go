@@ -27,7 +27,11 @@ type workers struct {
 	// deadline passes.
 	jobCtx    context.Context
 	cancelAll context.CancelFunc
-	stopping  bool
+	// loopCtx is the context of the loops' own queries; Stop cancels it
+	// first, so that a slow database cannot hold Stop.
+	loopCtx     context.Context
+	cancelLoops context.CancelFunc
+	stopping    bool
 
 	mu           sync.Mutex
 	wakes        map[string]chan struct{}
@@ -86,7 +90,9 @@ func (q *Queue) Start(ctx context.Context) error {
 		return nil
 	}
 	jobCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	w := &workers{instance: newInstanceID(), stop: make(chan struct{}), jobCtx: jobCtx, cancelAll: cancel, wakes: map[string]chan struct{}{}}
+	loopCtx, cancelLoops := context.WithCancel(context.WithoutCancel(ctx))
+	w := &workers{instance: newInstanceID(), stop: make(chan struct{}), jobCtx: jobCtx, cancelAll: cancel,
+		loopCtx: loopCtx, cancelLoops: cancelLoops, wakes: map[string]chan struct{}{}}
 	queues := q.queues()
 	for name := range queues {
 		if _, listed := q.cfg.Queues[name]; !listed {
@@ -116,7 +122,15 @@ func (q *Queue) Stop(ctx context.Context) error {
 		return nil
 	}
 	close(w.stop)
-	w.loops.Wait()
+	w.cancelLoops()
+	loopsDone := make(chan struct{})
+	go func() { w.loops.Wait(); close(loopsDone) }()
+	select {
+	case <-loopsDone:
+	case <-ctx.Done():
+		w.cancelAll()
+		return ctx.Err() // a driver that ignores its context
+	}
 	done := make(chan struct{})
 	go func() { w.busy.Wait(); close(done) }()
 	select {
@@ -166,6 +180,16 @@ func (q *Queue) wakeup(queue string) {
 	}
 }
 
+// stopped reports whether Stop began.
+func (w *workers) stopped() bool {
+	select {
+	case <-w.stop:
+		return true
+	default:
+		return false
+	}
+}
+
 func (q *Queue) fetchLoop(queue string, n int) {
 	w := q.w
 	defer w.loops.Done()
@@ -174,7 +198,7 @@ func (q *Queue) fetchLoop(queue string, n int) {
 	defer tick.Stop()
 	for {
 		if free := n - len(slots); free > 0 {
-			rows, err := q.claim(w.jobCtx, queue, free, w.instance)
+			rows, err := q.claim(w.loopCtx, queue, free, w.instance)
 			w.mu.Lock()
 			if err != nil {
 				if w.failingSince.IsZero() {
@@ -195,7 +219,7 @@ func (q *Queue) fetchLoop(queue string, n int) {
 					q.wakeup(queue) // a slot is free
 				}()
 			}
-			if len(rows) == free {
+			if len(rows) == free && !w.stopped() {
 				continue // more may be due
 			}
 		}
@@ -217,15 +241,15 @@ func (q *Queue) maintain() {
 	defer tick.Stop()
 	for {
 		now := time.Now()
-		if err := q.releaseExpired(w.jobCtx, now); err != nil {
+		if err := q.releaseExpired(w.loopCtx, now); err != nil {
 			q.log.Error("jobs: release expired claims", "err", err)
 		}
-		if err := q.Tick(w.jobCtx, now); err != nil {
+		if err := q.Tick(w.loopCtx, now); err != nil {
 			q.log.Error("jobs: schedules", "err", err)
 		}
 		if now.Sub(w.lastSweep) >= time.Minute {
 			w.lastSweep = now
-			if err := q.sweep(w.jobCtx, now); err != nil {
+			if err := q.sweep(w.loopCtx, now); err != nil {
 				q.log.Error("jobs: delete old jobs", "err", err)
 			}
 		}

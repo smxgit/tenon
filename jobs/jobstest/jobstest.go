@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,6 +47,9 @@ func Run(t *testing.T, db *data.DB) {
 		{"ScheduleCatchUp", testScheduleCatchUp},
 		{"RunSchedule", testRunSchedule},
 		{"UnlistedQueue", testUnlistedQueue},
+		{"ExpiredLastAttempt", testExpiredLastAttempt},
+		{"StaleOutcome", testStaleOutcome},
+		{"LongUniqueKey", testLongUniqueKey},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			up(t, db)
@@ -692,5 +696,83 @@ func testUnlistedQueue(t *testing.T, db *data.DB) {
 	case <-ran:
 	case <-time.After(3 * time.Second):
 		t.Fatal("a job on an unlisted queue did not run")
+	}
+}
+
+// A job whose process died during its last attempt fails: it is not
+// taken again, to kill another instance.
+func testExpiredLastAttempt(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, func(c *jobs.Config) { c.Poll = 20 * time.Millisecond })
+	var ran atomic.Bool
+	j := jobs.Define(q, "crasher", func(context.Context, Args) error { ran.Store(true); return nil }, jobs.MaxAttempts(2))
+	ctx := t.Context()
+	j.Enqueue(ctx, Args{})
+	past := time.Now().Add(-time.Minute).UnixMilli()
+	if _, err := db.Exec(ctx, "UPDATE tenon_jobs SET state = 'running', attempt = 2, locked_until = ?, locked_by = 'dead'", past); err != nil {
+		t.Fatal(err)
+	}
+	start(t, q)
+	eventually(t, 3*time.Second, "the job fails", func() bool { return only(t, q, "crasher").State == jobs.Failed })
+	got := only(t, q, "crasher")
+	if ran.Load() || got.Attempt != 2 || !strings.Contains(got.LastError, "stopped") || got.FinishedAt.IsZero() {
+		t.Errorf("ran %v, %+v", ran.Load(), got)
+	}
+}
+
+// A run that outlived its claim does not record its outcome over the run
+// that took the job again.
+func testStaleOutcome(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, func(c *jobs.Config) { c.Poll = 20 * time.Millisecond; c.Queues = map[string]int{"default": 2} })
+	first, second := make(chan struct{}), make(chan struct{})
+	started := make(chan int, 2)
+	var calls atomic.Int64
+	j := jobs.Define(q, "stale", func(context.Context, Args) error {
+		n := calls.Add(1)
+		started <- int(n)
+		if n == 1 {
+			<-first // ignores its context
+			return nil
+		}
+		<-second
+		return errors.New("second run failed")
+	})
+	ctx := t.Context()
+	start(t, q)
+	j.Enqueue(ctx, Args{})
+	<-started
+	past := time.Now().Add(-time.Minute).UnixMilli()
+	if _, err := db.Exec(ctx, "UPDATE tenon_jobs SET locked_until = ?", past); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the job was not taken again")
+	}
+	close(first)
+	time.Sleep(200 * time.Millisecond)
+	if got := only(t, q, "stale"); got.State != jobs.Running || got.Attempt != 2 {
+		t.Errorf("the first run recorded over the second: %+v", got)
+	}
+	close(second)
+	eventually(t, 3*time.Second, "the second run's retry", func() bool {
+		got := only(t, q, "stale")
+		return got.State == jobs.Queued && got.LastError == "second run failed"
+	})
+}
+
+// A unique key too long for the column is refused, not truncated.
+func testLongUniqueKey(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	j := jobs.Define(q, "long", noop)
+	ctx := t.Context()
+	if err := j.Enqueue(ctx, Args{}, jobs.Unique(strings.Repeat("k", 300))); err == nil || errors.Is(err, jobs.ErrDuplicate) {
+		t.Errorf("err = %v, want a key-length error", err)
+	}
+	if n := count(t, db, "1 = 1"); n != 0 {
+		t.Errorf("%d rows", n)
+	}
+	if err := j.Enqueue(ctx, Args{}, jobs.Unique(strings.Repeat("k", 200))); err != nil {
+		t.Errorf("200-byte key: %v", err)
 	}
 }

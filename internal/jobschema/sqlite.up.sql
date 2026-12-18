@@ -18,6 +18,8 @@ CREATE TABLE tenon_jobs (
 );
 CREATE UNIQUE INDEX tenon_jobs_unique ON tenon_jobs (unique_key);
 CREATE INDEX tenon_jobs_fetch ON tenon_jobs (queue, state, run_at);
+CREATE INDEX tenon_jobs_lock ON tenon_jobs (state, locked_until);
+CREATE INDEX tenon_jobs_finished ON tenon_jobs (finished_at);
 CREATE TABLE tenon_schedules (
 	name VARCHAR(64) NOT NULL PRIMARY KEY,
 	last_slot BIGINT NOT NULL
