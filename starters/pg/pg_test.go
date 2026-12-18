@@ -6,6 +6,7 @@ import (
 
 	"github.com/smxgit/tenon/data"
 	"github.com/smxgit/tenon/data/datatest"
+	"github.com/smxgit/tenon/jobs/jobstest"
 )
 
 // TestConformance runs on the server of TENON_TEST_PG_URL, in a database
@@ -21,4 +22,5 @@ func TestConformance(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	datatest.Run(t, data.New(db, Dialect))
+	t.Run("Jobs", func(t *testing.T) { jobstest.Run(t, data.New(db, Dialect)) })
 }

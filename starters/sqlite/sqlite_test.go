@@ -6,6 +6,7 @@ import (
 
 	"github.com/smxgit/tenon/data"
 	"github.com/smxgit/tenon/data/datatest"
+	"github.com/smxgit/tenon/jobs/jobstest"
 )
 
 func TestConformance(t *testing.T) {
@@ -15,6 +16,7 @@ func TestConformance(t *testing.T) {
 	}
 	t.Cleanup(func() { db.Close() })
 	datatest.Run(t, data.New(db, Dialect))
+	t.Run("Jobs", func(t *testing.T) { jobstest.Run(t, data.New(db, Dialect)) })
 }
 
 func TestDSN(t *testing.T) {

@@ -20,6 +20,7 @@ import (
 
 const (
 	webPkg   = "github.com/smxgit/tenon/web"
+	jobsPkg  = "github.com/smxgit/tenon/jobs"
 	jsoncPkg = "github.com/smxgit/tenon/web/jsonc"
 )
 
@@ -912,9 +913,46 @@ func (j *jsonGen) handlers(files []*ast.File) {
 			j.roots = append(j.roots, out)
 		}
 	}
+	// The arguments of jobs.Define are encoded when a job is enqueued,
+	// inside requests.
+	addArgs := func(call *ast.CallExpr) {
+		var id *ast.Ident
+		switch fn := ast.Unparen(call.Fun).(type) {
+		case *ast.SelectorExpr:
+			id = fn.Sel
+		case *ast.IndexExpr: // jobs.Define[T](...)
+			if sel, ok := fn.X.(*ast.SelectorExpr); ok {
+				id = sel.Sel
+			}
+		}
+		if id == nil {
+			return
+		}
+		obj, ok := j.info.Uses[id].(*types.Func)
+		if !ok || obj.Name() != "Define" || obj.Pkg() == nil || obj.Pkg().Path() != jobsPkg {
+			return
+		}
+		inst, ok := j.info.Instances[id]
+		if !ok || inst.TypeArgs.Len() != 1 {
+			return
+		}
+		in := inst.TypeArgs.At(0)
+		if _, basic := in.Underlying().(*types.Basic); basic {
+			return // registered by web, or encoded by json/v2 without a codec
+		}
+		if !j.nameable(in) || unsupported(in) != "" {
+			return
+		}
+		if k := typeKey(in); !seen[k] {
+			seen[k] = true
+			j.roots = append(j.roots, in)
+		}
+	}
 	for _, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
+			case *ast.CallExpr:
+				addArgs(n)
 			case *ast.FuncDecl:
 				if obj, ok := j.info.Defs[n.Name].(*types.Func); ok {
 					add(obj.Type().(*types.Signature))

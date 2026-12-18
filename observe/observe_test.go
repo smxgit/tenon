@@ -230,3 +230,11 @@ func TestHealthTimeoutAndPanic(t *testing.T) {
 		close(block)
 	})
 }
+
+func TestWithTrace(t *testing.T) {
+	tr := Trace{TraceID: "4bf92f3577b34da6a3ce929d0e0e4736", SpanID: "00f067aa0ba902b7", Sampled: true}
+	got, ok := TraceFrom(WithTrace(context.Background(), tr))
+	if !ok || got != tr {
+		t.Errorf("TraceFrom = %+v, %v", got, ok)
+	}
+}

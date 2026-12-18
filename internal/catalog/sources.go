@@ -82,6 +82,13 @@ var sources = []source{
 		Config:  []configRef{{"mail", "mailConfig", "mail"}},
 		Example: "ExampleMailer_Send",
 	},
+	{
+		Name: "jobs", Category: "ops", Dir: "jobs",
+		Wiring: Wiring{Kind: Install, Code: "jobs.Module(db)", Imports: []string{"github.com/smxgit/tenon/jobs"},
+			Detect: "jobs.Module", After: "Database"},
+		Config:  []configRef{{"jobs", "Config", "jobs"}},
+		Example: "ExampleDefine",
+	},
 	{Name: "log", Category: "ops", Dir: "observe", Subject: "LogConfig", Config: []configRef{{"observe", "LogConfig", "log"}}},
 	{Name: "management", Category: "ops", Dir: "server", Subject: "ManagementConfig", Config: []configRef{{"server", "ManagementConfig", "management"}}},
 	{

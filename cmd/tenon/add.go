@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/smxgit/tenon/internal/catalog"
+	"github.com/smxgit/tenon/internal/jobschema"
 	"github.com/smxgit/tenon/internal/scaffold"
 	"github.com/smxgit/tenon/internal/textdiff"
 )
@@ -305,6 +306,15 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 		if e.Wiring.Kind == catalog.Database {
 			files["migrations/README.md"] = readme
 		}
+		if e.Name == "jobs" {
+			next, err := scaffold.NextMigration(filepath.Join(dir, pkg, "migrations"))
+			if err != nil {
+				return err
+			}
+			for suffix, b := range jobschema.Files() {
+				files["migrations/"+next+"_tenon_jobs."+suffix] = b
+			}
+		}
 		r, err := catalog.Apply(p, pkg, e, files)
 		if err != nil {
 			return err
@@ -412,6 +422,10 @@ func afterAdd(e catalog.Entry, r catalog.Result) string {
 			env := "TENON_" + strings.NewReplacer(".", "_", "-", "_").Replace(strings.ToUpper(k.Path))
 			fmt.Fprintf(&b, "Set %s, required: in config/application-<profile>.yaml or %s.\n", k.Path, env)
 		}
+	}
+	if e.Name == "jobs" && r.Snippet == "" {
+		b.WriteString("Next: apply the migration (tenon migrate up, or on start in dev), define jobs with jobs.Define,\n" +
+			"and run tenon generate so that their arguments are encoded without reflection.\n")
 	}
 	if e.Example != "" {
 		fmt.Fprintf(&b, "Example:\n\n%s", indent(e.Example))

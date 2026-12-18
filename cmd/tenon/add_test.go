@@ -215,3 +215,42 @@ func TestAddMail(t *testing.T) {
 		t.Fatalf("go run: %v\n%s", err, b)
 	}
 }
+
+func TestAddJobs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds an application")
+	}
+	repo, _ := filepath.Abs("../..")
+	dir := filepath.Join(t.TempDir(), "shop")
+	if _, errOut, err := runCLI(t, "new", "app", dir, "--tenon", repo, "--module", "example.com/shop", "--db", "sqlite"); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	out, err := runAdd(t, "", "--yes", "--dir", dir, "jobs")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"+\ta.Install(jobs.Module(db))", "+++ migrations/0001_tenon_jobs.sqlite.up.sql",
+		"+++ migrations/0001_tenon_jobs.pg.up.sql", "+++ migrations/0001_tenon_jobs.mysql.up.sql", "+++ migrations/0001_tenon_jobs.down.sql",
+		"tenon generate"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	for _, args := range [][]string{{"build", "./..."}, {"vet", "./..."}} {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %v: %v\n%s", args, err, b)
+		}
+	}
+	cmd := exec.Command("go", "run", ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "TENON_PROFILE=dev", "TENON_INSPECT=routes")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go run: %v\n%s", err, b)
+	}
+	noDB := newApp(t, false)
+	if out, err := runAdd(t, "", "--yes", "--dir", noDB, "jobs"); err == nil || !strings.Contains(out+err.Error(), "add a database first") {
+		t.Errorf("without a database: %v\n%s", err, out)
+	}
+}

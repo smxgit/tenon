@@ -204,6 +204,44 @@ application. The same page previews each template with
 `mail/<name>.sample.json`. To check real delivery in preproduction, point
 `mail.smtp` at a Mailpit or any SMTP server.
 
+### Jobs
+
+`tenon add jobs` installs the `jobs` module after the database and
+creates its migration for the three dialects. A job is a typed function,
+defined while wiring and enqueued from anywhere:
+
+```go
+q := a.Need[*jobs.Queue]()
+welcome := jobs.Define(q, "welcome", func(ctx context.Context, in WelcomeArgs) error {
+	return mailer.Send(ctx, mail.Message{To: []string{in.Email}, Template: "welcome"})
+}, jobs.OnQueue("mail"))
+jobs.Schedule(q, "purge-sessions", "0 3 * * *", purgeSessions)
+
+// In a handler, inside db.Tx: the job is committed or rolled back with the rest.
+err := welcome.Enqueue(ctx, WelcomeArgs{Email: user.Email}, jobs.Unique(user.ID))
+```
+
+Jobs live in the `tenon_jobs` table of the application's database:
+nothing else to deploy. Several instances share the queue, each job is
+claimed by one of them. `jobs.In`, `jobs.At` and `jobs.Unique` delay or
+deduplicate a job; `tenon generate` encodes the arguments without
+reflection. A failed job is retried with a growing delay (15s, doubling,
+up to 6h, `jobs.backoff.*`), up to `jobs.max-attempts`; it returns
+`jobs.Cancel(err)` to stop now, or `jobs.RetryIn(d, err)` to choose the
+delay. Delivery is at least once: an instance that dies mid-job leaves it
+to another after its timeout, so a job must be safe to run twice.
+
+A schedule takes a 5-field cron spec, `@daily` and the like, or
+`@every 10m`, in `jobs.timezone`. Each slot runs once across all
+instances; after a time with no instance up, only the latest missed slot
+runs. `jobs.queues` sets the workers per queue. `jobs.enabled: false`
+keeps an instance from running jobs: it still enqueues them, for a web
+tier apart from the workers. Tests run the queued jobs with `q.Drain(ctx)`
+and a schedule's slot with `q.Tick(ctx, now)`.
+
+Claiming uses `FOR UPDATE SKIP LOCKED`: PostgreSQL, MySQL 8.0+ or
+MariaDB 10.6+. SQLite needs 3.35+, which the `sqlite` starter has.
+
 ## Commands
 
 The CLI is declared in each project with the `tool` directive of
