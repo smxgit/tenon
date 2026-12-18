@@ -77,20 +77,25 @@ func TestRead(t *testing.T) {
 	if !strings.HasPrefix(d.Go.PURL, "pkg:golang/stdlib@1.27") || d.Go.Kind != "go" {
 		t.Errorf("go %+v", d.Go)
 	}
-	var tenon, htmx *Component
+	var tenon *Component
+	htmx := map[string]Component{} // the files of htmx.org, by sha256
 	for i, c := range d.Deps {
 		switch c.Name {
 		case "github.com/smxgit/tenon":
 			tenon = &d.Deps[i]
 		case "htmx.org":
-			htmx = &d.Deps[i]
+			htmx[c.SHA256] = c
 		}
 	}
 	if tenon == nil || tenon.Version != "" || tenon.H1 != "" || tenon.PURL != "pkg:golang/github.com/smxgit/tenon" || !slices.Equal(tenon.Licenses, []string{"Apache-2.0"}) {
 		t.Errorf("tenon %+v", tenon)
 	}
-	if htmx == nil || htmx.Kind != "asset" || htmx.PURL != "pkg:npm/htmx.org@4.0.2" || htmx.SHA256 != "fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd" || !slices.Equal(htmx.Licenses, []string{"0BSD"}) {
-		t.Errorf("htmx %+v", htmx)
+	// htmx.min.js and hx-sse.min.js: two files of one package.
+	for _, sum := range []string{"fd25ba3fe5e44768756f23862a6daa4f928192199a121e825e882e719bc8aabd", "650d88a96a017a50ca0e16ffcf8663ca9ebd12a7e2e73ab22086540e5924ce5f"} {
+		c, ok := htmx[sum]
+		if !ok || c.Kind != "asset" || c.PURL != "pkg:npm/htmx.org@4.0.2" || !slices.Equal(c.Licenses, []string{"0BSD"}) {
+			t.Errorf("htmx file %s: %+v", sum, c)
+		}
 	}
 	if !slices.IsSortedFunc(d.Deps, func(a, b Component) int { return strings.Compare(a.PURL, b.PURL) }) {
 		t.Error("deps are not sorted")

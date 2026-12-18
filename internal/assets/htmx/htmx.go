@@ -11,3 +11,8 @@ const Version = "4.0.2"
 //
 //go:embed htmx.min.js
 var Script []byte
+
+// SSE is the hx-sse extension, hx-sse.min.js from the same release.
+//
+//go:embed hx-sse.min.js
+var SSE []byte

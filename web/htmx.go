@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -29,6 +30,51 @@ var htmxAsset = sync.OnceValue(func() *asset {
 	d := digest(htmx.Script)
 	return newAsset("/_assets/htmx-"+htmx.Version+"."+d[:12]+".min.js", "text/javascript; charset=utf-8", htmx.Script, d)
 })
+
+// extensions are the embedded htmx extensions, by name.
+var extensions = map[string]func() *asset{
+	"sse": sync.OnceValue(func() *asset {
+		d := digest(htmx.SSE)
+		return newAsset("/_assets/hx-sse-"+htmx.Version+"."+d[:12]+".min.js", "text/javascript; charset=utf-8", htmx.SSE, d)
+	}),
+}
+
+// HTMXExtensionPath returns the URL path of the embedded htmx extension
+// name ("sse"), served once a module asks for it with
+// [Router.HTMXExtension]. It panics for an unknown name.
+func HTMXExtensionPath(name string) string { return extension(name).path }
+
+func extension(name string) *asset {
+	a, ok := extensions[name]
+	if !ok {
+		panic("web: unknown htmx extension " + name)
+	}
+	return a()
+}
+
+// HTMXExtension makes the router serve the embedded htmx extension name
+// ("sse", hx-sse) and [Head] link it after htmx. Modules call it; asking
+// twice is asking once. It panics for an unknown name.
+func (r *Router) HTMXExtension(name string) {
+	extension(name)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !slices.Contains(r.extensions, name) {
+		r.extensions = append(r.extensions, name)
+	}
+}
+
+// extensionPaths are the paths of the extensions Head links, in the order
+// they were asked for.
+func (r *Router) extensionPaths() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, n := range r.extensions {
+		out = append(out, extension(n).path)
+	}
+	return out
+}
 
 // digest is the hex SHA-256 of data.
 func digest(data []byte) string {
