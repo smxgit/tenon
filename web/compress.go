@@ -3,6 +3,7 @@ package web
 import (
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"net/http"
@@ -24,10 +25,11 @@ type CompressionConfig struct {
 // Compression returns a middleware that gzips responses of a text type
 // (HTML, CSS, JavaScript, JSON, XML, SVG…) of at least c.MinSize bytes.
 //
-// It never compresses a request with cookies unless the browser states,
-// in Sec-Fetch-Site, that the site itself or the user sent it: a page of
-// another site cannot then measure the compressed size of a response
-// holding the user's secrets (the BREACH attack). Neither are compressed
+// It never compresses a request with cookies or an Authorization header
+// unless the browser states, in Sec-Fetch-Site, that the site itself or
+// the user sent it: a page of another site cannot then measure the
+// compressed size of a response holding the user's secrets (the BREACH
+// attack). Neither are compressed
 // HEAD and Range requests, server-sent events, responses already
 // encoded, marked no-transform, of status 204 or 206, or of a route with
 // [NoCompression]. A compressed response loses its Content-Length and
@@ -60,9 +62,12 @@ func Compression(c CompressionConfig) func(http.Handler) http.Handler {
 }
 
 // NoCompression keeps the responses of a route, or of every route of a
-// group, uncompressed: for a page that shows a secret next to text the
-// request controls, where the Sec-Fetch-Site rule of [Compression] is not
-// enough of a guarantee.
+// group, uncompressed. The Sec-Fetch-Site rule of [Compression] stops a
+// page of another site from measuring responses, not an attacker who sees
+// the network: when a page loads a fragment of the same site (hx-get,
+// hx-trigger="load") with text taken from its own URL, that request is
+// same-origin and compressed. A route that shows a secret next to text an
+// attacker can choose that way takes NoCompression.
 func NoCompression() Option {
 	return Middleware(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -81,8 +86,8 @@ func mayCompress(r *http.Request) bool {
 	if r.Method == http.MethodHead || r.Header.Get("Range") != "" || !acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		return false
 	}
-	if r.Header.Get("Cookie") == "" {
-		return true // no user secret in the response
+	if r.Header.Get("Cookie") == "" && r.Header.Get("Authorization") == "" {
+		return true // no credential the browser adds on its own: no user secret
 	}
 	site := r.Header.Get("Sec-Fetch-Site")
 	return site == "same-origin" || site == "none"
@@ -121,6 +126,7 @@ type gzipWriter struct {
 	buf      []byte
 	decided  bool
 	compress bool
+	finished bool
 	zw       *gzip.Writer
 }
 
@@ -142,23 +148,29 @@ func (g *gzipWriter) WriteHeader(code int) {
 	}
 	g.code = code
 	if !g.eligible || !okStatus(code) || g.declaredSmall() {
-		g.decide(false)
+		g.decide(false, nil)
 	}
 }
 
 func (g *gzipWriter) Write(p []byte) (int, error) {
+	if g.finished {
+		return 0, errWriteAfterReturn
+	}
 	if !g.decided {
+		if len(p) == 0 {
+			return 0, nil
+		}
 		if g.code == 0 {
 			g.code = http.StatusOK
 		}
-		if !g.eligible || g.declaredSmall() {
-			g.decide(false)
-		} else {
-			g.buf = append(g.buf, p...)
-			if len(g.buf) >= g.min && len(g.buf) > 0 {
-				g.decide(true)
-			}
+		switch {
+		case !g.eligible || g.declaredSmall() || g.plain(p):
+			g.decide(false, p)
+		case len(g.buf)+len(p) < g.min:
+			g.buf = append(g.buf, p...) // held back until min
 			return len(p), nil
+		default:
+			g.decide(true, p)
 		}
 	}
 	if g.compress {
@@ -167,13 +179,18 @@ func (g *gzipWriter) Write(p []byte) (int, error) {
 	return g.w.Write(p)
 }
 
+var errWriteAfterReturn = errors.New("web: write after the handler returned")
+
 // Flush decides, as the size is unknown, and flushes what is written.
 func (g *gzipWriter) Flush() {
+	if g.finished {
+		return
+	}
 	if !g.decided {
 		if g.code == 0 && len(g.buf) == 0 {
 			g.code = http.StatusOK
 		}
-		g.decide(len(g.buf) > 0)
+		g.decide(len(g.buf) > 0, nil)
 	}
 	if g.compress {
 		g.zw.Flush()
@@ -183,11 +200,12 @@ func (g *gzipWriter) Flush() {
 
 // finish ends the response once the handler returned.
 func (g *gzipWriter) finish() {
+	defer func() { g.finished = true }()
 	if !g.decided {
 		if g.code == 0 && len(g.buf) == 0 {
 			return // nothing written: net/http sends its default
 		}
-		g.decide(false) // below min
+		g.decide(false, nil) // below min
 	}
 	if g.compress {
 		g.zw.Close()
@@ -197,14 +215,40 @@ func (g *gzipWriter) finish() {
 	}
 }
 
+// committed reports whether the status went out, and discard drops what
+// is held back, so that the router's recovery can still send a 500 after
+// a panic: see startedWriter.
+func (g *gzipWriter) committed() bool { return g.decided }
+
+func (g *gzipWriter) discard() { g.code, g.buf = 0, nil }
+
+// plain reports whether the response, whose body starts with p when
+// nothing is held back, is known not to be compressed.
+func (g *gzipWriter) plain(p []byte) bool {
+	h := g.w.Header()
+	if h.Get("Content-Encoding") != "" || strings.Contains(h.Get("Cache-Control"), "no-transform") {
+		return true
+	}
+	ctype := h.Get("Content-Type")
+	if ctype == "" && len(g.buf) == 0 {
+		ctype = http.DetectContentType(p)
+	}
+	return ctype != "" && !compressible(ctype)
+}
+
 // decide sets the headers, sends the status and what is held back,
-// compressed if want and every rule allows it.
-func (g *gzipWriter) decide(want bool) {
+// compressed if want and every rule allows it; next is the write that
+// made it decide, for sniffing a missing Content-Type.
+func (g *gzipWriter) decide(want bool, next []byte) {
 	g.decided = true
 	h := g.w.Header()
 	ctype := h.Get("Content-Type")
-	if ctype == "" && len(g.buf) > 0 && h.Get("Content-Encoding") == "" {
-		ctype = http.DetectContentType(g.buf)
+	if ctype == "" && h.Get("Content-Encoding") == "" && len(g.buf)+len(next) > 0 {
+		sample := g.buf
+		if len(sample) < 512 && len(next) > 0 {
+			sample = append(sample[:len(sample):len(sample)], next[:min(len(next), 512-len(sample))]...)
+		}
+		ctype = http.DetectContentType(sample)
 		h.Set("Content-Type", ctype)
 	}
 	text := compressible(ctype)
@@ -216,6 +260,7 @@ func (g *gzipWriter) decide(want bool) {
 	if g.compress {
 		h.Set("Content-Encoding", "gzip")
 		h.Del("Content-Length")
+		h.Del("Accept-Ranges") // ranges would count bytes of the identity body
 		if et := h.Get("ETag"); et != "" && !strings.HasPrefix(et, "W/") {
 			h.Set("ETag", "W/"+et)
 		}

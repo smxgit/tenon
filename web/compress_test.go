@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -80,6 +81,8 @@ func TestCompressRequestRules(t *testing.T) {
 		{"cookie same-origin", "GET", sameOrigin, true},
 		{"no cookie cross-site", "GET", map[string]string{"Accept-Encoding": "gzip", "Sec-Fetch-Site": "cross-site"}, true},
 		{"no cookie no fetch metadata", "GET", map[string]string{"Accept-Encoding": "gzip"}, true},
+		{"basic auth cross-site", "GET", map[string]string{"Accept-Encoding": "gzip", "Authorization": "Basic dTpw", "Sec-Fetch-Site": "cross-site"}, false},
+		{"basic auth same-origin", "GET", map[string]string{"Accept-Encoding": "gzip", "Authorization": "Basic dTpw", "Sec-Fetch-Site": "same-origin"}, true},
 	} {
 		resp, body := gz(t, writes("text/plain", page), c.method, c.headers)
 		if got := resp.Header.Get("Content-Encoding") == "gzip"; got != c.want {
@@ -360,4 +363,76 @@ func (l *lockedBuffer) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
+}
+
+// A body that will not be compressed is not held back nor copied.
+func TestCompressNoBuffering(t *testing.T) {
+	for _, c := range []struct{ name, ctype, encoding string }{{"png", "image/png", ""}, {"encoded", "text/css", "gzip"}} {
+		g := &gzipWriter{w: httptest.NewRecorder(), min: 1024, eligible: true}
+		if c.ctype != "" {
+			g.Header().Set("Content-Type", c.ctype)
+		}
+		if c.encoding != "" {
+			g.Header().Set("Content-Encoding", c.encoding)
+		}
+		g.Write(make([]byte, 10))
+		if !g.decided || g.compress || g.buf != nil {
+			t.Errorf("%s: decided %v, compress %v, %d bytes held", c.name, g.decided, g.compress, len(g.buf))
+		}
+	}
+	// A large text write goes to gzip without a copy into the buffer.
+	g := &gzipWriter{w: httptest.NewRecorder(), min: 1024, eligible: true}
+	g.Header().Set("Content-Type", "application/json")
+	big := bytes.Repeat([]byte("a"), 5<<20)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	g.Write(big)
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 2<<20 {
+		t.Errorf("a 5 MiB write allocated %d bytes", n)
+	}
+	g.finish()
+}
+
+// A panic before anything reached the client still gets a 500.
+func TestCompressPanicBuffered(t *testing.T) {
+	r := NewRouter(RouterOptions{Logger: slog.New(slog.DiscardHandler)})
+	r.Handle("GET", "/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, "<p>hi")
+		panic("boom")
+	}), Public())
+	r.Use(Compression(testCompression))
+	srv := httptest.NewServer(r)
+	defer srv.Close()
+	resp := rawGet(t, srv.URL, sameOrigin)
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusInternalServerError || strings.Contains(string(body), "<p>hi") {
+		t.Errorf("status %d, body %q", resp.StatusCode, body)
+	}
+}
+
+// A compressed response cannot be resumed by byte ranges of its encoding.
+func TestCompressNoAcceptRanges(t *testing.T) {
+	text := strings.Repeat("t", 4096)
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "a.csv", time.Unix(0, 0), strings.NewReader(text))
+	})
+	resp, _ := gz(t, h, "GET", sameOrigin)
+	if resp.Header.Get("Content-Encoding") != "gzip" || resp.Header.Get("Accept-Ranges") != "" {
+		t.Errorf("headers %v", resp.Header)
+	}
+}
+
+// A goroutine that writes after the handler returned gets an error, not
+// a crash.
+func TestCompressWriteAfterReturn(t *testing.T) {
+	g := &gzipWriter{w: httptest.NewRecorder(), min: 10, eligible: true}
+	g.Header().Set("Content-Type", "text/plain")
+	g.Write(bytes.Repeat([]byte("a"), 100))
+	g.finish()
+	if _, err := g.Write([]byte("late")); err == nil {
+		t.Error("no error")
+	}
+	g.Flush()
 }

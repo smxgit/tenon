@@ -190,12 +190,39 @@ func (r *Router) recoverer(next http.Handler) http.Handler {
 				slog.String("method", req.Method), slog.String("path", req.URL.Path),
 				slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
 			if w.started {
-				panic(http.ErrAbortHandler)
+				// A writer below that only held the start back can
+				// still give way to the 500.
+				c := heldBack(rw)
+				if c == nil || c.committed() {
+					panic(http.ErrAbortHandler)
+				}
+				c.discard()
 			}
 			http.Error(w, "internal error", http.StatusInternalServerError)
 		}()
 		next.ServeHTTP(w, req)
 	})
+}
+
+// holder is a writer that may hold the start of a response back, such as
+// that of Compression.
+type holder interface {
+	committed() bool // the status went out
+	discard()        // drop what is held back
+}
+
+// heldBack returns the holder in the Unwrap chain of w, or nil.
+func heldBack(w http.ResponseWriter) holder {
+	for {
+		if h, ok := w.(holder); ok {
+			return h
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil
+		}
+		w = u.Unwrap()
+	}
 }
 
 // startedWriter records whether the response started.

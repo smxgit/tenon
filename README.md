@@ -138,12 +138,13 @@ TENON_PROFILE=dev go run ./examples/crud
 ### Compression
 
 Pages, htmx fragments, JSON and other text responses of at least 1 KiB
-are gzipped, with nothing to wire. A request with cookies is compressed
-only when the browser says, in `Sec-Fetch-Site`, that the site itself or
+are gzipped, with nothing to wire. A request with cookies (or HTTP
+authentication) is compressed only when the browser says, in `Sec-Fetch-Site`, that the site itself or
 the user sent it: a page of another site can then never measure the
 compressed size of a response holding the user's secrets (the BREACH
 attack). Streams, `Range` requests and responses already encoded are
-left alone. `web.NoCompression()` opts a route or a group out;
+left alone. `web.NoCompression()` opts a route or a group out, for a
+page that shows a secret next to text an attacker could choose;
 `server.compression.enabled` and `server.compression.min-size` are the
 keys (ADR 0024).
 

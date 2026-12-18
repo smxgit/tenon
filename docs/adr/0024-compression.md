@@ -23,8 +23,9 @@ compression off for that reason, and few applications turn it on.
   bytes). `web.Compression` is a plain middleware; `tenon` installs it
   before the security headers, sessions and routes.
 - **Never for a request another site may have sent with the user's
-  cookies.** A request with a `Cookie` header is compressed only when
-  `Sec-Fetch-Site` is `same-origin` or `none` (typed URL, bookmark).
+  credentials.** A request with a `Cookie` or `Authorization` header
+  (HTTP Basic credentials a browser adds on its own) is compressed only
+  when `Sec-Fetch-Site` is `same-origin` or `none` (typed URL, bookmark).
   BREACH needs the attacker's page to send requests that carry the
   victim's cookies: those are `cross-site` or `same-site`, and are sent
   as is. A request without cookies holds no secret of a user and is
@@ -36,12 +37,19 @@ compression off for that reason, and few applications turn it on.
 - **HTTP semantics.** A compressed response loses its `Content-Length`
   and has a strong ETag made weak; each response of a text type gets
   `Vary: Accept-Encoding`.
-- **`web.NoCompression()`** opts a route or group out, for a page that
-  shows a secret next to reflected text where the developer wants more
-  than the Fetch Metadata rule.
+- **`web.NoCompression()`** opts a route or group out. The Fetch Metadata
+  rule stops a page of another site from measuring responses; it does
+  not cover an attacker who also sees the network and makes the victim
+  open a page of the site whose URL carries a guess, which that page
+  passes to a same-origin fragment (`hx-get` on load): that request is
+  compressed. A route that shows a secret next to text an attacker can
+  choose takes `NoCompression`.
 - **A panic after the response started cuts the connection** instead of
   appending an error message, compressed or not: a truncated response is
-  never made to look complete.
+  never made to look complete. While compression still holds the start
+  back, nothing reached the client and the panic gets a 500. A
+  middleware added with `App.Use` sits outside the recovery and sees
+  `http.ErrAbortHandler` go through, as with `net/http`.
 
 ## Rejected
 
@@ -56,7 +64,12 @@ compression off for that reason, and few applications turn it on.
 - A logged-in user who arrives from a link on another site gets that
   first page uncompressed; the next ones are compressed.
 - A browser without Fetch Metadata (before 2020–2023, depending on the
-  browser), or a script, that sends cookies gets no compression.
+  browser), or a script, that sends cookies or Authorization gets no
+  compression. TLS client certificates are not seen by the rule: an
+  application that relies on them for access should turn compression off
+  or use `NoCompression`.
+- A compressed response loses `Accept-Ranges`: a resumed download asks
+  again from the start.
 - Every request goes through one more writer; compression costs CPU,
   bounded by the minimum size and pooled gzip writers.
 - `tenon dev`'s proxy asks the application for uncompressed responses,
