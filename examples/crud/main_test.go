@@ -35,7 +35,7 @@ func startBoth(t *testing.T, profile string, extraEnv ...string) (base, mgmt str
 	done := make(chan error, 1)
 	go func() {
 		done <- tenon.RunContext(ctx, wire,
-			tenon.Embed(files),
+			tenon.Embed(assets),
 			tenon.WithConfig(config.Options{
 				Env: append([]string{"TENON_PROFILE=" + profile,
 					"TENON_DATASOURCE_URL=" + testDatabase(t), "TENON_DATA_MIGRATE_ON_START=true"}, extraEnv...),

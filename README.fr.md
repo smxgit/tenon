@@ -42,7 +42,7 @@ décide entre HTML et JSON.
 
 ```go
 func main() {
-	tenon.Run(wire, tenon.Embed(files))
+	tenon.Run(wire, tenon.Embed(assets))
 }
 
 func wire(a *tenon.App) error {
@@ -162,7 +162,35 @@ fichiers plus `server.max-body-bytes`, les autres routes gardent 1 Mio,
 et `web.MaxBody(n)` la fixe à la main. Les routes d'envoi disposent de
 `server.upload-timeout` (5 minutes) pour lire la requête. Un `web.Upload`
 donne `Name` (nettoyé, pour l'affichage seulement), `Size`, `Type` et
-`Open()`. Le stockage des fichiers arrive avec le module `files`.
+`Open()`.
+
+### Fichiers
+
+`tenon add files` installe le module `files`. Il range les fichiers dans
+deux zones sous `files.dir` (`data/files`) : `files.Public`, servie sous
+`files.public-path` (`/files`), et `files.Private`, qui n'a pas d'URL.
+
+```go
+store := a.Need[*files.Store]()
+
+f, err := store.Save(ctx, in.Avatar, files.Public) // files.ErrType pour HTML, SVG…
+url := store.URL(f.Key)                            // gardez f.Key dans votre table
+
+// Un fichier privé, une fois que le handler a vérifié qui le demande :
+return store.Download(ctx, files.Private, inv.Key, files.As(inv.Name))
+```
+
+Le serveur choisit les clés et détecte à nouveau le type d'après le
+contenu. `Write` range un fichier produit par l'application, `Open` en
+lit un, `Delete` en supprime un. Les fichiers publics sont mis en cache un
+an, les privés jamais. Les deux sont envoyés avec des en-têtes qui
+empêchent le navigateur de les exécuter. Si l'enregistrement de la ligne
+qui garde une clé échoue, supprimez le fichier ; supprimez un fichier
+remplacé après le commit (`db.AfterCommit`). `files.public-url` fait
+pointer `URL` vers un CDN. `tenon add` ajoute `/data/` au `.gitignore`, et
+`tenon dev` ne redémarre pas quand l'application y écrit. Dans un
+conteneur, montez un volume sur `files.dir`. `files.WithBackend` range les
+fichiers ailleurs, par exemple sur S3.
 
 ### Dev UI
 

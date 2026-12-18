@@ -459,6 +459,37 @@ func (ps *parsed) declared(name string) bool {
 	return false
 }
 
+// declaredTop reports whether a file of the package declares name at the
+// top level, as a variable, constant, type or function.
+func (ps *parsed) declaredTop(name string) bool {
+	for _, pf := range ps.files {
+		for _, d := range pf.file.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil && d.Name.Name == name {
+					return true
+				}
+			case *ast.GenDecl:
+				for _, sp := range d.Specs {
+					switch sp := sp.(type) {
+					case *ast.ValueSpec:
+						for _, id := range sp.Names {
+							if id.Name == name {
+								return true
+							}
+						}
+					case *ast.TypeSpec:
+						if sp.Name.Name == name {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 func declaredIn(f *ast.File, name string) bool {
 	for _, d := range f.Decls {
 		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.VAR {
@@ -580,6 +611,12 @@ func apply(src []byte, edits []edit) ([]byte, error) {
 // declare db, sub and err where the wiring function already declares them,
 // or pass a driver to a call that spreads a slice.
 func (ps *parsed) conflict(w *wiring, e Entry) string {
+	for _, imp := range e.Wiring.Imports {
+		if name := path.Base(imp); ps.declaredTop(name) {
+			return "the main package declares " + name + ", which is the name of the package " + imp +
+				" (rename it: tenon new calls its embed.FS assets)"
+		}
+	}
 	if e.Wiring.Kind != Database {
 		return ""
 	}

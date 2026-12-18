@@ -220,9 +220,9 @@ func WithConfig(o config.Options) Option {
 // absent.
 //
 //	//go:embed config static
-//	var files embed.FS
+//	var assets embed.FS
 //
-//	func main() { tenon.Run(wire, tenon.Embed(files)) }
+//	func main() { tenon.Run(wire, tenon.Embed(assets)) }
 func Embed(files fs.FS) Option {
 	return func(opts *options) {
 		opts.files = files

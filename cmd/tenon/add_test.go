@@ -256,7 +256,10 @@ func TestAddJobs(t *testing.T) {
 }
 
 func TestAddFiles(t *testing.T) {
-	dir := newApp(t, false)
+	if testing.Short() {
+		t.Skip("builds an application")
+	}
+	dir := newApp(t, true)
 	out, err := runAdd(t, "", "--yes", "--dir", dir, "files")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
@@ -276,5 +279,12 @@ func TestAddFiles(t *testing.T) {
 	}
 	if again, _ := os.ReadFile(filepath.Join(dir, ".gitignore")); string(again) != string(ignore) {
 		t.Errorf(".gitignore changed:\n%s", again)
+	}
+	for _, args := range [][]string{{"build", "./..."}, {"vet", "./..."}} {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("go %v: %v\n%s", args, err, b)
+		}
 	}
 }

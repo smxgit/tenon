@@ -27,7 +27,7 @@ func start(t *testing.T) string {
 	done := make(chan error, 1)
 	go func() {
 		done <- tenon.RunContext(ctx, wire,
-			tenon.Embed(files),
+			tenon.Embed(assets),
 			tenon.WithConfig(config.Options{
 				Env:        []string{"TENON_PROFILE=dev"},
 				Args: []string{"--server.addr=127.0.0.1:0", "--management.addr=127.0.0.1:0"[[if .DB]],
