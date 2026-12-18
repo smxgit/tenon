@@ -66,13 +66,22 @@ func TestGolden(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go not on PATH")
 	}
+	// The package's tests run with their own TMPDIR, which they must
+	// leave empty: a multipart form they parse is removed.
+	tmp := t.TempDir()
 	for _, args := range [][]string{{"vet", "."}, {"test", "-count=1", "."}} {
 		cmd := exec.Command("go", args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GOFLAGS=-mod=mod", "GOWORK=off")
+		if args[0] == "test" {
+			cmd.Args = append(cmd.Args, "-args", "-tmpdir="+tmp)
+		}
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("the notes tests left temporary files: %v", left)
 	}
 }
 

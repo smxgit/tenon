@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -155,5 +157,34 @@ func TestUploadDeadline(t *testing.T) {
 		if res.StatusCode == 200 {
 			t.Error("a slow body to a plain route got 200 past the read timeout")
 		}
+	}
+}
+
+// A Handle route with MaxBody that parses a large multipart form itself
+// leaves no temporary file: the limit hands it a copy of the request,
+// which net/http does not clean.
+func TestMaxBodyHandleRemovesForm(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	r := NewRouter(RouterOptions{Logger: slog.New(slog.DiscardHandler)})
+	r.Handle("POST", "/big", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if _, _, err := req.FormFile("f"); err != nil {
+			http.Error(w, err.Error(), 400)
+		}
+	}), Public(), MaxBody(64<<20))
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("f", "big.bin")
+	fw.Write(make([]byte, 33<<20)) // over FormFile's 32 MB in memory
+	mw.Close()
+	req := httptest.NewRequest("POST", "/big", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("status = %d: %s", w.Code, w.Body)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Errorf("temporary files left: %v", left)
 	}
 }

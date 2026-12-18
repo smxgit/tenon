@@ -320,7 +320,10 @@ func Public() Option {
 // MaxBody sets the body limit of a route, or of every route of a group,
 // to n bytes, in place of server.max-body-bytes and of what its input's
 // file fields declare. The route also gets server.upload-timeout. It is
-// meant for handlers that read a large body themselves.
+// meant for handlers that read a large body themselves. The router
+// removes the temporary files of a multipart form parsed on the request
+// it hands the route; a route middleware that copies the request
+// (r.WithContext) must remove those of its copy itself.
 func MaxBody(n int64) Option {
 	if n <= 0 {
 		panic("web: MaxBody needs a positive size")
@@ -447,12 +450,20 @@ func (r *Router) registerFallback() {
 }
 
 // limit bounds the request body of h to n bytes; a negative n leaves it
-// unbounded, a deliberate choice of RouterOptions.MaxBodyBytes.
+// unbounded, a deliberate choice of RouterOptions.MaxBodyBytes. Like
+// http.MaxBytesHandler, it hands h a copy of the request; net/http only
+// removes the temporary files of a multipart form parsed on its own
+// request, so limit removes those of the copy once h returns.
 func (r *Router) limit(h http.Handler, n int64) http.Handler {
 	if n < 0 {
 		return h
 	}
-	return http.MaxBytesHandler(h, n)
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r2 := *req
+		r2.Body = http.MaxBytesReader(w, req.Body, n)
+		defer removeForm(&r2)
+		h.ServeHTTP(w, &r2)
+	})
 }
 
 // extendDeadlines gives an upload route UploadTimeout to read its request

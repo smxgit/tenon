@@ -105,15 +105,27 @@ func family(head []byte) string {
 			return "image/avif"
 		}
 	}
-	typ := strip(http.DetectContentType(head))
-	if typ == "text/plain" {
-		// DetectContentType does not know SVG, which runs scripts.
-		lead := bytes.TrimLeft(head, "\t\n\x0c\r \xef\xbb\xbf")
-		if len(lead) >= 4 && strings.EqualFold(string(lead[:4]), "<svg") {
-			return "image/svg+xml"
+	// Text in UTF-16 or UTF-32 hides markup from the sniffing below:
+	// stored as binary, it is never shown as text or a page.
+	for _, bom := range []string{"\x00\x00\xfe\xff", "\xff\xfe", "\xfe\xff"} {
+		if bytes.HasPrefix(head, []byte(bom)) {
+			return "application/octet-stream"
 		}
 	}
+	// DetectContentType says text/plain for HTML after a UTF-8 BOM.
+	head = bytes.TrimPrefix(head, []byte("\xef\xbb\xbf"))
+	typ := strip(http.DetectContentType(head))
+	if typ == "text/plain" && isSVG(head) {
+		return "image/svg+xml"
+	}
 	return typ
+}
+
+// isSVG reports SVG markup at the start of text, which DetectContentType
+// does not know and which runs scripts.
+func isSVG(head []byte) bool {
+	lead := strings.ToLower(string(bytes.TrimLeft(head, "\t\n\x0c\r ")))
+	return strings.HasPrefix(lead, "<svg") || strings.HasPrefix(lead, "<!doctype svg")
 }
 
 // strip drops the parameters of a media type, lower-cased.

@@ -3,6 +3,8 @@ package notes
 import (
 	"bytes"
 	"errors"
+	"flag"
+	"os"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,18 @@ import (
 
 	"github.com/smxgit/tenon/web"
 )
+
+// tmpdir is where the tests' temporary files go; TestGolden checks that
+// nothing stays there.
+var tmpdir = flag.String("tmpdir", "", "TMPDIR for the tests")
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if *tmpdir != "" {
+		os.Setenv("TMPDIR", *tmpdir)
+	}
+	os.Exit(m.Run())
+}
 
 func bindErr(t *testing.T, err error) map[string]string {
 	t.Helper()
@@ -197,6 +211,11 @@ func attach(t *testing.T, file []byte, scans ...[]byte) *http.Request {
 	w.Close()
 	r := httptest.NewRequest("POST", "/attach", &buf)
 	r.Header.Set("Content-Type", w.FormDataContentType())
+	t.Cleanup(func() {
+		if r.MultipartForm != nil {
+			r.MultipartForm.RemoveAll() // what the router does after the handler
+		}
+	})
 	return r
 }
 
