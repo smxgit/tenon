@@ -654,9 +654,15 @@ var entries = []Entry{
 				Type: "string",
 				Doc:  "PublicURL is the base URL of public files when a CDN serves the\npublic zone, such as https://cdn.example.com/files; URL uses it.",
 			},
+			{
+				Path:    "files.download-timeout",
+				Type:    "duration",
+				Default: "30m",
+				Doc:     "DownloadTimeout is how long sending one file may take, in place of\nserver.write-timeout, which would cut large files.",
+			},
 		},
 		Example: "// Store an uploaded avatar in the public zone and show it by its URL. The\n// store comes from the wiring function: a.Need[*files.Store](). Keep f.Key\n// in the user's row; when saving the row fails, delete the file with\n// store.Delete(ctx, files.Public, f.Key).\ntype AvatarInput struct {\n\tAvatar web.Upload `file:\"avatar\" validate:\"required,maxsize=5MB,types=image/png image/jpeg image/webp\"`\n}\nvar store *files.Store\t// a.Need[*files.Store]() after a.Install(files.Module())\n\nif store == nil {\n\treturn\n}\n// In the handler of the upload route, with in an AvatarInput:\nvar in AvatarInput\nf, err := store.Save(context.Background(), in.Avatar, files.Public)\nif errors.Is(err, files.ErrType) {\n\tlog.Print(\"not an image\")\n\treturn\n}\navatarURL := store.URL(f.Key)\nlog.Print(avatarURL)\n",
-		Ignore:  "/data/",
+		Ignore:  "/data/files/",
 		Note:    "In a container, mount a volume on files.dir (data/files by default): the files written there are lost with the container otherwise",
 	},
 	{

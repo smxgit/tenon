@@ -142,7 +142,7 @@ func TestCatalogFiles(t *testing.T) {
 			t.Errorf("%s default = %q", path, k.Default)
 		}
 	}
-	if e.Ignore != "/data/" || !strings.Contains(e.Note, "volume") || !strings.Contains(e.Example, "store.Save") {
+	if e.Ignore != "/data/files/" || !strings.Contains(e.Note, "volume") || !strings.Contains(e.Example, "store.Save") {
 		t.Errorf("entry = %+v", e)
 	}
 }

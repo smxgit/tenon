@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -105,6 +106,30 @@ func TestPublicRoute(t *testing.T) {
 		// The mux redirects a path with .. to its clean form: never the file.
 		if w := get(r, p); w.Code == 200 || w.Body.Len() > 0 && strings.Contains(w.Body.String(), "PNG") {
 			t.Errorf("%s = %d %q", p, w.Code, w.Body)
+		}
+	}
+}
+
+// TestHTMXGetsNoFile checks that a boosted htmx request for a file gets a
+// redirect, never the file's text swapped into the page, where htmx would
+// run the attributes it carries.
+func TestHTMXGetsNoFile(t *testing.T) {
+	s, r, err := install(t, dirYAML(t.TempDir()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, _ := s.Write(t.Context(), files.Private, "n.txt", "text/plain", strings.NewReader(`<span hx-post="/x" hx-trigger="load">x</span>`))
+	pub, _ := s.Write(t.Context(), files.Public, "n.txt", "text/plain", strings.NewReader(`<span hx-post="/x" hx-trigger="load">x</span>`))
+	r.GET("/doc/{key...}", func(ctx context.Context, in DocInput) (web.View, error) {
+		return s.Download(ctx, files.Private, in.Key)
+	}, web.Public())
+	for _, p := range []string{s.URL(pub.Key), "/doc/" + f.Key} {
+		w := get(r, p, "HX-Request", "true")
+		if w.Body.Len() != 0 || w.Header().Get("HX-Redirect") != p || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s with HX-Request: %d %v %q", p, w.Code, w.Header(), w.Body)
+		}
+		if v := get(r, p).Header().Values("Vary"); !slices.Contains(v, "HX-Request") {
+			t.Errorf("%s: Vary = %v", p, v)
 		}
 	}
 }

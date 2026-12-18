@@ -257,13 +257,14 @@ func TestTailwindOutput(t *testing.T) {
 // at the project root, such as those of the files module, do not rebuild it.
 func TestDataDirIgnored(t *testing.T) {
 	r := &runner{}
-	if !r.ignore("data", true) {
-		t.Error("data/ at the root is watched")
+	if !r.ignore("data/files", true) {
+		t.Error("data/files/ at the root is watched")
 	}
+	// data/ may be a Go package of the application.
 	for _, c := range []struct {
 		rel   string
 		isDir bool
-	}{{"web/data", true}, {"data.go", false}, {"data", false}, {"database", true}} {
+	}{{"data", true}, {"web/data/files", true}, {"data.go", false}, {"data/files", false}, {"database", true}} {
 		if r.ignore(c.rel, c.isDir) {
 			t.Errorf("ignore(%q, %v) = true", c.rel, c.isDir)
 		}

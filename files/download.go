@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"time"
 
 	"github.com/smxgit/tenon/web"
 )
@@ -37,7 +38,7 @@ func (s *Store) Download(ctx context.Context, z Zone, key string, opts ...Downlo
 	if err != nil {
 		return nil, err
 	}
-	d := &download{rc: rc, info: info, key: key, name: path.Base(key), cache: "private, no-store"}
+	d := &download{rc: rc, info: info, key: key, name: path.Base(key), cache: "private, no-store", timeout: s.timeout}
 	if z == Public {
 		d.cache = "public, max-age=31536000, immutable"
 	}
@@ -54,6 +55,7 @@ type download struct {
 	key, name string
 	inline    bool
 	cache     string
+	timeout   time.Duration
 }
 
 // Render implements web.View; a download is served, not rendered.
@@ -65,5 +67,5 @@ func (d *download) Render(context.Context, io.Writer) error {
 // ServeHTTP sends the file, then closes it.
 func (d *download) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer d.rc.Close()
-	serveFile(w, r, d.rc, d.info, d.key, d.name, d.inline, d.cache)
+	serveFile(w, r, d.rc, d.info, d.key, d.name, d.inline, d.cache, d.timeout)
 }

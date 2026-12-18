@@ -546,9 +546,10 @@ func (t *tailBuffer) String() string {
 // ignore skips files that the dev loop writes itself.
 func (r *runner) ignore(rel string, isDir bool) bool {
 	if isDir {
-		// data/ holds what the application writes, such as the files
-		// module's zones: a write there is not a change to the code.
-		return rel == "data"
+		// data/files holds the files module's zones (files.dir by
+		// default): a write there is not a change to the code. data/
+		// itself may be a Go package of the application.
+		return rel == "data/files"
 	}
 	return rel == r.generated
 }

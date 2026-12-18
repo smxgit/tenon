@@ -44,8 +44,18 @@ possible through a starter.
   old file after the commit that replaced it (`data.DB.AfterCommit`).
 - **`Backend`** (`Put`, `Open`, `Delete`) is the slot for an S3 starter:
   `files.Module(files.WithBackend(b))`.
-- **`tenon add files`** appends `/data/` to `.gitignore` and says that a
-  container needs a volume on `files.dir`; `tenon dev` ignores `data/`.
+- **htmx never receives a file.** A boosted link to a file would make
+  htmx swap the file's text into the page and process the htmx
+  attributes in it, which the file's own CSP does not stop: a stored
+  text file could then send authenticated requests. A request with
+  `HX-Request: true` gets an `HX-Redirect` to the same URL, and the
+  browser loads the file itself; responses vary on `HX-Request`.
+- **Sending a file may take `files.download-timeout`** (30 minutes) in
+  place of `server.write-timeout`, which would cut large files.
+- **`tenon add files`** appends `/data/files/` (not `/data/`, which may be
+  a Go package of the application) to `.gitignore` and says that a
+  container needs a volume on `files.dir`; `tenon dev` ignores
+  `data/files`.
 
 ## Consequences
 

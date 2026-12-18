@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/config"
@@ -23,6 +24,9 @@ type Config struct {
 	// PublicURL is the base URL of public files when a CDN serves the
 	// public zone, such as https://cdn.example.com/files; URL uses it.
 	PublicURL string `cfg:"public-url"`
+	// DownloadTimeout is how long sending one file may take, in place of
+	// server.write-timeout, which would cut large files.
+	DownloadTimeout time.Duration `cfg:"download-timeout" default:"30m"`
 }
 
 // Option configures the module.
@@ -72,6 +76,9 @@ func (c Config) check() error {
 	if !strings.HasPrefix(p, "/") || p == "/" || strings.ContainsAny(p, "{} \t") ||
 		p == "/_tenon" || strings.HasPrefix(p, "/_tenon/") {
 		return fmt.Errorf("files.public-path: %q must be a path such as /files, outside /_tenon", p)
+	}
+	if c.DownloadTimeout <= 0 {
+		return fmt.Errorf("files.download-timeout: %v must be positive", c.DownloadTimeout)
 	}
 	if c.PublicURL != "" {
 		u, err := url.Parse(c.PublicURL)

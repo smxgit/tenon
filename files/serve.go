@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/smxgit/tenon/internal/mimetype"
 )
@@ -26,7 +27,7 @@ func (s *Store) servePublic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
-	serveFile(w, r, rc, info, key, path.Base(key), true, "public, max-age=31536000, immutable")
+	serveFile(w, r, rc, info, key, path.Base(key), true, "public, max-age=31536000, immutable", s.timeout)
 }
 
 // inlineType reports the types a browser may show in a page or a tab
@@ -40,7 +41,23 @@ func inlineType(typ string) bool {
 // running it: its type from the key's extension, nosniff, a sandboxing
 // CSP (without sandbox for PDF, which breaks PDF viewers), and inline
 // only for images, audio, video and PDF.
-func serveFile(w http.ResponseWriter, r *http.Request, rc io.ReadSeeker, info Info, key, name string, inline bool, cache string) {
+//
+// An htmx request (a boosted link to the file) gets an HX-Redirect to the
+// same URL instead: htmx would swap the file's text into the page and run
+// any htmx attributes in it, which its own CSP does not stop. The browser
+// then loads the file itself, under the headers below. Sending the file
+// may take timeout, in place of server.write-timeout.
+func serveFile(w http.ResponseWriter, r *http.Request, rc io.ReadSeeker, info Info, key, name string, inline bool, cache string, timeout time.Duration) {
+	w.Header().Add("Vary", "HX-Request")
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("HX-Redirect", r.URL.RequestURI())
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(timeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return
+	}
 	typ := mimetype.TypeOf(path.Ext(key))
 	if typ == "" {
 		typ = "application/octet-stream"

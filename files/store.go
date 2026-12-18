@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/smxgit/tenon/internal/mimetype"
 	"github.com/smxgit/tenon/web"
@@ -33,10 +34,14 @@ type Store struct {
 	b                     Backend
 	publicPath, publicURL string
 	log                   *slog.Logger
+	timeout               time.Duration
 }
 
 func newStore(b Backend, c Config, log *slog.Logger) *Store {
-	s := &Store{b: b, publicPath: strings.TrimSuffix(c.PublicPath, "/"), log: log}
+	s := &Store{b: b, publicPath: strings.TrimSuffix(c.PublicPath, "/"), log: log, timeout: c.DownloadTimeout}
+	if s.timeout <= 0 {
+		s.timeout = 30 * time.Minute
+	}
 	if c.PublicURL != "" {
 		s.publicURL = strings.TrimSuffix(c.PublicURL, "/")
 	}

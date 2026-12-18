@@ -180,8 +180,11 @@ removes one. Public files are cached for a year; private ones are never
 cached. Both are sent with headers that keep the browser from running
 them. When saving the row that holds a key fails, delete the file; delete
 a replaced file after the commit (`db.AfterCommit`). `files.public-url`
-points `URL` at a CDN. `tenon add` adds `/data/` to `.gitignore`, and
-`tenon dev` does not restart when the application writes there. In a
+points `URL` at a CDN. `tenon add` adds `/data/files/` to `.gitignore`,
+and `tenon dev` does not restart when the application writes there. A
+boosted htmx link to a file is redirected so that the browser loads it
+itself, and `files.download-timeout` (30 minutes) replaces
+`server.write-timeout` while a file is sent. In a
 container, mount a volume on `files.dir`. `files.WithBackend` stores files
 elsewhere, such as S3.
 

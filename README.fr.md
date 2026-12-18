@@ -187,8 +187,11 @@ an, les privés jamais. Les deux sont envoyés avec des en-têtes qui
 empêchent le navigateur de les exécuter. Si l'enregistrement de la ligne
 qui garde une clé échoue, supprimez le fichier ; supprimez un fichier
 remplacé après le commit (`db.AfterCommit`). `files.public-url` fait
-pointer `URL` vers un CDN. `tenon add` ajoute `/data/` au `.gitignore`, et
-`tenon dev` ne redémarre pas quand l'application y écrit. Dans un
+pointer `URL` vers un CDN. `tenon add` ajoute `/data/files/` au
+`.gitignore`, et `tenon dev` ne redémarre pas quand l'application y
+écrit. Un lien htmx « boosté » vers un fichier est redirigé pour que le
+navigateur le charge lui-même, et `files.download-timeout` (30 minutes)
+remplace `server.write-timeout` pendant l'envoi d'un fichier. Dans un
 conteneur, montez un volume sur `files.dir`. `files.WithBackend` range les
 fichiers ailleurs, par exemple sur S3.
 

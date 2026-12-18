@@ -96,7 +96,7 @@ var sources = []source{
 		Wiring:  Wiring{Kind: Install, Code: "files.Module()", Imports: []string{"github.com/smxgit/tenon/files"}, Detect: "files.Module"},
 		Config:  []configRef{{"files", "Config", "files"}},
 		Example: "ExampleStore_Save",
-		Ignore:  "/data/",
+		Ignore:  "/data/files/",
 		Note:    "In a container, mount a volume on files.dir (data/files by default): the files written there are lost with the container otherwise",
 	},
 	{Name: "log", Category: "ops", Dir: "observe", Subject: "LogConfig", Config: []configRef{{"observe", "LogConfig", "log"}}},
