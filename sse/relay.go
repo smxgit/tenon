@@ -40,14 +40,9 @@ const pageSize = 1000
 // purgeEvery is how often an instance deletes the rows past retention.
 const purgeEvery = time.Minute
 
-// Relay returns the module that carries the events of the hub between
-// the instances of the application, through db, its database:
-//
-//	db := a.Database(pg.Driver())
-//	a.Install(sse.Module())
-//	a.Install(sse.Relay(db))
-//
-// Hub.Publish then inserts a row in tenon_events, in the transaction of
+// Relay returns the module that carries the events of the hub to every
+// instance of the application, through db, its database, installed with
+// sse.Module(). Hub.Publish then inserts a row in tenon_events, in the transaction of
 // its context if there is one, and delivers on this instance once it
 // commits; every instance reads the rows of the others every
 // sse.poll-interval. The table comes from the migration tenon add

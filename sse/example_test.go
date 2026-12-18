@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/data"
 	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/sse"
@@ -34,4 +35,28 @@ func ExampleHub_Publish() {
 			log.Print(err)
 		}
 	})
+}
+
+// With several instances, the relay carries each event to all of them,
+// through the application's database; Publish is unchanged, and an event
+// published inside a transaction is sent once it commits. The migration
+// that tenon add sse-relay creates holds the table.
+func ExampleRelay() {
+	var a *tenon.App
+	var db *data.DB
+	if a == nil {
+		return
+	}
+	a.Install(sse.Module())
+	a.Install(sse.Relay(db))
+	hub := a.Need[*sse.Hub]()
+
+	ctx := context.Background()
+	err := db.Tx(ctx, func(ctx context.Context) error {
+		// ... the order is saved with ctx ...
+		return hub.Publish(ctx, "orders", sse.Signal("orders-changed"))
+	})
+	if err != nil {
+		log.Print(err)
+	}
 }

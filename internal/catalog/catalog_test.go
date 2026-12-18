@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -158,6 +159,22 @@ func TestCatalogSSE(t *testing.T) {
 		}
 	}
 	if !strings.Contains(e.Example, "hub.Publish") || e.Wiring.Code != "sse.Module()" {
+		t.Errorf("entry = %+v", e)
+	}
+}
+
+func TestCatalogSSERelay(t *testing.T) {
+	e, ok := Lookup("sse-relay")
+	if !ok {
+		t.Fatal("no sse-relay entry")
+	}
+	for path, def := range map[string]string{"sse.poll-interval": "1s", "sse.retention": "1m"} {
+		if k := key(t, e, path); k.Default != def {
+			t.Errorf("%s default = %q", path, k.Default)
+		}
+	}
+	if !slices.Equal(e.Requires, []string{"sse"}) || e.Wiring.Code != "sse.Relay(db)" || e.Wiring.After != "Database" ||
+		!strings.Contains(e.Example, "sse.Relay(db)") {
 		t.Errorf("entry = %+v", e)
 	}
 }

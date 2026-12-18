@@ -17,6 +17,7 @@ import (
 	"github.com/smxgit/tenon/internal/catalog"
 	"github.com/smxgit/tenon/internal/jobschema"
 	"github.com/smxgit/tenon/internal/scaffold"
+	"github.com/smxgit/tenon/internal/sseschema"
 	"github.com/smxgit/tenon/internal/textdiff"
 )
 
@@ -270,12 +271,31 @@ func indent(s string) string {
 
 func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, stdin io.Reader, w io.Writer) error {
 	var entries []catalog.Entry
-	for _, name := range names {
+	required := map[string]bool{} // added only as another entry's requirement
+	var add func(name string) error
+	add = func(name string) error {
+		if slices.ContainsFunc(entries, func(e catalog.Entry) bool { return e.Name == name }) {
+			return nil
+		}
 		e, err := lookupEntry(name)
 		if err != nil {
 			return err
 		}
+		for _, r := range e.Requires { // added first; Apply skips those installed
+			if !slices.Contains(names, r) {
+				required[r] = true
+			}
+			if err := add(r); err != nil {
+				return err
+			}
+		}
 		entries = append(entries, e)
+		return nil
+	}
+	for _, name := range names {
+		if err := add(name); err != nil {
+			return err
+		}
 	}
 	mod, err := readGoMod(dir)
 	if err != nil {
@@ -315,12 +335,23 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 				files["migrations/"+next+"_tenon_jobs."+suffix] = b
 			}
 		}
+		if e.Name == "sse-relay" {
+			next, err := scaffold.NextMigration(filepath.Join(dir, pkg, "migrations"))
+			if err != nil {
+				return err
+			}
+			for suffix, b := range sseschema.Files() {
+				files["migrations/"+next+"_tenon_events."+suffix] = b
+			}
+		}
 		r, err := catalog.Apply(p, pkg, e, files)
 		if err != nil {
 			return err
 		}
 		if r.Installed {
-			fmt.Fprintf(w, "%s is already installed.\n", e.Name)
+			if !required[e.Name] {
+				fmt.Fprintf(w, "%s is already installed.\n", e.Name)
+			}
 			continue
 		}
 		for _, c := range r.Changes {
@@ -429,6 +460,9 @@ func afterAdd(e catalog.Entry, r catalog.Result) string {
 	if e.Name == "jobs" && r.Snippet == "" {
 		b.WriteString("Next: apply the migration (tenon migrate up, or on start in dev), define jobs with jobs.Define,\n" +
 			"and run tenon generate so that their arguments are encoded without reflection.\n")
+	}
+	if e.Name == "sse-relay" && r.Snippet == "" {
+		b.WriteString("Next: apply the migration (tenon migrate up, or on start in dev).\n")
 	}
 	if e.Example != "" {
 		fmt.Fprintf(&b, "Example:\n\n%s", indent(e.Example))
