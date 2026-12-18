@@ -140,6 +140,30 @@ TENON_PROFILE=dev go run ./examples/crud
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
 | Outils | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
+### Envoi de fichiers
+
+Un champ fichier se déclare comme les autres champs d'entrée :
+
+```go
+type AvatarInput struct {
+	Avatar  web.Upload   `file:"avatar" validate:"required,maxsize=5MB,types=image/png image/jpeg image/webp"`
+	Caption string       `form:"caption" validate:"max=200"`
+	Scans   []web.Upload `file:"scans" validate:"max=5,maxsize=20MB,types=application/pdf"`
+}
+```
+
+`maxsize` et `types` sont obligatoires sur chaque champ fichier, et `max`
+sur une liste : `tenon generate` refuse un champ qui ne les a pas. Le type
+est détecté d'après le contenu, jamais d'après le nom. Le `Content-Type`
+et l'extension envoyés par le client servent seulement à distinguer un
+CSV d'un autre texte, ou un .docx d'un autre zip. HTML, XML et SVG sont
+toujours refusés. La limite de corps de la route devient la taille de ses
+fichiers plus `server.max-body-bytes`, les autres routes gardent 1 Mio,
+et `web.MaxBody(n)` la fixe à la main. Les routes d'envoi disposent de
+`server.upload-timeout` (5 minutes) pour lire la requête. Un `web.Upload`
+donne `Name` (nettoyé, pour l'affichage seulement), `Size`, `Type` et
+`Open()`. Le stockage des fichiers arrive avec le module `files`.
+
 ### Dev UI
 
 Pendant que `tenon dev` tourne, `http://localhost:8080/_tenon/` montre

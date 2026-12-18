@@ -183,14 +183,15 @@ func TestNoTempFilesLeft(t *testing.T) {
 	t.Setenv("TMPDIR", dir)
 	r := web.NewRouter(web.RouterOptions{})
 	r.POST("/up", func(context.Context, spillIn) (web.View, error) { return web.Redirect("/"), nil }, web.Public())
-	big := bytes.Repeat([]byte("x"), 2<<20)
+	big := bytes.Repeat([]byte("x"), 6<<20)
 	for _, c := range []struct {
 		parts int
 		want  int
-	}{{3, 413}, {1, 303}} {
+		size  int
+	}{{3, 413, 2 << 20}, {1, 413, 6 << 20}, {1, 303, 2 << 20}} {
 		var ps []part
 		for range c.parts {
-			ps = append(ps, part{"f", "a.bin", "", big})
+			ps = append(ps, part{"f", "a.bin", "", big[:c.size]})
 		}
 		ct, body := multipartBody(t, ps...)
 		req := httptest.NewRequest("POST", "/up", body)
@@ -198,13 +199,13 @@ func TestNoTempFilesLeft(t *testing.T) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
 		if w.Code != c.want {
-			t.Errorf("%d parts = %d, want %d", c.parts, w.Code, c.want)
+			t.Errorf("%d parts of %d = %d, want %d", c.parts, c.size, w.Code, c.want)
 		}
 		if req.MultipartForm != nil {
 			req.MultipartForm.RemoveAll() // what net/http's server does after the handler
 		}
 		if left, _ := os.ReadDir(dir); len(left) != 0 {
-			t.Errorf("%d parts: temporary files left: %v", c.parts, left)
+			t.Errorf("%d parts of %d: temporary files left: %v", c.parts, c.size, left)
 		}
 	}
 }

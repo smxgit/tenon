@@ -8,6 +8,10 @@
 //		Page  int    `query:"page" default:"1" validate:"min=1"`
 //	}
 //
+// A web.Upload field tagged file:"name" receives a file of a
+// multipart/form-data body; its maxsize and types rules, and max on a
+// []web.Upload, are required.
+//
 // Every helper records a problem in [Errors] under the input's public name
 // instead of stopping, so the client gets all of them at once in a 422
 // response (web.Invalid).
