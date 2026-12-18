@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,9 +19,6 @@ type Config struct {
 	// KeepAlive is the interval of the comment that keeps proxies and
 	// load balancers from closing an idle stream.
 	KeepAlive time.Duration `cfg:"keep-alive" default:"15s"`
-	// Retry is the reconnect delay sent to clients, the base of their
-	// growing delay.
-	Retry time.Duration `cfg:"retry" default:"1s"`
 	// MaxStreams is the most streams open at once on this instance; above,
 	// a new stream is refused with a 503.
 	MaxStreams int `cfg:"max-streams" default:"10000"`
@@ -34,8 +32,6 @@ func (c Config) check() error {
 	switch {
 	case c.KeepAlive <= 0:
 		return fmt.Errorf("sse.keep-alive: %v must be positive", c.KeepAlive)
-	case c.Retry <= 0:
-		return fmt.Errorf("sse.retry: %v must be positive", c.Retry)
 	case c.MaxStreams <= 0:
 		return fmt.Errorf("sse.max-streams: %d must be positive", c.MaxStreams)
 	case c.MaxAge <= 0:
@@ -101,7 +97,10 @@ func unavailable(msg string) *web.Error {
 
 // Publish sends e to every stream subscribed to topic, on this instance.
 // It never waits for a client: a client too slow to take its events has
-// its stream closed, and reconnects. An HTML event is rendered here, once,
+// its stream closed, and reconnects; a named event already waiting for a
+// client with the same data is not queued twice. A page that must not
+// miss a change reloads it on reconnection too:
+// hx-trigger="orders-changed from:body, htmx:sse:after:connection from:body". An HTML event is rendered here, once,
 // with ctx. Publish fails for an invalid topic or event, and, once a relay
 // is plugged in, when the relay cannot record the event.
 //
@@ -116,7 +115,9 @@ func (h *Hub) Publish(ctx context.Context, topic string, e Event) error {
 		if err := e.view.Render(ctx, &b); err != nil {
 			return fmt.Errorf("sse: render: %w", err)
 		}
-		e.Data, e.view = b.String(), nil
+		// The HTML parser treats \r\n and \r as \n: the same page,
+		// without the carriage returns an event's data cannot hold.
+		e.Data, e.view = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(b.String()), nil
 	}
 	if err := e.check(); err != nil {
 		return err
@@ -124,6 +125,9 @@ func (h *Hub) Publish(ctx context.Context, topic string, e Event) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for s := range h.topics[topic] {
+		if !s.queue(e) {
+			continue
+		}
 		select {
 		case s.ch <- e:
 		default:

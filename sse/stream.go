@@ -3,7 +3,6 @@ package sse
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"math/rand/v2"
 	"net/http"
@@ -18,6 +17,38 @@ type stream struct {
 	ch     chan Event
 	done   chan struct{}
 	once   sync.Once
+
+	mu     sync.Mutex
+	queued map[string]bool // named events waiting in ch, by name and data
+}
+
+// queue reports whether e should be sent: a named event already waiting
+// with the same data is not sent twice, so a burst of one signal is one
+// event, not a full buffer.
+func (s *stream) queue(e Event) bool {
+	if e.Name == "" {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := e.Name + "\x00" + e.Data
+	if s.queued[k] {
+		return false
+	}
+	if s.queued == nil {
+		s.queued = map[string]bool{}
+	}
+	s.queued[k] = true
+	return true
+}
+
+// dequeued marks e as taken from ch.
+func (s *stream) dequeued(e Event) {
+	if e.Name != "" {
+		s.mu.Lock()
+		delete(s.queued, e.Name+"\x00"+e.Data)
+		s.mu.Unlock()
+	}
 }
 
 // stop closes the stream: its client fell behind.
@@ -40,8 +71,8 @@ func (s *stream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer h.remove(s)
 	rc := http.NewResponseController(w)
 	// The stream outlives server.read-timeout and write-timeout; each
-	// write gets its own deadline instead, so that a client that stops
-	// reading cannot hold the goroutine.
+	// write gets its own deadline instead, cleared once it is done, so
+	// that a client that stops reading cannot hold the goroutine.
 	_ = rc.SetReadDeadline(time.Time{})
 	hd := w.Header()
 	hd.Set("Content-Type", "text/event-stream")
@@ -51,11 +82,17 @@ func (s *stream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := rc.SetWriteDeadline(time.Now().Add(h.writeWait)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			return false
 		}
-		return f() == nil && rc.Flush() == nil
+		if f() != nil || rc.Flush() != nil {
+			return false
+		}
+		// Clear it again: over HTTP/2, a deadline left set resets the
+		// stream when it passes, even with no write pending.
+		err := rc.SetWriteDeadline(time.Time{})
+		return err == nil || errors.Is(err, http.ErrNotSupported)
 	}
 	if !write(func() error {
 		w.WriteHeader(http.StatusOK)
-		_, err := fmt.Fprintf(w, "retry: %d\n\n", h.cfg.Retry.Milliseconds())
+		_, err := io.WriteString(w, ": connected\n\n")
 		return err
 	}) {
 		return
@@ -76,6 +113,7 @@ func (s *stream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-age.C:
 			return
 		case e := <-s.ch:
+			s.dequeued(e)
 			ok = write(func() error { return writeEvent(w, e) })
 		case <-keep.C:
 			ok = write(func() error { _, err := io.WriteString(w, ": keep-alive\n\n"); return err })

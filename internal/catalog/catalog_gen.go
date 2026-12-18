@@ -684,12 +684,6 @@ var entries = []Entry{
 				Doc:     "KeepAlive is the interval of the comment that keeps proxies and\nload balancers from closing an idle stream.",
 			},
 			{
-				Path:    "sse.retry",
-				Type:    "duration",
-				Default: "1s",
-				Doc:     "Retry is the reconnect delay sent to clients, the base of their\ngrowing delay.",
-			},
-			{
 				Path:    "sse.max-streams",
 				Type:    "int",
 				Default: "10000",

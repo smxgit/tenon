@@ -19,7 +19,7 @@ func TestTopic(t *testing.T) {
 	}
 	long := strings.Repeat("x", 500)
 	l1, l2 := Topic("user", long+"1"), Topic("user", long+"2")
-	if !validTopic(l1) || len(l1) > 128 || !regexp.MustCompile(`:[0-9a-f]{32}$`).MatchString(l1) || l1 == l2 {
+	if !validTopic(l1) || len(l1) > 128 || !regexp.MustCompile(`__[0-9a-f]{32}$`).MatchString(l1) || l1 == l2 {
 		t.Errorf("long topics %q, %q", l1, l2)
 	}
 }

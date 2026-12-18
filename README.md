@@ -218,7 +218,10 @@ any id, an e-mail included, into a valid topic). Inside a transaction,
 publish after the commit: `db.AfterCommit(ctx, func() { hub.Publish(…) })`.
 A stream closes after `sse.max-age` (5 minutes) and the browser
 reconnects through the access rule, so a logout stops the events. A
-client too slow to read is dropped and reconnects; `sse.max-streams`
+signal already waiting for a client is not queued twice, and a client
+too slow to read is dropped and reconnects: a page that must not miss a
+change reloads on reconnection too
+(`hx-trigger="orders-changed from:body, htmx:sse:after:connection from:body"`); `sse.max-streams`
 (10 000) bounds the streams of an instance; shutdown closes them at once.
 For now an event only reaches the browsers connected to the instance
 that published it.

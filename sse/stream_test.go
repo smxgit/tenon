@@ -17,7 +17,7 @@ import (
 )
 
 func testConfig() Config {
-	return Config{KeepAlive: 15 * time.Second, Retry: time.Second, MaxStreams: 100, MaxAge: 5 * time.Minute}
+	return Config{KeepAlive: 15 * time.Second, MaxStreams: 100, MaxAge: 5 * time.Minute}
 }
 
 // serve starts a server whose GET /events subscribes to the topic named
@@ -54,25 +54,28 @@ func connect(t *testing.T, srv *httptest.Server, topic string) *client {
 		t.Fatal(err)
 	}
 	c := &client{resp: resp, frames: make(chan string, 1000)}
-	go func() {
-		defer close(c.frames)
-		br := bufio.NewReader(resp.Body)
-		var f strings.Builder
-		for {
-			line, err := br.ReadString('\n')
-			if err != nil {
-				return
-			}
-			if line == "\n" {
-				c.frames <- f.String()
-				f.Reset()
-				continue
-			}
-			f.WriteString(line)
-		}
-	}()
+	go c.readFrom(resp.Body)
 	t.Cleanup(func() { resp.Body.Close() })
 	return c
+}
+
+// readFrom sends the frames of body to c.frames, then closes it.
+func (c *client) readFrom(body io.Reader) {
+	defer close(c.frames)
+	br := bufio.NewReader(body)
+	var f strings.Builder
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			return
+		}
+		if line == "\n" {
+			c.frames <- f.String()
+			f.Reset()
+			continue
+		}
+		f.WriteString(line)
+	}
 }
 
 // next returns the next frame other than a keep-alive, or "" after d.
@@ -84,7 +87,7 @@ func (c *client) next(d time.Duration) string {
 			if !ok {
 				return "EOF"
 			}
-			if strings.HasPrefix(f, ":") {
+			if f == ": keep-alive\n" {
 				continue
 			}
 			return f
@@ -128,7 +131,7 @@ func TestStreamHeaders(t *testing.T) {
 		hd.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("response %d %v", c.resp.StatusCode, hd)
 	}
-	if f := c.next(time.Second); f != "retry: 1000\n" {
+	if f := c.next(time.Second); f != ": connected\n" {
 		t.Errorf("first frame %q", f)
 	}
 }

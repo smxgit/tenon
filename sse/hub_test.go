@@ -11,10 +11,9 @@ func TestConfigCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	for key, c := range map[string]Config{
-		"sse.keep-alive":  {KeepAlive: -time.Second, Retry: time.Second, MaxStreams: 1, MaxAge: time.Minute},
-		"sse.retry":       {KeepAlive: time.Second, MaxStreams: 1, MaxAge: time.Minute},
-		"sse.max-streams": {KeepAlive: time.Second, Retry: time.Second, MaxAge: time.Minute},
-		"sse.max-age":     {KeepAlive: time.Second, Retry: time.Second, MaxStreams: 1},
+		"sse.keep-alive":  {KeepAlive: -time.Second, MaxStreams: 1, MaxAge: time.Minute},
+		"sse.max-streams": {KeepAlive: time.Second, MaxAge: time.Minute},
+		"sse.max-age":     {KeepAlive: time.Second, MaxStreams: 1},
 	} {
 		if err := c.check(); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("%s: %v", key, err)

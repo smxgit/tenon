@@ -12,7 +12,8 @@ const maxTopic = 128
 // an e-mail or an upper-case ULID: Topic("user", u.ID). It joins the parts
 // with ":", keeps lowercase letters, digits, "." and "-", and escapes any
 // other byte as "_" and two hex digits; a result over 128 bytes becomes
-// its first 80 bytes, ":" and 32 hex digits of its SHA-256. The same parts
+// its first 80 bytes, "__" (which escaping never writes) and 32 hex digits
+// of its SHA-256. The same parts
 // always give the same topic, and different parts different topics.
 func Topic(parts ...string) string {
 	var b strings.Builder
@@ -36,7 +37,7 @@ func Topic(parts ...string) string {
 	}
 	if len(t) > maxTopic {
 		sum := sha256.Sum256([]byte(t))
-		t = t[:80] + ":" + hex.EncodeToString(sum[:16])
+		t = t[:80] + "__" + hex.EncodeToString(sum[:16])
 	}
 	return t
 }

@@ -226,7 +226,10 @@ un e-mail, en canal valide). Dans une transaction, publiez après le
 commit : `db.AfterCommit(ctx, func() { hub.Publish(…) })`. Un flux se
 ferme après `sse.max-age` (5 minutes) et le navigateur se reconnecte en
 repassant par la règle d'accès : une déconnexion arrête donc les
-événements. Un client trop lent à lire est déconnecté et se reconnecte ;
+événements. Un signal déjà en attente pour un client n'est pas mis deux fois en file,
+et un client trop lent à lire est déconnecté puis se reconnecte : une
+page qui ne doit manquer aucun changement recharge aussi à la reconnexion
+(`hx-trigger="orders-changed from:body, htmx:sse:after:connection from:body"`) ;
 `sse.max-streams` (10 000) borne les flux d'une instance ; l'arrêt les
 ferme aussitôt. Pour l'instant, un événement n'atteint que les
 navigateurs connectés à l'instance qui l'a publié.

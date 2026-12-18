@@ -152,7 +152,7 @@ func TestCatalogSSE(t *testing.T) {
 	if !ok {
 		t.Fatal("no sse entry")
 	}
-	for path, def := range map[string]string{"sse.keep-alive": "15s", "sse.retry": "1s", "sse.max-streams": "10000", "sse.max-age": "5m"} {
+	for path, def := range map[string]string{"sse.keep-alive": "15s", "sse.max-streams": "10000", "sse.max-age": "5m"} {
 		if k := key(t, e, path); k.Default != def {
 			t.Errorf("%s default = %q", path, k.Default)
 		}
