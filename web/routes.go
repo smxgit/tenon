@@ -230,6 +230,13 @@ func htmlHandler[In any, PIn interface {
 			return
 		}
 		view, _ := any(out).(View)
+		if hv, ok := view.(http.Handler); ok {
+			// A view that is also a handler, such as a file download,
+			// writes its own response, without the layout.
+			st.applyHeaders(w)
+			hv.ServeHTTP(w, req)
+			return
+		}
 		if rd, ok := view.(redirect); ok {
 			if !localPath(rd.url) {
 				onError(w, req, fmt.Errorf("web: redirect to %q refused: not a local path", rd.url))

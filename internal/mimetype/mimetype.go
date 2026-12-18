@@ -158,3 +158,14 @@ func Extension(typ string) string {
 	}
 	return ""
 }
+
+// TypeOf returns the type of files stored with extension ext (with its
+// dot), the inverse of Extension, or "" for an unknown extension.
+func TypeOf(ext string) string {
+	for typ, e := range extensions {
+		if "."+e == ext {
+			return typ
+		}
+	}
+	return ""
+}

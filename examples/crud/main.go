@@ -30,7 +30,7 @@ import (
 )
 
 //go:embed config static
-var files embed.FS
+var assets embed.FS
 
 //go:embed migrations
 var migrations embed.FS
@@ -44,7 +44,7 @@ type passkeyConfig struct {
 }
 
 func main() {
-	tenon.Run(wire, tenon.Embed(files))
+	tenon.Run(wire, tenon.Embed(assets))
 }
 
 // wire is the whole application: every dependency is a function call.

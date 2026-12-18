@@ -69,6 +69,12 @@ type Entry struct {
 	Wiring  Wiring
 	Keys    []Key
 	Example string // usage example, Go statements
+	// Ignore is a line that tenon add appends to the project's .gitignore,
+	// such as a directory the module writes to; "" for none.
+	Ignore string
+	// Note is printed once the entry is added, such as what a deployment
+	// needs; "" for none.
+	Note string
 }
 
 // All returns the entries sorted by category, then name.

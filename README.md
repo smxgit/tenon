@@ -38,7 +38,7 @@ JSON.
 
 ```go
 func main() {
-	tenon.Run(wire, tenon.Embed(files))
+	tenon.Run(wire, tenon.Embed(assets))
 }
 
 func wire(a *tenon.App) error {
@@ -156,7 +156,37 @@ body limit becomes the size of its files plus `server.max-body-bytes`,
 the other routes keep 1 MiB, and `web.MaxBody(n)` sets it by hand. Upload
 routes get `server.upload-timeout` (5 minutes) to read the request. A
 `web.Upload` gives `Name` (cleaned, for display only), `Size`, `Type` and
-`Open()`. Storing the files comes with the `files` module.
+`Open()`.
+
+### Files
+
+`tenon add files` installs the `files` module. It keeps files in two
+zones under `files.dir` (`data/files`): `files.Public`, served under
+`files.public-path` (`/files`), and `files.Private`, which has no URL.
+
+```go
+store := a.Need[*files.Store]()
+
+f, err := store.Save(ctx, in.Avatar, files.Public) // files.ErrType for HTML, SVG…
+url := store.URL(f.Key)                            // keep f.Key in your table
+
+// A private file, after the handler has checked who asks:
+return store.Download(ctx, files.Private, inv.Key, files.As(inv.Name))
+```
+
+The server chooses the keys and detects the type again from the content.
+`Write` stores a file the application made, `Open` reads one, `Delete`
+removes one. Public files are cached for a year; private ones are never
+cached. Both are sent with headers that keep the browser from running
+them. When saving the row that holds a key fails, delete the file; delete
+a replaced file after the commit (`db.AfterCommit`). `files.public-url`
+points `URL` at a CDN. `tenon add` adds `/data/files/` to `.gitignore`,
+and `tenon dev` does not restart when the application writes there. A
+boosted htmx link to a file is redirected so that the browser loads it
+itself, and `files.download-timeout` (30 minutes) replaces
+`server.write-timeout` while a file is sent. In a
+container, mount a volume on `files.dir`. `files.WithBackend` stores files
+elsewhere, such as S3.
 
 ### Dev UI
 

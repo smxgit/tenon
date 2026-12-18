@@ -253,6 +253,24 @@ func TestTailwindOutput(t *testing.T) {
 	}
 }
 
+// TestDataDirIgnored checks that files the application writes under data/
+// at the project root, such as those of the files module, do not rebuild it.
+func TestDataDirIgnored(t *testing.T) {
+	r := &runner{}
+	if !r.ignore("data/files", true) {
+		t.Error("data/files/ at the root is watched")
+	}
+	// data/ may be a Go package of the application.
+	for _, c := range []struct {
+		rel   string
+		isDir bool
+	}{{"data", true}, {"web/data/files", true}, {"data.go", false}, {"data/files", false}, {"database", true}} {
+		if r.ignore(c.rel, c.isDir) {
+			t.Errorf("ignore(%q, %v) = true", c.rel, c.isDir)
+		}
+	}
+}
+
 // eventuallyAt polls path until it contains want.
 func (c client) eventuallyAt(path, want string, hdr ...string) (int, string) {
 	c.t.Helper()

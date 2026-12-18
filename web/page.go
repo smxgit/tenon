@@ -10,6 +10,11 @@ import (
 
 // View renders HTML. templ components satisfy it as they are; html/template
 // can be adapted with [ViewFunc].
+//
+// A View returned by a page handler that also implements http.Handler,
+// such as a download of files.Store, is served by its ServeHTTP: it
+// writes its own status, headers and body, without the layout. Headers
+// set with SetHeader are applied first.
 type View interface {
 	Render(ctx context.Context, w io.Writer) error
 }

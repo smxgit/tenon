@@ -31,8 +31,15 @@ func ReadProject(dir, pkg string) (Project, error) {
 			return nil, err
 		}
 	}
+	if err := readInto(p, dir, GitIgnore); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	return p, nil
 }
+
+// GitIgnore is the .gitignore of the module root, where Apply adds an
+// entry's Ignore line.
+const GitIgnore = ".gitignore"
 
 func readInto(p Project, dir, name string) error {
 	b, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))

@@ -31,7 +31,7 @@ import (
 )
 
 //go:embed config static
-var files embed.FS
+var assets embed.FS
 [[- if .DB]]
 
 // migrations are the SQL migrations, applied in order: see their README.
@@ -41,7 +41,7 @@ var migrations embed.FS
 [[- end]]
 
 func main() {
-	tenon.Run(wire, tenon.Embed(files))
+	tenon.Run(wire, tenon.Embed(assets))
 }
 
 // wire is the whole application: every dependency is a function call.

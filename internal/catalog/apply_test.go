@@ -135,7 +135,7 @@ func TestApplyInstall(t *testing.T) {
 	m := string(change(t, r, "main.go").New)
 	for _, want := range []string{
 		"\ta.Layout(layout)\n\ta.Install(fake.Module(fakeFiles))\n",
-		"//go:embed config static\nvar files embed.FS\n\n// fakeFiles are the files of fake.\n//\n//go:embed fake\nvar fakeFiles embed.FS\n",
+		"//go:embed config static\nvar assets embed.FS\n\n// fakeFiles are the files of fake.\n//\n//go:embed fake\nvar fakeFiles embed.FS\n",
 		"\t\"example.com/fake\"\n",
 	} {
 		if !strings.Contains(m, want) {
@@ -440,5 +440,53 @@ func TestApplyNeedsDatabase(t *testing.T) {
 	_, err := Apply(render(t, ""), ".", mustLookup(t, "jobs"), nil)
 	if err == nil || !strings.Contains(err.Error(), "add a database first: tenon add sqlite") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestApplyIgnore(t *testing.T) {
+	e := fake
+	e.Ignore = "/data/"
+	p := render(t, "")
+	r, err := Apply(p, ".", e, dbFiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := change(t, r, ".gitignore")
+	if string(g.New) != string(p[".gitignore"])+"/data/\n" {
+		t.Errorf(".gitignore = %q", g.New)
+	}
+	p[".gitignore"] = []byte("/shop\n/data/\n")
+	r, _ = Apply(p, ".", e, dbFiles)
+	if slices.Contains(paths(r), ".gitignore") {
+		t.Errorf("/data/ added twice: %v", paths(r))
+	}
+	p[".gitignore"] = []byte("/shop")
+	r, _ = Apply(p, ".", e, dbFiles)
+	if g := change(t, r, ".gitignore"); string(g.New) != "/shop\n/data/\n" {
+		t.Errorf("no final newline: %q", g.New)
+	}
+	delete(p, ".gitignore")
+	r, _ = Apply(p, ".", e, dbFiles)
+	if g := change(t, r, ".gitignore"); string(g.New) != "/data/\n" {
+		t.Errorf("no .gitignore: %q", g.New)
+	}
+}
+
+// TestApplyPackageNameTaken checks that an entry whose package name the
+// main package already declares is printed, not wired into a build error.
+func TestApplyPackageNameTaken(t *testing.T) {
+	e := mustLookup(t, "files")
+	for _, decl := range []string{"var files embed.FS", "func files() {}", "type files int", "const files = 1"} {
+		p := Project{
+			"main.go":   []byte(wireOnly("")),
+			"assets.go": []byte("package main\n\nimport \"embed\"\n\nvar _ embed.FS\n\n" + decl + "\n"),
+		}
+		r, err := Apply(p, ".", e, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(paths(r), "main.go") || r.Snippet != "a.Install(files.Module())" || !strings.Contains(r.Note, "declares files") {
+			t.Errorf("%s: result %+v", decl, r)
+		}
 	}
 }

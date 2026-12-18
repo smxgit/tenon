@@ -114,3 +114,14 @@ func FuzzDetect(f *testing.F) {
 		}
 	})
 }
+
+func TestTypeOf(t *testing.T) {
+	for typ, ext := range extensions {
+		if got := TypeOf("." + ext); got != typ {
+			t.Errorf("TypeOf(.%s) = %q, want %q", ext, got, typ)
+		}
+	}
+	if got := TypeOf(".exe"); got != "" {
+		t.Errorf("TypeOf(.exe) = %q", got)
+	}
+}

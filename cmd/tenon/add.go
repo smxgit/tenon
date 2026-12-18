@@ -414,6 +414,9 @@ func afterAdd(e catalog.Entry, r catalog.Result) string {
 	if r.Note != "" {
 		fmt.Fprintf(&b, "%s.\n", r.Note)
 	}
+	if e.Note != "" {
+		fmt.Fprintf(&b, "%s.\n", e.Note)
+	}
 	if r.Snippet != "" {
 		fmt.Fprintf(&b, "Add to the wiring function:\n\n\t%s\n", r.Snippet)
 	}

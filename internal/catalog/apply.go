@@ -277,7 +277,29 @@ func Apply(p Project, mainPkg string, e Entry, files map[string][]byte) (Result,
 	if c, ok := yamlChange(p, path.Join(ps.dir, ConfigFile), e); ok {
 		r.Changes = append(r.Changes, c)
 	}
+	if c, ok := ignoreChange(p, e); ok {
+		r.Changes = append(r.Changes, c)
+	}
 	return r, nil
+}
+
+// ignoreChange appends e.Ignore to the .gitignore at the module root, or
+// creates it, unless the line is there.
+func ignoreChange(p Project, e Entry) (Change, bool) {
+	if e.Ignore == "" {
+		return Change{}, false
+	}
+	old := p[GitIgnore]
+	for line := range strings.Lines(string(old)) {
+		if strings.TrimSpace(line) == e.Ignore {
+			return Change{}, false
+		}
+	}
+	b := slices.Clone(old)
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		b = append(b, '\n')
+	}
+	return Change{Path: GitIgnore, Old: old, New: append(b, e.Ignore+"\n"...)}, true
 }
 
 func snippet(e Entry, app string) string {
@@ -437,6 +459,37 @@ func (ps *parsed) declared(name string) bool {
 	return false
 }
 
+// declaredTop reports whether a file of the package declares name at the
+// top level, as a variable, constant, type or function.
+func (ps *parsed) declaredTop(name string) bool {
+	for _, pf := range ps.files {
+		for _, d := range pf.file.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil && d.Name.Name == name {
+					return true
+				}
+			case *ast.GenDecl:
+				for _, sp := range d.Specs {
+					switch sp := sp.(type) {
+					case *ast.ValueSpec:
+						for _, id := range sp.Names {
+							if id.Name == name {
+								return true
+							}
+						}
+					case *ast.TypeSpec:
+						if sp.Name.Name == name {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 func declaredIn(f *ast.File, name string) bool {
 	for _, d := range f.Decls {
 		if gd, ok := d.(*ast.GenDecl); ok && gd.Tok == token.VAR {
@@ -558,6 +611,12 @@ func apply(src []byte, edits []edit) ([]byte, error) {
 // declare db, sub and err where the wiring function already declares them,
 // or pass a driver to a call that spreads a slice.
 func (ps *parsed) conflict(w *wiring, e Entry) string {
+	for _, imp := range e.Wiring.Imports {
+		if name := path.Base(imp); ps.declaredTop(name) {
+			return "the main package declares " + name + ", which is the name of the package " + imp +
+				" (rename it: tenon new calls its embed.FS assets)"
+		}
+	}
 	if e.Wiring.Kind != Database {
 		return ""
 	}
