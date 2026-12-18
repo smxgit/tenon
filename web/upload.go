@@ -28,7 +28,7 @@ type Upload struct {
 // bytes and type typ, whose content open returns. Generated code builds
 // Uploads through the bind package; tests may call it directly.
 func NewUpload(name string, size int64, typ string, open func() (io.ReadSeekCloser, error)) Upload {
-	return Upload{Name: cleanName(name), Size: size, Type: typ, open: open}
+	return Upload{Name: CleanName(name), Size: size, Type: typ, open: open}
 }
 
 // IsZero reports whether no file was sent.
@@ -42,10 +42,11 @@ func (u Upload) Open() (io.ReadSeekCloser, error) {
 	return u.open()
 }
 
-// cleanName reduces a client's file name to something safe to show: the
+// CleanName reduces a client's file name to something safe to show: the
 // part after the last slash or backslash, without control or bidi
-// characters, at most 255 bytes, never empty.
-func cleanName(name string) string {
+// characters, at most 255 bytes, never empty ("file"). Upload.Name is
+// cleaned with it.
+func CleanName(name string) string {
 	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
 		name = name[i+1:]
 	}

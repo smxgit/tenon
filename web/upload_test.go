@@ -16,11 +16,11 @@ func TestCleanName(t *testing.T) {
 		"..":                 "file",
 		" report final.pdf ": "report final.pdf",
 	} {
-		if got := cleanName(in); got != want {
-			t.Errorf("cleanName(%q) = %q, want %q", in, got, want)
+		if got := CleanName(in); got != want {
+			t.Errorf("CleanName(%q) = %q, want %q", in, got, want)
 		}
 	}
-	long := cleanName(strings.Repeat("é", 300))
+	long := CleanName(strings.Repeat("é", 300))
 	if len(long) > 255 || !utf8.ValidString(long) {
 		t.Errorf("long name: %d bytes, valid %v", len(long), utf8.ValidString(long))
 	}
@@ -40,13 +40,13 @@ func FuzzCleanName(f *testing.F) {
 	f.Add(`C:\fakepath\a.png`)
 	f.Add("\u202e../x\x7f")
 	f.Fuzz(func(t *testing.T, in string) {
-		got := cleanName(in)
+		got := CleanName(in)
 		if got == "" || len(got) > 255 || !utf8.ValidString(got) || strings.ContainsAny(got, `/\`) {
-			t.Fatalf("cleanName(%q) = %q", in, got)
+			t.Fatalf("CleanName(%q) = %q", in, got)
 		}
 		for _, r := range got {
 			if r < 0x20 || r == 0x7f {
-				t.Fatalf("cleanName(%q) = %q: control character", in, got)
+				t.Fatalf("CleanName(%q) = %q: control character", in, got)
 			}
 		}
 	})
