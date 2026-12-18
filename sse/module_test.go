@@ -104,3 +104,30 @@ func TestShutdownClosesStreams(t *testing.T) {
 		b.Close()
 	}
 }
+
+// early gets the hub before sse.Module is installed, as sse.Relay may.
+type early struct{ hub **sse.Hub }
+
+func (e early) Install(a *tenon.App) error {
+	h, err := sse.HubOf(a)
+	*e.hub = h
+	return err
+}
+
+func TestModuleOrder(t *testing.T) {
+	var first, wired *sse.Hub
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := tenon.RunContext(ctx, func(a *tenon.App) error {
+		a.Install(early{&first})
+		a.Install(sse.Module())
+		wired = a.Need[*sse.Hub]()
+		return nil
+	}, tenon.WithConfig(config.Options{
+		FS:  fstest.MapFS{"application.yaml": {Data: []byte(serverYAML)}},
+		Env: []string{"TENON_PROFILE=dev"}, Args: []string{}, SecretDirs: []string{},
+	}), tenon.WithLogOutput(io.Discard), tenon.WithInspectOutput(io.Discard))
+	if err != nil || first == nil || first != wired {
+		t.Fatalf("first %p, wired %p, err %v", first, wired, err)
+	}
+}
