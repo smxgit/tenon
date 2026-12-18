@@ -135,6 +135,18 @@ TENON_PROFILE=dev go run ./examples/crud
 | Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez`, `/readyz` and `/openapi.json` on a separate management port |
 | Tooling | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
+### Compression
+
+Pages, htmx fragments, JSON and other text responses of at least 1 KiB
+are gzipped, with nothing to wire. A request with cookies is compressed
+only when the browser says, in `Sec-Fetch-Site`, that the site itself or
+the user sent it: a page of another site can then never measure the
+compressed size of a response holding the user's secrets (the BREACH
+attack). Streams, `Range` requests and responses already encoded are
+left alone. `web.NoCompression()` opts a route or a group out;
+`server.compression.enabled` and `server.compression.min-size` are the
+keys (ADR 0024).
+
 ### Uploads
 
 A file field is declared like any other input field:

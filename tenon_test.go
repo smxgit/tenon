@@ -524,3 +524,50 @@ func TestAppOnShutdown(t *testing.T) {
 		t.Error("OnShutdown ran twice")
 	}
 }
+
+func TestCompressionWired(t *testing.T) {
+	page := strings.Repeat("<p>compressible</p>", 300)
+	serve := func(yaml string) (int, string, string) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		addr, hook := listenHook()
+		done := make(chan error, 1)
+		go func() {
+			done <- RunContext(ctx, func(a *App) error {
+				a.Page("/", web.ViewFunc(func(_ context.Context, w io.Writer) error { _, err := io.WriteString(w, page); return err }), web.Public())
+				return nil
+			}, WithConfig(testConfig(yaml)), WithLogOutput(io.Discard), hook)
+		}()
+		var app, mgmt string
+		select {
+		case app = <-addr.app:
+			mgmt = <-addr.mgmt
+		case err := <-done:
+			return 0, "", err.Error()
+		}
+		waitReady(t, "http://"+mgmt+"/readyz")
+		enc := func(url string) string {
+			req, _ := http.NewRequest("GET", url, nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			resp, err := http.DefaultTransport.RoundTrip(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			return resp.Header.Get("Content-Encoding")
+		}
+		e1, e2 := enc("http://"+app+"/"), enc("http://"+mgmt+"/readyz")
+		cancel()
+		<-done
+		return 1, e1, e2
+	}
+	if _, page, ready := serve(baseYAML); page != "gzip" || ready != "" {
+		t.Errorf("default: page %q, readyz %q", page, ready)
+	}
+	if _, page, _ := serve("server:\n  addr: 127.0.0.1:0\n  compression:\n    enabled: false\nmanagement:\n  addr: 127.0.0.1:0\n"); page != "" {
+		t.Errorf("disabled: page %q", page)
+	}
+	if n, _, msg := serve("server:\n  addr: 127.0.0.1:0\n  compression:\n    min-size: -1\nmanagement:\n  addr: 127.0.0.1:0\n"); n != 0 || !strings.Contains(msg, "server.compression.min-size") {
+		t.Errorf("min-size -1: %q", msg)
+	}
+}

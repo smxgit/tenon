@@ -73,7 +73,7 @@ var sources = []source{
 	},
 	{Name: "security", Category: "security", Dir: ".", Subject: "securityConfig", Config: []configRef{{".", "securityConfig", "security"}}},
 	{Name: "server", Category: "web", Dir: "server", Config: []configRef{{"server", "Config", "server"}}},
-	{Name: "site", Category: "web", Dir: ".", Subject: "siteConfig", Config: []configRef{{".", "siteConfig", "web"}, {".", "webConfig", "server"}}},
+	{Name: "site", Category: "web", Dir: ".", Subject: "siteConfig", Config: []configRef{{".", "siteConfig", "web"}, {".", "webConfig", "server"}, {"web", "CompressionConfig", "server.compression"}}},
 	{
 		Name: "acme", Category: "web", Dir: "server", Subject: "ACMEConfig", Wiring: Wiring{Kind: ConfigOnly},
 		Config: []configRef{{"server", "ACMEConfig", "server.tls.acme"}},

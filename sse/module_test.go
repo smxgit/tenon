@@ -166,3 +166,54 @@ func TestRelayNeedsModule(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// Compression, on by default, leaves streams alone.
+func TestStreamNotCompressed(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	addrs := make(chan net.Addr, 1)
+	hubs := make(chan *sse.Hub, 1)
+	go run(ctx, serverYAML, func(a *tenon.App) {
+		hub := a.Need[*sse.Hub]()
+		hubs <- hub
+		a.GET("/events", func(ctx context.Context, _ web.NoInput) (web.View, error) {
+			return hub.Subscribe(ctx, "orders")
+		}, web.Public())
+	}, tenon.OnListen(func(app, _ net.Addr) { addrs <- app }))
+	hub, addr := <-hubs, (<-addrs).String()
+	var resp *http.Response
+	for range 50 {
+		req, _ := http.NewRequest("GET", "http://"+addr+"/events", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		var err error
+		if resp, err = http.DefaultTransport.RoundTrip(req); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if resp == nil {
+		t.Fatal("no response")
+	}
+	defer resp.Body.Close()
+	if enc := resp.Header.Get("Content-Encoding"); enc != "" {
+		t.Fatalf("stream compressed: %q", enc)
+	}
+	br := bufio.NewReader(resp.Body)
+	br.ReadString('\n') // : connected
+	br.ReadString('\n')
+	time.Sleep(50 * time.Millisecond)
+	if err := hub.Publish(ctx, "orders", sse.Signal("changed")); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 1)
+	go func() { l, _ := br.ReadString('\n'); got <- l }()
+	select {
+	case l := <-got:
+		if l != "event: changed\n" {
+			t.Errorf("line %q", l)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the event did not arrive")
+	}
+}

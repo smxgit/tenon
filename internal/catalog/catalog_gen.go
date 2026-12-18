@@ -422,6 +422,18 @@ var entries = []Entry{
 				Default: "5m",
 				Doc:     "UploadTimeout is how long a route that takes files may spend reading\nits request and writing its response, in place of read-timeout and\nwrite-timeout.",
 			},
+			{
+				Path:    "server.compression.enabled",
+				Type:    "bool",
+				Default: "true",
+				Doc:     "Enabled gzips dynamic text responses for the browsers that accept\nit, except for a request carrying cookies that another site may\nhave triggered (see [Compression]).",
+			},
+			{
+				Path:    "server.compression.min-size",
+				Type:    "int",
+				Default: "1024",
+				Doc:     "MinSize is the smallest body, in bytes, worth compressing.",
+			},
 		},
 	},
 	{
