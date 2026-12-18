@@ -72,7 +72,7 @@ type UI struct {
 
 	mu      sync.Mutex
 	build   *BuildState
-	clients map[chan struct{}]struct{}
+	clients map[chan string]struct{} // each gets the names of events
 	tests   TestState
 	inbox   devmail.Inbox
 	known   map[string]devtest.Package // latest result of each package
@@ -98,7 +98,7 @@ func New(o Options) *UI {
 	u := &UI{
 		o: o, port: port, token: hex.EncodeToString(b),
 		pages:   parsePages(),
-		clients: make(map[chan struct{}]struct{}),
+		clients: make(map[chan string]struct{}),
 		cache:   cache{app: o.App, last: make(map[string]entry)},
 	}
 	u.mux = u.routes()
@@ -128,13 +128,16 @@ func (u *UI) SetBuild(s BuildState) {
 	u.notify()
 }
 
-// notify tells open pages that the state changed.
-func (u *UI) notify() {
+// notify tells open pages that the state changed: each reloads.
+func (u *UI) notify() { u.send("state") }
+
+// send sends the event name to open pages, without waiting for slow ones.
+func (u *UI) send(name string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	for c := range u.clients {
 		select {
-		case c <- struct{}{}:
+		case c <- name:
 		default:
 		}
 	}
@@ -146,11 +149,13 @@ func (u *UI) buildState() *BuildState {
 	return u.build
 }
 
-// events streams "state" each time the build state changes.
+// events streams "state" each time the state changes, which reloads every
+// page, and "jobs" when the application's jobs change, which reloads the
+// Jobs pages.
 func (u *UI) events(w http.ResponseWriter, r *http.Request) {
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
-	c := make(chan struct{}, 1)
+	c := make(chan string, 2)
 	u.mu.Lock()
 	u.clients[c] = struct{}{}
 	u.mu.Unlock()
@@ -169,8 +174,8 @@ func (u *UI) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-c:
-			io.WriteString(w, "event: state\ndata: 1\n\n")
+		case name := <-c:
+			io.WriteString(w, "event: "+name+"\ndata: 1\n\n")
 		case <-keep.C:
 			io.WriteString(w, ": keep-alive\n\n")
 		}

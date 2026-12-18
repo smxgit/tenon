@@ -13,8 +13,9 @@ import (
 	"time"
 )
 
-// JobsChanged tells open pages that the application's jobs changed.
-func (u *UI) JobsChanged() { u.notify() }
+// JobsChanged tells the open Jobs pages that the application's jobs
+// changed; other pages do not reload.
+func (u *UI) JobsChanged() { u.send("jobs") }
 
 // jobsShown reports whether the nav shows Jobs: the jobs module is
 // installed.
@@ -140,6 +141,9 @@ func (u *UI) jobsView(r *http.Request) *view {
 		var sv view // the list's view already says how fresh the data is
 		sv.use(u.cache.get(r.Context(), "jobs/schedules"), &d.Schedules)
 	}
+	if p := problemOf(r); p != "" {
+		v.Problem = p
+	}
 	v.Data = d
 	return v
 }
@@ -174,6 +178,9 @@ func (u *UI) jobView(r *http.Request) (v *view, found bool) {
 	}
 	if v.use(f, &d.Job) {
 		v.Title = d.Job.Name + " #" + id
+	}
+	if p := problemOf(r); p != "" {
+		v.Problem = p
 	}
 	v.Data = d
 	return v, true
@@ -212,9 +219,7 @@ func (u *UI) jobAction(verb, done, what string) http.HandlerFunc {
 			return
 		}
 		if _, err := u.o.App.Post(r.Context(), "jobs/"+id+"/"+verb); err != nil {
-			v, _ := u.jobView(r)
-			v.Problem = actionError(what, err)
-			u.render(w, "job", v)
+			refused(w, r, "/_tenon/jobs/"+id, actionError(what, err))
 			return
 		}
 		http.Redirect(w, r, "/_tenon/jobs/"+id+"?done="+done, http.StatusSeeOther)
@@ -223,9 +228,7 @@ func (u *UI) jobAction(verb, done, what string) http.HandlerFunc {
 
 func (u *UI) runSchedule(w http.ResponseWriter, r *http.Request) {
 	if _, err := u.o.App.Post(r.Context(), "jobs/schedules/"+url.PathEscape(r.PathValue("name"))+"/run"); err != nil {
-		v := u.jobsView(r)
-		v.Problem = actionError("Run now", err)
-		u.render(w, "jobs", v)
+		refused(w, r, "/_tenon/jobs", actionError("Run now", err))
 		return
 	}
 	http.Redirect(w, r, "/_tenon/jobs?done=enqueued", http.StatusSeeOther)
@@ -240,10 +243,25 @@ func (u *UI) deleteFinished(w http.ResponseWriter, r *http.Request) {
 		err = json.Unmarshal(b, &out)
 	}
 	if err != nil {
-		v := u.jobsView(r)
-		v.Problem = actionError("Deleting finished jobs", err)
-		u.render(w, "jobs", v)
+		refused(w, r, "/_tenon/jobs", actionError("Deleting finished jobs", err))
 		return
 	}
 	http.Redirect(w, r, "/_tenon/jobs?done=deleted-"+strconv.Itoa(out.Deleted), http.StatusSeeOther)
+}
+
+// refused redirects to page with the reason an action failed: the result
+// of a POST is never a page that a live reload would post again.
+func refused(w http.ResponseWriter, r *http.Request, page, problem string) {
+	http.Redirect(w, r, page+"?problem="+url.QueryEscape(problem), http.StatusSeeOther)
+}
+
+// problemOf is the reason a refused action gave, from the URL.
+func problemOf(r *http.Request) string {
+	if p := r.URL.Query().Get("problem"); p != "" {
+		if r := []rune(p); len(r) > 500 {
+			p = string(r[:500]) + "…"
+		}
+		return p
+	}
+	return ""
 }

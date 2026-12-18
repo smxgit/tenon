@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="/_tenon/ui/app.css">
 <script src="/_tenon/ui/live.js" defer></script>
 </head>
-<body>
+<body{{if eq .Nav "jobs"}} data-live="jobs"{{end}}>
 <header class="top">
   <a class="brand" href="/_tenon/">tenon <span>dev</span></a>
   <span class="app">{{.Name}}</span>

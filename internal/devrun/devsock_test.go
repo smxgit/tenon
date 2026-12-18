@@ -91,12 +91,15 @@ func TestDevSocketJobs(t *testing.T) {
 	got := false
 	for sc.Scan() {
 		if sc.Text() == "event: state" {
+			t.Fatal("a state event, which reloads every page, after POST /jobs")
+		}
+		if sc.Text() == "event: jobs" {
 			got = true
 			break
 		}
 	}
 	if !got {
-		t.Error("no state event after POST /jobs")
+		t.Error("no jobs event after POST /jobs")
 	}
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://tenon-dev/jobs", nil))

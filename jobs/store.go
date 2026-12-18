@@ -305,7 +305,7 @@ func (q *Queue) deleteEnded(ctx context.Context, states string, before int64) (i
 	total := 0
 	defer func() {
 		if total > 0 {
-			q.notifyChange()
+			q.db.AfterCommit(ctx, q.notifyChange)
 		}
 	}()
 	for {

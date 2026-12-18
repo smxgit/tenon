@@ -77,8 +77,8 @@ type Queue struct {
 	onChange func()
 }
 
-// OnChange sets f, called after each change of a job: enqueued (once
-// committed), claimed, ended, retried or cancelled, deleted. Set it before
+// OnChange sets f, called after each change of a job, once committed:
+// enqueued, claimed, ended, retried or cancelled, deleted. Set it before
 // Start; f must be quick, as it runs in the worker that made the change.
 // The Dev UI uses it to refresh its page.
 func (q *Queue) OnChange(f func()) {
@@ -249,7 +249,7 @@ func (q *Queue) changed(ctx context.Context, res interface{ RowsAffected() (int6
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 1 {
 		if err == nil {
-			q.notifyChange()
+			q.db.AfterCommit(ctx, q.notifyChange)
 		}
 		return err
 	}

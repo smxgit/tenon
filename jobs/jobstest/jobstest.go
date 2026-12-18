@@ -52,6 +52,7 @@ func Run(t *testing.T, db *data.DB) {
 		{"LongUniqueKey", testLongUniqueKey},
 		{"DeleteFinished", testDeleteFinished},
 		{"OnChange", testOnChange},
+		{"OnChangeAfterCommit", testOnChangeAfterCommit},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			up(t, db)
@@ -863,4 +864,37 @@ func mustList(t *testing.T, q *jobs.Queue) []jobs.JobInfo {
 		t.Fatal(err)
 	}
 	return l
+}
+
+// Operations inside an application transaction notify once it commits,
+// and not at all when it rolls back.
+func testOnChangeAfterCommit(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	var changes atomic.Int64
+	j := jobs.Define(q, "tx", noop)
+	ctx := t.Context()
+	j.Enqueue(ctx, Args{})
+	id := only(t, q, "tx").ID
+	q.OnChange(func() { changes.Add(1) })
+	db.Tx(ctx, func(ctx context.Context) error {
+		if err := q.CancelJob(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if n := changes.Load(); n != 0 {
+			t.Errorf("%d changes before the commit", n)
+		}
+		return errors.New("roll back")
+	})
+	if n := changes.Load(); n != 0 {
+		t.Errorf("%d changes after a rollback", n)
+	}
+	db.Tx(ctx, func(ctx context.Context) error {
+		if _, err := q.DeleteFinished(ctx); err != nil {
+			return err
+		}
+		return q.CancelJob(ctx, id)
+	})
+	if n := changes.Load(); n != 1 {
+		t.Errorf("%d changes after the commit, want 1", n)
+	}
 }

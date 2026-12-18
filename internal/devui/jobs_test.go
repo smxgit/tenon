@@ -97,10 +97,18 @@ func TestJobActions(t *testing.T) {
 	if body := text(t, do(u, "GET", "/_tenon/jobs/7?done=retried", nil)); !strings.Contains(body, "queued again") {
 		t.Error("no notice after retry")
 	}
-	// A refused action shows the reason.
-	res := do(u, "POST", "/_tenon/jobs/8/retry", url.Values{"token": {u.token}}, "Sec-Fetch-Site", "same-origin")
-	if body := text(t, res); res.StatusCode != 200 || !strings.Contains(body, "Retry failed") {
-		t.Errorf("refused retry = %d\n%s", res.StatusCode, body)
+	// A refused action redirects, so that a reload never posts again,
+	// to the page that shows the reason.
+	code, loc := post(u, "/_tenon/jobs/8/retry", nil)
+	if code != 303 || !strings.HasPrefix(loc, "/_tenon/jobs/8?problem=") {
+		t.Fatalf("refused retry = %d %s", code, loc)
+	}
+	if body := text(t, do(u, "GET", loc, nil)); !strings.Contains(body, "Retry failed: no database") {
+		t.Errorf("refused retry page:\n%s", body)
+	}
+	code, loc = post(u, "/_tenon/jobs/schedules/nope/run", nil)
+	if code != 303 || !strings.HasPrefix(loc, "/_tenon/jobs?problem=") {
+		t.Errorf("refused run = %d %s", code, loc)
 	}
 	// Without the token: refused.
 	if res := do(u, "POST", "/_tenon/jobs/7/retry", url.Values{}, "Sec-Fetch-Site", "same-origin"); res.StatusCode != 403 {
@@ -117,8 +125,8 @@ func TestJobsPageAppDown(t *testing.T) {
 	if !strings.Contains(body, "showing data from") || !strings.Contains(body, "welcome") {
 		t.Errorf("stale page:\n%s", body)
 	}
-	if code, _ := post(u, "/_tenon/jobs/7/retry", nil); code != 200 {
-		t.Errorf("retry while down = %d, want the page with the error", code)
+	if code, loc := post(u, "/_tenon/jobs/7/retry", nil); code != 303 || !strings.Contains(loc, "problem=") {
+		t.Errorf("retry while down = %d %s, want a redirect to the reason", code, loc)
 	}
 	if body := text(t, do(newUI(t, &fakeApp{down: true}), "GET", "/_tenon/jobs", nil)); !strings.Contains(body, "Application not reachable") {
 		t.Error("no down banner")
@@ -154,5 +162,23 @@ func TestJobsPageWithoutModule(t *testing.T) {
 	body := text(t, do(newUI(t, app), "GET", "/_tenon/jobs", nil))
 	if !strings.Contains(body, "tenon add jobs") || strings.Contains(body, "older than this tenon command") {
 		t.Errorf("page:\n%s", body)
+	}
+}
+
+// Only the Jobs pages reload on job events; every page reloads on builds.
+func TestJobsLiveOnlyOnJobsPages(t *testing.T) {
+	u := newUI(t, jobsApp())
+	if body := text(t, do(u, "GET", "/_tenon/jobs", nil)); !strings.Contains(body, `data-live="jobs"`) {
+		t.Error("the Jobs page does not listen to job events")
+	}
+	if body := text(t, do(u, "GET", "/_tenon/jobs/7", nil)); !strings.Contains(body, `data-live="jobs"`) {
+		t.Error("the job page does not listen to job events")
+	}
+	if body := text(t, do(u, "GET", "/_tenon/routes", nil)); strings.Contains(body, `data-live="jobs"`) {
+		t.Error("the Routes page reloads on job events")
+	}
+	js := text(t, do(u, "GET", "/_tenon/ui/live.js", nil))
+	if !strings.Contains(js, `addEventListener("jobs"`) || !strings.Contains(js, "dataset.live") {
+		t.Errorf("live.js does not handle job events:\n%s", js)
 	}
 }
