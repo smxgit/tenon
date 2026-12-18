@@ -250,6 +250,11 @@ func Apply(p Project, mainPkg string, e Entry, files map[string][]byte) (Result,
 	if isInstalled(p, ps, e) {
 		return Result{Installed: true}, nil
 	}
+	if e.Wiring.After == "Database" {
+		if w, _ := ps.findWiring(); w != nil && ps.databaseCall(w) == nil {
+			return Result{}, fmt.Errorf("%s needs a database: add a database first: tenon add sqlite (or pg, mysql)", e.Name)
+		}
+	}
 	var r Result
 	if e.Wiring.Kind == Snippet {
 		r.Snippet = e.Wiring.Code
@@ -317,6 +322,9 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, files map[string][]byte) (
 	imports := slices.Clone(e.Wiring.Imports)
 	var created []Change
 	at := ps.insertionPoint(w)
+	if e.Wiring.After == "Database" {
+		at = ps.offset(ps.statementOf(w, ps.databaseCall(w)).End())
+	}
 	if e.Wiring.Kind == Install {
 		edits = append(edits, edit{at, "\n\t" + w.app + ".Install(" + e.Wiring.Code + ")"})
 		if e.Wiring.Embed != "" && !ps.declared(e.Wiring.Var) {
@@ -390,6 +398,17 @@ func (ps *parsed) insertionPoint(w *wiring) int {
 		at = ps.offset(st.End())
 	}
 	return at
+}
+
+// statementOf returns the statement of the wiring function's body that
+// holds n.
+func (ps *parsed) statementOf(w *wiring, n ast.Node) ast.Stmt {
+	for _, st := range w.body.List {
+		if st.Pos() <= n.Pos() && n.End() <= st.End() {
+			return st
+		}
+	}
+	return nil
 }
 
 // databaseCall finds a.Database(...) in the wiring function.

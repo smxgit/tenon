@@ -82,6 +82,7 @@ func (q *Queue) insert(ctx context.Context, def *definition, args []byte, e enqu
 	if unique != nil {
 		verb, suffix = q.ignore()
 	}
+	//tenon:allow sql-concat constant columns and the dialect's INSERT IGNORE form, values are placeholders
 	res, err := q.db.Exec(ctx, verb+" tenon_jobs (name, queue, args, state, attempt, max_attempts, run_at, unique_key, last_error, traceparent, created_at)"+
 		" VALUES (?, ?, ?, 'queued', 0, ?, ?, ?, '', ?, ?)"+suffix,
 		def.name, def.queue, string(args), def.maxAttempts, ms(runAt), unique, traceparent(ctx), ms(now))
@@ -155,6 +156,7 @@ func (q *Queue) claim(ctx context.Context, queue string, n int, instance string)
 		for _, r := range rows {
 			ids = append(ids, r.ID)
 		}
+		//tenon:allow sql-concat one ? per claimed id
 		if _, err := q.db.Exec(ctx, "UPDATE tenon_jobs SET state = 'running', attempt = attempt + 1, locked_until = ?, locked_by = ?"+
 			" WHERE id IN ("+marks(len(rows))+")", ids...); err != nil {
 			return err
@@ -170,6 +172,7 @@ func (q *Queue) claim(ctx context.Context, queue string, n int, instance string)
 }
 
 func dataAll(ctx context.Context, q *Queue, query string, args ...any) ([]row, error) {
+	//tenon:allow sql-concat callers pass constant SQL, values are placeholders
 	return data.All(ctx, q.db, scanRow, query, args...)
 }
 
@@ -185,6 +188,7 @@ func (q *Queue) releaseExpired(ctx context.Context, now time.Time) error {
 func (q *Queue) update(r row, instance, set string, args ...any) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	//tenon:allow sql-concat constant SET clauses from this file, values are placeholders
 	_, err := q.db.Exec(ctx, "UPDATE tenon_jobs SET "+set+" WHERE id = ? AND locked_by = ? AND state = 'running'",
 		append(args, r.ID, instance)...)
 	return err
@@ -215,6 +219,7 @@ func (q *Queue) sweep(ctx context.Context, now time.Time) error {
 		keep   time.Duration
 	}{{"'done', 'cancelled'", q.cfg.Retention.Done}, {"'failed'", q.cfg.Retention.Failed}} {
 		for {
+			//tenon:allow sql-concat constant state lists, values are placeholders
 			ids, err := data.All(ctx, q.db, func(r data.Row, id *any) error {
 				var n int64
 				err := r.Scan(&n)
@@ -227,6 +232,7 @@ func (q *Queue) sweep(ctx context.Context, now time.Time) error {
 			if len(ids) == 0 {
 				break
 			}
+			//tenon:allow sql-concat one ? per swept id
 			if _, err := q.db.Exec(ctx, "DELETE FROM tenon_jobs WHERE id IN ("+marks(len(ids))+")", ids...); err != nil {
 				return err
 			}

@@ -148,6 +148,7 @@ type Filter struct {
 // Check verifies that the jobs tables exist with their columns.
 func (q *Queue) Check(ctx context.Context) error {
 	for _, query := range []string{"SELECT " + columns + " FROM tenon_jobs WHERE 1 = 0", "SELECT name, last_slot FROM tenon_schedules WHERE 1 = 0"} {
+		//tenon:allow sql-concat constant column list, no value in it
 		rows, err := q.db.Query(ctx, query)
 		if err != nil {
 			return fmt.Errorf("jobs: tenon_jobs is missing: run the migrations (tenon add jobs created them): %w", err)
@@ -178,6 +179,7 @@ func (q *Queue) List(ctx context.Context, f Filter) ([]JobInfo, error) {
 		limit = 100
 	}
 	query += fmt.Sprintf(" ORDER BY id DESC LIMIT %d", limit)
+	//tenon:allow sql-concat the filter adds only constant clauses with ? placeholders
 	return data.All(ctx, q.db, scanJob, query, args...)
 }
 

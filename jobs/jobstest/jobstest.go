@@ -57,6 +57,7 @@ func Run(t *testing.T, db *data.DB) {
 func exec(t *testing.T, db *data.DB, stmts []string) {
 	t.Helper()
 	for _, s := range stmts {
+		//tenon:allow sql-concat constant schema statements of jobschema
 		if _, err := db.Exec(context.Background(), s); err != nil {
 			t.Fatalf("%s: %v", s, err)
 		}
@@ -96,6 +97,7 @@ func noop(context.Context, Args) error { return nil }
 func count(t *testing.T, db *data.DB, where string, a ...any) int {
 	t.Helper()
 	var n int
+	//tenon:allow sql-concat the test's constant WHERE clause, values are placeholders
 	if err := db.QueryRow(t.Context(), "SELECT COUNT(*) FROM tenon_jobs WHERE "+where, a...).Scan(&n); err != nil {
 		t.Fatal(err)
 	}

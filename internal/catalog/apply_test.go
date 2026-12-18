@@ -424,3 +424,21 @@ func TestApplyKeepsExistingFiles(t *testing.T) {
 		t.Errorf("changes %v", paths(r))
 	}
 }
+
+func TestApplyAfterDatabase(t *testing.T) {
+	r, err := Apply(render(t, "sqlite"), ".", mustLookup(t, "jobs"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := string(change(t, r, "main.go").New)
+	if !strings.Contains(m, "db := a.Database(sqlite.Driver())\n\ta.Install(jobs.Module(db))\n") || !strings.Contains(m, `"github.com/smxgit/tenon/jobs"`) {
+		t.Errorf("main.go =\n%s", m)
+	}
+}
+
+func TestApplyNeedsDatabase(t *testing.T) {
+	_, err := Apply(render(t, ""), ".", mustLookup(t, "jobs"), nil)
+	if err == nil || !strings.Contains(err.Error(), "add a database first: tenon add sqlite") {
+		t.Errorf("err = %v", err)
+	}
+}

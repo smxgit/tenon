@@ -87,6 +87,7 @@ func (q *Queue) Tick(ctx context.Context, now time.Time) error {
 func (q *Queue) tickOne(ctx context.Context, def *definition, slot time.Time) error {
 	verb, suffix := q.ignore()
 	// A new schedule starts at its current slot, which does not run.
+	//tenon:allow sql-concat the dialect's constant INSERT IGNORE form, values are placeholders
 	if _, err := q.db.Exec(ctx, verb+" tenon_schedules (name, last_slot) VALUES (?, ?)"+suffix, def.name, ms(slot)); err != nil {
 		return err
 	}

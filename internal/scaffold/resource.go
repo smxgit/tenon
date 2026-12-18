@@ -291,14 +291,7 @@ func WriteResource(r Resource) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gen resource: %s: no migrations directory; create the application with tenon new app --db sqlite (or pg, mysql), or wire a.Database and a.Migrations and create it", r.Dir)
 	}
-	last := 0
-	for _, e := range entries {
-		if m := migrationNo.FindStringSubmatch(e.Name()); m != nil {
-			n, _ := strconv.Atoi(m[1])
-			last = max(last, n)
-		}
-	}
-	d.Version = fmt.Sprintf("%04d", last+1)
+	d.Version = nextVersion(entries)
 	d.Migration = d.Version + "_create_" + d.Table
 	pages, _ := os.ReadFile(filepath.Join(r.Dir, "pages.go"))
 	_, err = os.Stat(filepath.Join(r.Dir, "templates"))
@@ -356,3 +349,26 @@ func WriteResource(r Resource) ([]string, error) {
 func MountLine(name string) string { return "mount" + plural(name) + "(a, db)" }
 
 func renderResource(name string, d any) ([]byte, error) { return render(name, d) }
+
+// nextVersion returns the number after the highest migration of entries,
+// on four digits.
+func nextVersion(entries []os.DirEntry) string {
+	last := 0
+	for _, e := range entries {
+		if m := migrationNo.FindStringSubmatch(e.Name()); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			last = max(last, n)
+		}
+	}
+	return fmt.Sprintf("%04d", last+1)
+}
+
+// NextMigration returns the version of the next migration of dir, the
+// migrations directory: 0001 when it is empty or absent.
+func NextMigration(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	return nextVersion(entries), nil
+}

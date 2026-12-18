@@ -211,6 +211,46 @@ l'application. La même page prévisualise chaque template avec
 `mail/<nom>.sample.json`. Pour vérifier la vraie livraison en
 préproduction, pointez `mail.smtp` vers Mailpit ou tout serveur SMTP.
 
+### Jobs
+
+`tenon add jobs` installe le module `jobs` après la base de données et
+crée sa migration pour les trois dialectes. Un job est une fonction
+typée, définie au câblage et mise en file de n'importe où :
+
+```go
+q := a.Need[*jobs.Queue]()
+welcome := jobs.Define(q, "welcome", func(ctx context.Context, in WelcomeArgs) error {
+	return mailer.Send(ctx, mail.Message{To: []string{in.Email}, Template: "welcome"})
+}, jobs.OnQueue("mail"))
+jobs.Schedule(q, "purge-sessions", "0 3 * * *", purgeSessions)
+
+// Dans un handler, dans db.Tx : le job est validé ou annulé avec le reste.
+err := welcome.Enqueue(ctx, WelcomeArgs{Email: user.Email}, jobs.Unique(user.ID))
+```
+
+Les jobs vivent dans la table `tenon_jobs` de la base de l'application :
+rien d'autre à déployer. Plusieurs instances partagent la file, chaque
+job est pris par une seule. `jobs.In`, `jobs.At` et `jobs.Unique`
+retardent ou dédoublonnent un job ; `tenon generate` encode les
+arguments sans réflexion. Un job en échec est relancé avec un délai
+croissant (15 s, doublé, jusqu'à 6 h, `jobs.backoff.*`), jusqu'à
+`jobs.max-attempts` ; il renvoie `jobs.Cancel(err)` pour s'arrêter tout
+de suite, ou `jobs.RetryIn(d, err)` pour choisir le délai. La livraison
+est au moins une fois : une instance qui meurt pendant un job le laisse à
+une autre après son délai, un job doit donc pouvoir tourner deux fois.
+
+Une planification prend une spec cron à 5 champs, `@daily` et
+apparentés, ou `@every 10m`, dans `jobs.timezone`. Chaque créneau tourne
+une fois pour toutes les instances ; après une période sans instance,
+seul le dernier créneau manqué tourne. `jobs.queues` fixe les workers par
+file. `jobs.enabled: false` empêche une instance d'exécuter des jobs :
+elle les met encore en file, pour un tier web séparé des workers. Les
+tests exécutent les jobs en file avec `q.Drain(ctx)` et le créneau d'une
+planification avec `q.Tick(ctx, now)`.
+
+La prise de jobs utilise `FOR UPDATE SKIP LOCKED` : PostgreSQL, MySQL 8.0+
+ou MariaDB 10.6+. SQLite demande la 3.35+, qu'a le starter `sqlite`.
+
 ## Commandes
 
 La CLI est déclarée dans chaque projet par la directive `tool` du

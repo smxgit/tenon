@@ -340,7 +340,9 @@ type retryDialect struct{ data.Dialect }
 
 var errRetry = errors.New("datatest: retry")
 
-func (d retryDialect) Retryable(err error) bool { return errors.Is(err, errRetry) || d.Dialect.Retryable(err) }
+func (d retryDialect) Retryable(err error) bool {
+	return errors.Is(err, errRetry) || d.Dialect.Retryable(err)
+}
 
 func testAfterCommit(t *testing.T, db *data.DB) {
 	ctx := t.Context()

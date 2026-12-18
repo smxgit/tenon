@@ -7,12 +7,10 @@ import (
 	"github.com/smxgit/tenon/jobs"
 )
 
-// WelcomeArgs are the arguments of the welcome job.
-type WelcomeArgs struct{ UserID string }
-
 // Define a job and a schedule while wiring, then enqueue the job from a
 // handler: inside a db.Tx, it is committed or rolled back with the rest.
 func ExampleDefine() {
+	type WelcomeArgs struct{ UserID string }
 	var q *jobs.Queue // a.Need[*jobs.Queue]() after a.Install(jobs.Module(db))
 	if q == nil {
 		return

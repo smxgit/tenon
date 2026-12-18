@@ -43,6 +43,9 @@ type Wiring struct {
 	// Detect is the selector whose call marks the entry installed, such
 	// as sqlite.Driver; "" for Core.
 	Detect string
+	// After is "Database" when the line goes after the statement that
+	// calls a.Database, which it uses; Apply refuses without one.
+	After string
 }
 
 // Key is a configuration key of an entry.

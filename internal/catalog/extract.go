@@ -412,6 +412,7 @@ func writeEntry(b *bytes.Buffer, e Entry) {
 	str("Embed", w.Embed)
 	str("Var", w.Var)
 	str("Detect", w.Detect)
+	str("After", w.After)
 	b.WriteString("},\n")
 	if len(e.Keys) > 0 {
 		b.WriteString("Keys: []Key{\n")
