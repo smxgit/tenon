@@ -1,12 +1,15 @@
 package devrun
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/smxgit/tenon/internal/devmail"
 	"github.com/smxgit/tenon/internal/devui"
@@ -57,5 +60,47 @@ func TestDevSocket(t *testing.T) {
 		if w.Code != c.code {
 			t.Errorf("%s %s = %d, want %d", c.method, c.path, w.Code, c.code)
 		}
+	}
+}
+
+// TestDevSocketJobs: POST /jobs tells the pages open on the Dev UI.
+func TestDevSocketJobs(t *testing.T) {
+	srv := httptest.NewUnstartedServer(nil)
+	r := &runner{}
+	r.ui = devui.New(devui.Options{Addr: srv.Listener.Addr().String()})
+	srv.Config.Handler = r.ui
+	srv.Start()
+	defer srv.Close()
+	h := r.devHandler()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/_tenon/ui/events", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	sc := bufio.NewScanner(resp.Body)
+	sc.Scan()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "http://tenon-dev/jobs", strings.NewReader("{}")))
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("POST /jobs = %d %s", w.Code, w.Body)
+	}
+	got := false
+	for sc.Scan() {
+		if sc.Text() == "event: state" {
+			got = true
+			break
+		}
+	}
+	if !got {
+		t.Error("no state event after POST /jobs")
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "http://tenon-dev/jobs", nil))
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET /jobs = %d", w.Code)
 	}
 }
