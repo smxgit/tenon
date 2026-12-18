@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/smxgit/tenon/internal/devhook"
 )
@@ -162,6 +163,51 @@ func TestMailPreviewOverDevAPI(t *testing.T) {
 func TestNoMailPreviewWithoutModule(t *testing.T) {
 	c, base := startMgmt(t, "unix", helloWire)
 	if code, body := fetch(t, c, "GET", base+"/_tenon/api/mail/preview"); code != 404 || body != `{"error":"no mail"}` {
+		t.Errorf("= %d %s", code, body)
+	}
+}
+
+// jobsModule hands the dev side a fake jobs source and keeps the changed
+// hook it finds.
+type jobsModule struct{ changed *func() }
+
+func (m jobsModule) Install(a *App) error {
+	*m.changed = devhook.JobsChanged(a)
+	devhook.SetJobs(a, devhook.JobsSource{
+		List: func(context.Context, string, string) ([]devhook.Job, error) {
+			return []devhook.Job{{ID: 1, Name: "welcome", Queue: "default", State: "queued", MaxAttempts: 10}}, nil
+		},
+		Stats: func(context.Context) (map[string]map[string]int, error) {
+			return map[string]map[string]int{"default": {"queued": 1}}, nil
+		},
+	})
+	return nil
+}
+
+func TestJobsOverDevAPI(t *testing.T) {
+	sock, got := devSock(t)
+	var changed func()
+	c, base := startMgmt(t, "unix", func(a *App) error {
+		a.Install(jobsModule{&changed})
+		return helloWire(a)
+	}, "TENON_DEV_SOCKET="+sock)
+	if code, body := fetch(t, c, "GET", base+"/_tenon/api/jobs"); code != 200 || !strings.Contains(body, `"name":"welcome"`) || !strings.Contains(body, `"default":{"queued":1}`) {
+		t.Errorf("jobs = %d %s", code, body)
+	}
+	if changed == nil {
+		t.Fatal("no changed hook in the dev profile with TENON_DEV_SOCKET")
+	}
+	changed()
+	select {
+	case <-got:
+	case <-time.After(3 * time.Second):
+		t.Error("the changed hook posted nothing to the dev socket")
+	}
+}
+
+func TestNoJobsWithoutModule(t *testing.T) {
+	c, base := startMgmt(t, "unix", helloWire)
+	if code, body := fetch(t, c, "GET", base+"/_tenon/api/jobs"); code != 404 || body != `{"error":"no jobs"}` {
 		t.Errorf("= %d %s", code, body)
 	}
 }

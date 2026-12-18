@@ -73,6 +73,28 @@ type Queue struct {
 	// seen is the last slot Tick handled for each schedule, so that it
 	// goes to the database once per slot.
 	seen map[string]time.Time
+	// onChange is called after each change of a job.
+	onChange func()
+}
+
+// OnChange sets f, called after each change of a job, once committed:
+// enqueued, claimed, ended, retried or cancelled, deleted. Set it before
+// Start; f must be quick, as it runs in the worker that made the change.
+// The Dev UI uses it to refresh its page.
+func (q *Queue) OnChange(f func()) {
+	q.mu.Lock()
+	q.onChange = f
+	q.mu.Unlock()
+}
+
+// notifyChange calls the OnChange function, if any.
+func (q *Queue) notifyChange() {
+	q.mu.Lock()
+	f := q.onChange
+	q.mu.Unlock()
+	if f != nil {
+		f()
+	}
 }
 
 // NewQueue returns a queue of the jobs stored in db. A zero duration or
@@ -226,11 +248,24 @@ func (q *Queue) changed(ctx context.Context, res interface{ RowsAffected() (int6
 		return err
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		if err == nil {
+			q.db.AfterCommit(ctx, q.notifyChange)
+		}
 		return err
 	}
 	ji, err := q.Get(ctx, id)
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("jobs: job %d is %s, not %s", id, ji.State, want)
+	return stateError{id, ji.State, want}
+}
+
+// stateError is an operation on a job in another state.
+type stateError struct {
+	id        int64
+	got, want State
+}
+
+func (e stateError) Error() string {
+	return fmt.Sprintf("jobs: job %d is %s, not %s", e.id, e.got, e.want)
 }

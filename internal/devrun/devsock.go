@@ -43,9 +43,19 @@ func (r *runner) listenDev() (stop func(), err error) {
 	return func() { srv.Close() }, nil
 }
 
-// devHandler takes what the application sends tenon dev: POST /mail.
+// devHandler takes what the application sends tenon dev: POST /mail, and
+// POST /jobs when its jobs changed.
 func (r *runner) devHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/jobs", func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		r.ui.JobsChanged()
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("/mail", func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
 			w.Header().Set("Allow", "POST")

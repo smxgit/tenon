@@ -133,7 +133,7 @@ func (q *Queue) RunSchedule(ctx context.Context, name string) error {
 	def := q.defs[name]
 	q.mu.Unlock()
 	if def == nil || def.sched == nil {
-		return fmt.Errorf("jobs: no schedule %s", name)
+		return fmt.Errorf("jobs: no schedule %s: %w", name, data.ErrNotFound)
 	}
 	return q.insert(ctx, def, []byte("{}"), enqueue{})
 }

@@ -1,6 +1,11 @@
 // Reloads the page when the build state changes, so that it shows the
-// running instance.
-new EventSource("/_tenon/ui/events").addEventListener("state", () => location.reload());
+// running instance, and a page marked data-live="jobs" when the
+// application's jobs change.
+const events = new EventSource("/_tenon/ui/events");
+events.addEventListener("state", () => location.reload());
+events.addEventListener("jobs", () => {
+  if (document.body.dataset.live === "jobs") location.reload();
+});
 
 // A search field with data-filter hides the rows of the next table that
 // do not contain its text.

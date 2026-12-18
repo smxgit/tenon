@@ -239,6 +239,12 @@ keeps an instance from running jobs: it still enqueues them, for a web
 tier apart from the workers. Tests run the queued jobs with `q.Drain(ctx)`
 and a schedule's slot with `q.Tick(ctx, now)`.
 
+Under `tenon dev`, the Jobs page of the Dev UI shows the counts per queue
+and state, the newest jobs with their last error, each job's arguments,
+and the schedules with their next and last slot. It updates as jobs run,
+and offers Retry on a failed job, Cancel on a queued one, Run now on a
+schedule and Delete finished jobs.
+
 Claiming uses `FOR UPDATE SKIP LOCKED`: PostgreSQL, MySQL 8.0+ or
 MariaDB 10.6+. SQLite needs 3.35+, which the `sqlite` starter has.
 
