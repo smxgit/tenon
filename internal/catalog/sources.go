@@ -99,6 +99,12 @@ var sources = []source{
 		Ignore:  "/data/files/",
 		Note:    "In a container, mount a volume on files.dir (data/files by default): the files written there are lost with the container otherwise",
 	},
+	{
+		Name: "sse", Category: "web", Dir: "sse",
+		Wiring:  Wiring{Kind: Install, Code: "sse.Module()", Imports: []string{"github.com/smxgit/tenon/sse"}, Detect: "sse.Module"},
+		Config:  []configRef{{"sse", "Config", "sse"}},
+		Example: "ExampleHub_Publish",
+	},
 	{Name: "log", Category: "ops", Dir: "observe", Subject: "LogConfig", Config: []configRef{{"observe", "LogConfig", "log"}}},
 	{Name: "management", Category: "ops", Dir: "server", Subject: "ManagementConfig", Config: []configRef{{"server", "ManagementConfig", "management"}}},
 	{

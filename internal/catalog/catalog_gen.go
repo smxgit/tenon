@@ -666,6 +666,45 @@ var entries = []Entry{
 		Note:    "In a container, mount a volume on files.dir (data/files by default): the files written there are lost with the container otherwise",
 	},
 	{
+		Name:        "sse",
+		Category:    "web",
+		Summary:     "Pushes updates to the pages people have open, with Server-Sent Events and htmx's hx-sse extension.",
+		Description: "a.Install(sse.Module()) hub := a.Need[*sse.Hub]() A stream route is a page route with its own access rule; its handler chooses the topics, never the browser: a.GET(\"/events\", func(ctx context.Context, _ web.NoInput) (web.View, error) { u, _ := security.CurrentUser(ctx) return hub.Subscribe(ctx, \"orders\", sse.Topic(\"user\", u.ID)) }, security.LoggedIn()) Any code then publishes: a signal, on which a page reloads a part with its own user's rights (hx-trigger=\"orders-changed from:body\"), or an HTML fragment that htmx swaps into the connecting element's target: hub.Publish(ctx, \"orders\", sse.Signal(\"orders-changed\")) hub.Publish(ctx, sse.Topic(\"user\", id), sse.HTML(views.Notice(n))) The page connects with <div hx-sse:connect=\"/events\">; web.Head links the extension once the module is installed.",
+		Wiring: Wiring{
+			Kind:    Install,
+			Code:    "sse.Module()",
+			Imports: []string{"github.com/smxgit/tenon/sse"},
+			Detect:  "sse.Module",
+		},
+		Keys: []Key{
+			{
+				Path:    "sse.keep-alive",
+				Type:    "duration",
+				Default: "15s",
+				Doc:     "KeepAlive is the interval of the comment that keeps proxies and\nload balancers from closing an idle stream.",
+			},
+			{
+				Path:    "sse.retry",
+				Type:    "duration",
+				Default: "1s",
+				Doc:     "Retry is the reconnect delay sent to clients, the base of their\ngrowing delay.",
+			},
+			{
+				Path:    "sse.max-streams",
+				Type:    "int",
+				Default: "10000",
+				Doc:     "MaxStreams is the most streams open at once on this instance; above,\na new stream is refused with a 503.",
+			},
+			{
+				Path:    "sse.max-age",
+				Type:    "duration",
+				Default: "5m",
+				Doc:     "MaxAge closes a stream after this time (give or take 10%): the\nclient reconnects at once and goes through the route's access rule\nagain, so a logout or a revoked right stops the events.",
+			},
+		},
+		Example: "// A stream route chooses its topics after its access check, and a handler\n// publishes once its transaction commits. The page connects with\n// <div hx-sse:connect=\"/events\"></div> and reloads its list with\n// hx-trigger=\"orders-changed from:body\". The hub comes from the wiring\n// function: a.Need[*sse.Hub]() after a.Install(sse.Module()), and events\n// is registered with a.GET(\"/events\", events, security.LoggedIn()).\nvar hub *sse.Hub\nvar db *data.DB\nif hub == nil {\n\treturn\n}\nevents := func(ctx context.Context, _ web.NoInput) (web.View, error) {\n\tu, _ := security.CurrentUser(ctx)\n\treturn hub.Subscribe(ctx, \"orders\", sse.Topic(\"user\", u.ID))\n}\n_ = events\nctx := context.Background()\ndb.AfterCommit(ctx, func() {\n\tif err := hub.Publish(ctx, \"orders\", sse.Signal(\"orders-changed\")); err != nil {\n\t\tlog.Print(err)\n\t}\n})\n",
+	},
+	{
 		Name:        "log",
 		Category:    "ops",
 		Summary:     "Sets the structured logs: minimum level and format.",
