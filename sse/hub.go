@@ -121,9 +121,11 @@ func (h *Hub) Publish(ctx context.Context, topic string, e Event) error {
 		if err := e.view.Render(ctx, &b); err != nil {
 			return fmt.Errorf("sse: render: %w", err)
 		}
-		// The HTML parser treats \r\n and \r as \n: the same page,
-		// without the carriage returns an event's data cannot hold.
-		e.Data, e.view = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(b.String()), nil
+		// The HTML parser treats \r\n and \r as \n, and NUL bytes and
+		// invalid UTF-8 as U+FFFD: the same page, without what an
+		// event's data cannot hold, or a database column store.
+		s := strings.NewReplacer("\r\n", "\n", "\r", "\n", "\x00", "\uFFFD").Replace(b.String())
+		e.Data, e.view = strings.ToValidUTF8(s, "\uFFFD"), nil
 	}
 	if err := e.check(); err != nil {
 		return err

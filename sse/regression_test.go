@@ -110,3 +110,25 @@ func (c *client2) read(body io.Reader) {
 }
 
 func (c *client2) next(d time.Duration) string { return (&client{frames: c.frames}).next(d) }
+
+// A NUL byte or invalid UTF-8 would fail the relay's insert, and with it
+// the caller's transaction on PostgreSQL: rendered HTML gets U+FFFD, as
+// the HTML parser does, and raw data is refused before any insert.
+func TestNULAndInvalidUTF8(t *testing.T) {
+	h := newHub(testConfig(), slog.New(slog.DiscardHandler))
+	c := connect(t, serve(t, h, nil), "orders")
+	c.next(time.Second)
+	waitStreams(t, h, 1)
+	v := web.ViewFunc(func(_ context.Context, w io.Writer) error { _, err := io.WriteString(w, "a\x00b\xffc"); return err })
+	if err := h.Publish(t.Context(), "orders", HTML(v)); err != nil {
+		t.Fatal(err)
+	}
+	if f := c.next(time.Second); f != "data: a\uFFFDb\uFFFDc\n" {
+		t.Errorf("frame %q", f)
+	}
+	for _, data := range []string{"a\x00b", "\xff\xfe"} {
+		if (Event{Data: data}).check() == nil {
+			t.Errorf("raw data %q accepted", data)
+		}
+	}
+}

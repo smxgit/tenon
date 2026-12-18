@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/smxgit/tenon/internal/catalog"
@@ -314,6 +315,7 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 		orig[k] = v
 	}
 	var modules, after []string
+	migrations := 0 // the migrations this call adds so far
 	for _, e := range entries {
 		if e.Wiring.Kind == catalog.Core {
 			fmt.Fprintf(w, "%s is built in, nothing to add: see tenon add --info %s for its keys.\n", e.Name, e.Name)
@@ -326,22 +328,19 @@ func addModules(ctx context.Context, names []string, dir, pkg string, yes bool, 
 		if e.Wiring.Kind == catalog.Database {
 			files["migrations/README.md"] = readme
 		}
-		if e.Name == "jobs" {
+		if schema, ok := map[string]map[string][]byte{"jobs": jobschema.Files(), "sse-relay": sseschema.Files()}[e.Name]; ok {
+			// The files are written at the end: the versions already
+			// given in this call come after those on disk.
 			next, err := scaffold.NextMigration(filepath.Join(dir, pkg, "migrations"))
 			if err != nil {
 				return err
 			}
-			for suffix, b := range jobschema.Files() {
-				files["migrations/"+next+"_tenon_jobs."+suffix] = b
-			}
-		}
-		if e.Name == "sse-relay" {
-			next, err := scaffold.NextMigration(filepath.Join(dir, pkg, "migrations"))
-			if err != nil {
-				return err
-			}
-			for suffix, b := range sseschema.Files() {
-				files["migrations/"+next+"_tenon_events."+suffix] = b
+			n, _ := strconv.Atoi(next)
+			next = fmt.Sprintf("%0*d", len(next), n+migrations)
+			migrations++
+			table := map[string]string{"jobs": "tenon_jobs", "sse-relay": "tenon_events"}[e.Name]
+			for suffix, b := range schema {
+				files["migrations/"+next+"_"+table+"."+suffix] = b
 			}
 		}
 		r, err := catalog.Apply(p, pkg, e, files)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -206,45 +207,91 @@ func (r *DBRelay) run(ctx context.Context, cur *cursor) {
 	}
 }
 
-// poll delivers the rows of other instances that cur has not seen, a page
-// at a time.
+// poll delivers the rows of other instances that cur has not seen: the
+// new ones above the highest read, a page at a time, then those it waits
+// for below it. When the ids start over (the table created again, its
+// sequence reset), it starts over with them.
 func (r *DBRelay) poll(ctx context.Context, cur *cursor) error {
+	read := 0
+	for {
+		n, err := r.read(ctx, cur, "SELECT id, topic, name, data, origin FROM tenon_events WHERE id > ? ORDER BY id LIMIT ?", cur.max, pageSize)
+		if err != nil {
+			return err
+		}
+		read += n
+		if n < pageSize {
+			break
+		}
+	}
+	gaps := cur.gapIDs()
+	for len(gaps) > 0 {
+		chunk := gaps[:min(len(gaps), gapChunk)]
+		gaps = gaps[len(chunk):]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		//tenon:allow sql-concat placeholders only, the ids are arguments
+		n, err := r.read(ctx, cur, "SELECT id, topic, name, data, origin FROM tenon_events WHERE id IN (?"+strings.Repeat(", ?", len(chunk)-1)+") ORDER BY id", args...)
+		if err != nil {
+			return err
+		}
+		read += n
+	}
+	cur.add(nil, time.Now()) // gives up the gaps past gapWait
+	if read > 0 {
+		return nil
+	}
+	var top int64
+	if err := r.db.QueryRow(ctx, "SELECT COALESCE(MAX(id), 0) FROM tenon_events").Scan(&top); err != nil {
+		return err
+	}
+	if top > 0 && top < cur.max {
+		r.log.Warn("sse: the ids of tenon_events started over; reading from the first", "highest", top, "read", cur.max)
+		*cur = *newCursor(0)
+		_, err := r.read(ctx, cur, "SELECT id, topic, name, data, origin FROM tenon_events ORDER BY id LIMIT ?", pageSize)
+		return err
+	}
+	return nil
+}
+
+// gapChunk is the most ids one query for missing ids names.
+const gapChunk = 500
+
+// read runs query, delivers the rows cur has not seen that other
+// instances wrote, and returns the number of rows read.
+func (r *DBRelay) read(ctx context.Context, cur *cursor, query string, args ...any) (int, error) {
 	type row struct {
 		id                        int64
 		topic, name, data, origin string
 	}
-	after := cur.low
-	for {
-		rows, err := r.db.Query(ctx, "SELECT id, topic, name, data, origin FROM tenon_events WHERE id > ? ORDER BY id LIMIT ?", after, pageSize)
-		if err != nil {
-			return err
-		}
-		var page []row
-		for rows.Next() {
-			var w row
-			if err := rows.Scan(&w.id, &w.topic, &w.name, &w.data, &w.origin); err != nil {
-				rows.Close()
-				return err
-			}
-			page = append(page, w)
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return err
-		}
-		ids := make([]int64, len(page))
-		for i, w := range page {
-			ids[i] = w.id
-		}
-		for i, fresh := range cur.add(ids, time.Now()) {
-			if w := page[i]; fresh && w.origin != r.origin {
-				r.receive(w.topic, Event{Name: w.name, Data: w.data})
-			}
-		}
-		if len(page) < pageSize {
-			return nil
-		}
-		after = page[len(page)-1].id
+	//tenon:allow sql-concat the queries of poll, constant but for placeholders
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return 0, err
 	}
+	var page []row
+	for rows.Next() {
+		var w row
+		if err := rows.Scan(&w.id, &w.topic, &w.name, &w.data, &w.origin); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		page = append(page, w)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return 0, err
+	}
+	ids := make([]int64, len(page))
+	for i, w := range page {
+		ids[i] = w.id
+	}
+	for i, fresh := range cur.add(ids, time.Now()) {
+		if w := page[i]; fresh && w.origin != r.origin {
+			r.receive(w.topic, Event{Name: w.name, Data: w.data})
+		}
+	}
+	return len(page), nil
 }
 
 // purge deletes the rows past retention.

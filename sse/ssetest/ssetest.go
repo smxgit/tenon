@@ -37,6 +37,7 @@ func Run(t *testing.T, db *data.DB) {
 		{"Burst", testBurst},
 		{"BadRow", testBadRow},
 		{"PollError", testPollError},
+		{"IDsStartOver", testIDsStartOver},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.name != "Check" {
@@ -338,4 +339,29 @@ func testPollError(t *testing.T, db *data.DB) {
 	healthy(false)
 	exec(t, db, sseschema.Statements(db.Dialect().Name(), true))
 	healthy(true)
+}
+
+// After the table is dropped and created again, its ids start over: the
+// instances still deliver.
+func testIDsStartOver(t *testing.T, db *data.DB) {
+	a, b := newInstance(t, db), newInstance(t, db)
+	a.start(t)
+	b.start(t)
+	sb := b.subscribe(t)
+	for i := range 3 {
+		if err := a.hub.Publish(context.Background(), "orders", signal(i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 3 {
+		sb.next(time.Second)
+	}
+	exec(t, db, sseschema.Statements(db.Dialect().Name(), false))
+	exec(t, db, sseschema.Statements(db.Dialect().Name(), true))
+	if err := a.hub.Publish(context.Background(), "orders", signal("after")); err != nil {
+		t.Fatal(err)
+	}
+	if got := sb.next(2 * time.Second); got != "after" {
+		t.Errorf("after the ids started over: %q", got)
+	}
 }

@@ -242,7 +242,8 @@ l'envoie), et chaque instance lit les lignes des autres toutes les
 `sse.poll-interval` (1 s). Les lignes sont supprimées après
 `sse.retention` (1 minute) ; une instance qui démarre ne rejoue pas les
 anciens événements. Une transaction validée jusqu'à 30 secondes après
-une plus récente voit quand même ses événements livrés.
+une plus récente (et avant 10 000 événements plus récents) voit quand même
+ses événements livrés.
 
 ### Dev UI
 

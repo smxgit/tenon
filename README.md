@@ -231,8 +231,8 @@ transaction of the context (a rollback sends nothing, a commit sends it),
 and every instance reads the rows of the others every
 `sse.poll-interval` (1s). Rows are deleted after `sse.retention` (1
 minute); an instance that starts does not replay older events. A
-transaction that commits up to 30 seconds after a later one still has
-its events delivered.
+transaction that commits up to 30 seconds after a later one (and before
+10 000 later events) still has its events delivered.
 
 ### Dev UI
 

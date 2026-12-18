@@ -340,3 +340,24 @@ func TestAddSSERelay(t *testing.T) {
 		}
 	}
 }
+
+// Two entries with migrations in one call get two versions.
+func TestAddTwoMigrations(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds an application")
+	}
+	repo, _ := filepath.Abs("../..")
+	dir := filepath.Join(t.TempDir(), "shop")
+	if _, errOut, err := runCLI(t, "new", "app", dir, "--tenon", repo, "--module", "example.com/shop", "--db", "sqlite", "--no-deps"); err != nil {
+		t.Fatalf("%v\n%s", err, errOut)
+	}
+	out, err := runAdd(t, "", "--yes", "--dir", dir, "jobs", "sse-relay")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	for _, want := range []string{"+++ migrations/0001_tenon_jobs.sqlite.up.sql", "+++ migrations/0002_tenon_events.sqlite.up.sql"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
