@@ -15,6 +15,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -24,11 +25,16 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // DefaultMaxBodyBytes bounds request bodies when [RouterOptions] gives no
 // limit.
 const DefaultMaxBodyBytes = 1 << 20
+
+// DefaultUploadTimeout is how long an upload route may take to read its
+// request when [RouterOptions] gives no UploadTimeout.
+const DefaultUploadTimeout = 5 * time.Minute
 
 // Middleware wraps a handler. Any func(http.Handler) http.Handler converts
 // to it; it can be passed wherever an [Option] is expected.
@@ -41,6 +47,10 @@ type RouterOptions struct {
 	// MaxBodyBytes bounds every request body. If zero, DefaultMaxBodyBytes.
 	// A negative value removes the limit and must be a deliberate choice.
 	MaxBodyBytes int64
+	// UploadTimeout is how long an upload route (an input with file fields,
+	// or [MaxBody]) may take to read its request and write its response,
+	// in place of the server's timeouts. If zero, DefaultUploadTimeout.
+	UploadTimeout time.Duration
 	// Favicon is the path of the favicon in the static files, such as
 	// "icons/logo.svg". If empty: favicon.svg, .ico or .png when present,
 	// else Tenon's own.
@@ -53,6 +63,7 @@ type Router struct {
 	mux     *http.ServeMux
 	log     *slog.Logger
 	maxBody int64
+	upload  time.Duration
 
 	mu     sync.Mutex
 	global []Middleware
@@ -75,13 +86,16 @@ type Router struct {
 
 // NewRouter returns an empty router.
 func NewRouter(opts RouterOptions) *Router {
-	r := &Router{mux: http.NewServeMux(), log: opts.Logger, maxBody: opts.MaxBodyBytes, favicon: opts.Favicon}
+	r := &Router{mux: http.NewServeMux(), log: opts.Logger, maxBody: opts.MaxBodyBytes, upload: opts.UploadTimeout, favicon: opts.Favicon}
 	r.defaults.errorView = DefaultErrorView
 	if r.log == nil {
 		r.log = slog.Default()
 	}
 	if r.maxBody == 0 {
 		r.maxBody = DefaultMaxBodyBytes
+	}
+	if r.upload <= 0 {
+		r.upload = DefaultUploadTimeout
 	}
 	return r
 }
@@ -135,18 +149,15 @@ func (r *Router) build() {
 	defer r.mu.Unlock()
 	r.serving = true
 	if r.pages {
-		r.mux.Handle(http.MethodGet+" "+HTMXPath(), htmxAsset())
+		r.mux.Handle(http.MethodGet+" "+HTMXPath(), r.limit(htmxAsset(), r.maxBody))
 		r.routes = append(r.routes, Route{Method: http.MethodGet, Pattern: HTMXPath(), Access: "public"})
 		fav := defaultFavicon()
-		r.mux.Handle(http.MethodGet+" "+fav.path, fav)
-		r.mux.HandleFunc(http.MethodGet+" /favicon.ico", r.serveFavicon)
+		r.mux.Handle(http.MethodGet+" "+fav.path, r.limit(fav, r.maxBody))
+		r.mux.Handle(http.MethodGet+" /favicon.ico", r.limit(http.HandlerFunc(r.serveFavicon), r.maxBody))
 	}
 	r.registerFallback()
 	var h http.Handler = r.mux
 	h = r.recoverer(h)
-	if r.maxBody > 0 {
-		h = http.MaxBytesHandler(h, r.maxBody)
-	}
 	for _, m := range slices.Backward(r.global) {
 		h = m(h)
 	}
@@ -184,12 +195,16 @@ func (r *Router) register(method, pattern string, cfg routeConfig, h http.Handle
 	if !cfg.accessSet {
 		panic(fmt.Sprintf("web: route %s %s declares no access rule: add web.Public() or web.Require(rule)", method, pattern))
 	}
+	if cfg.upload {
+		h = r.extendDeadlines(h)
+	}
 	if cfg.rule != nil {
 		h = authorize(cfg.rule, cfg.onError, h)
 	}
 	for _, m := range slices.Backward(cfg.mw) {
 		h = m(h)
 	}
+	h = r.limit(h, cmp.Or(cfg.maxBody, r.maxBody))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.serving {
@@ -264,6 +279,11 @@ type routeConfig struct {
 	onError   func(http.ResponseWriter, *http.Request, error)
 	// reflectJSON is set on a route whose JSON response has no codec.
 	reflectJSON bool
+	// maxBody is the route's body limit, 0 for the router's.
+	maxBody int64
+	// upload is set on a route that takes files or sets MaxBody: it gets
+	// the upload timeout.
+	upload bool
 	// typed is set by typed handlers, with what describes them.
 	typed         bool
 	input, output string
@@ -295,6 +315,17 @@ func (f optionFunc) apply(c *routeConfig) { f(c) }
 // without authentication.
 func Public() Option {
 	return optionFunc(func(c *routeConfig) { c.rule, c.accessSet = nil, true })
+}
+
+// MaxBody sets the body limit of a route, or of every route of a group,
+// to n bytes, in place of server.max-body-bytes and of what its input's
+// file fields declare. The route also gets server.upload-timeout. It is
+// meant for handlers that read a large body themselves.
+func MaxBody(n int64) Option {
+	if n <= 0 {
+		panic("web: MaxBody needs a positive size")
+	}
+	return optionFunc(func(c *routeConfig) { c.maxBody, c.upload = n, true })
 }
 
 // Require restricts a route, or every route of a group, to requests that
@@ -392,7 +423,7 @@ func (r *Router) registerFallback() {
 	if len(r.kinds) == 0 {
 		return
 	}
-	r.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	r.mux.Handle("/", r.limit(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		onError := r.closest(req).onError
 		if onError == nil {
 			onError = r.writeJSONError
@@ -412,7 +443,29 @@ func (r *Router) registerFallback() {
 			return
 		}
 		onError(w, req, NotFound("no resource at this path"))
-	}))
+	}), r.maxBody))
+}
+
+// limit bounds the request body of h to n bytes; a negative n leaves it
+// unbounded, a deliberate choice of RouterOptions.MaxBodyBytes.
+func (r *Router) limit(h http.Handler, n int64) http.Handler {
+	if n < 0 {
+		return h
+	}
+	return http.MaxBytesHandler(h, n)
+}
+
+// extendDeadlines gives an upload route UploadTimeout to read its request
+// and write its response, in place of the server's timeouts. It runs
+// after the access rule, so an unauthorized client keeps the short ones.
+func (r *Router) extendDeadlines(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		rc := http.NewResponseController(w)
+		until := time.Now().Add(r.upload)
+		_ = rc.SetReadDeadline(until) // http.ErrNotSupported: nothing to extend
+		_ = rc.SetWriteDeadline(until)
+		h.ServeHTTP(w, req)
+	})
 }
 
 // closest picks the route whose literal prefix shares the most leading

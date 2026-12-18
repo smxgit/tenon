@@ -2,12 +2,14 @@ package bind
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"os"
 	"strings"
 	"testing"
 
@@ -165,5 +167,44 @@ func TestParseBodyTooBig(t *testing.T) {
 	r.Body = http.MaxBytesReader(httptest.NewRecorder(), r.Body, 100)
 	if _, ok := errors.AsType[*http.MaxBytesError](ParseBody(r, false)); !ok {
 		t.Fatal("no MaxBytesError for a form")
+	}
+}
+
+type spillIn struct{}
+
+func (in *spillIn) Bind(r *http.Request) error { return ParseBody(r, true) }
+
+func (*spillIn) FileBytes() int64 { return 4 << 20 }
+
+// A body over the route's limit in the middle of a multipart stream is a
+// 413 and leaves no temporary file behind.
+func TestNoTempFilesLeft(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	r := web.NewRouter(web.RouterOptions{})
+	r.POST("/up", func(context.Context, spillIn) (web.View, error) { return web.Redirect("/"), nil }, web.Public())
+	big := bytes.Repeat([]byte("x"), 2<<20)
+	for _, c := range []struct {
+		parts int
+		want  int
+	}{{3, 413}, {1, 303}} {
+		var ps []part
+		for range c.parts {
+			ps = append(ps, part{"f", "a.bin", "", big})
+		}
+		ct, body := multipartBody(t, ps...)
+		req := httptest.NewRequest("POST", "/up", body)
+		req.Header.Set("Content-Type", ct)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != c.want {
+			t.Errorf("%d parts = %d, want %d", c.parts, w.Code, c.want)
+		}
+		if req.MultipartForm != nil {
+			req.MultipartForm.RemoveAll() // what net/http's server does after the handler
+		}
+		if left, _ := os.ReadDir(dir); len(left) != 0 {
+			t.Errorf("%d parts: temporary files left: %v", c.parts, left)
+		}
 	}
 }

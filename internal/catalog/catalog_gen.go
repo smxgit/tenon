@@ -416,6 +416,12 @@ var entries = []Entry{
 				Default: "1048576",
 				Doc:     "MaxBodyBytes limits the size of request bodies.",
 			},
+			{
+				Path:    "server.upload-timeout",
+				Type:    "duration",
+				Default: "5m",
+				Doc:     "UploadTimeout is how long a route that takes files may spend reading\nits request and writing its response, in place of read-timeout and\nwrite-timeout.",
+			},
 		},
 	},
 	{
