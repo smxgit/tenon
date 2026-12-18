@@ -1,0 +1,67 @@
+{{define "content"}}
+{{with .Data}}
+{{with .Notice}}<p class="banner ok">{{.}}</p>{{end}}
+<section>
+<div class="row">
+  <h2>Queues</h2>
+  <form method="post" action="/_tenon/jobs/delete-finished"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Delete finished jobs</button></form>
+</div>
+{{if .Counts}}
+<table>
+<thead><tr><th>Queue</th><th>Jobs</th></tr></thead>
+<tbody>
+{{range .Counts}}{{$q := .Queue}}<tr>
+  <td><a href="{{$.Data.FilterURL "" $q}}">{{$q}}</a></td>
+  <td>{{range .States}}<a class="chip st-{{.State}}" href="{{$.Data.FilterURL .State $q}}">{{.N}} {{.State}}</a> {{end}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{else if not (or $.Down $.Problem)}}
+<p>No job yet. Define one with <code class="code">jobs.Define</code> and enqueue it: it shows here as it runs.</p>
+{{end}}
+</section>
+<section>
+<div class="row">
+  <h2>Jobs</h2>
+  <p class="origin">
+    {{if or .State .Queue}}{{with .Queue}}queue {{.}} {{end}}{{with .State}}· {{.}} {{end}}· <a href="/_tenon/jobs">all jobs</a>
+    {{else}}newest first · {{range $i, $s := $.Data.States}}{{if $i}} · {{end}}<a href="{{$.Data.FilterURL $s ""}}">{{$s}}</a>{{end}}{{end}}
+  </p>
+</div>
+{{if .Jobs}}
+<table>
+<thead><tr><th>#</th><th>Name</th><th>Queue</th><th>State</th><th>Attempt</th><th>Run at</th><th>Last error</th></tr></thead>
+<tbody>
+{{range .Jobs}}<tr>
+  <td class="code"><a href="/_tenon/jobs/{{.ID}}">{{.ID}}</a></td>
+  <td><a href="/_tenon/jobs/{{.ID}}">{{.Name}}</a></td>
+  <td>{{.Queue}}</td>
+  <td><span class="chip st-{{.State}}">{{.State}}</span></td>
+  <td class="code">{{.Attempt}}/{{.MaxAttempts}}</td>
+  <td class="origin">{{if not .RunAt.IsZero}}{{.RunAt.Local.Format "2006-01-02 15:04:05"}}{{end}}</td>
+  <td class="code">{{.ErrorLine}}</td>
+</tr>{{end}}
+</tbody>
+</table>
+{{else if or .State .Queue}}<p>No job matches.</p>{{end}}
+</section>
+{{with .Schedules}}
+<section>
+<h2>Schedules</h2>
+<table>
+<thead><tr><th>Name</th><th>Spec</th><th>Time zone</th><th>Next</th><th>Last</th><th></th></tr></thead>
+<tbody>
+{{range .}}<tr>
+  <td>{{.Name}}</td>
+  <td class="code">{{.Spec}}</td>
+  <td>{{.Timezone}}</td>
+  <td class="origin">{{if not .Next.IsZero}}{{.Next.Local.Format "2006-01-02 15:04"}}{{end}}</td>
+  <td class="origin">{{if .Last.IsZero}}never{{else}}{{.Last.Local.Format "2006-01-02 15:04"}}{{end}}</td>
+  <td><form method="post" action="/_tenon/jobs/schedules/{{.Name}}/run"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Run now</button></form></td>
+</tr>{{end}}
+</tbody>
+</table>
+</section>
+{{end}}
+{{end}}
+{{end}}

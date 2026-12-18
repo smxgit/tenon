@@ -14,7 +14,7 @@ import (
 )
 
 // pageNames are the pages, each templates/<name>.html in the layout.
-var pageNames = []string{"overview", "routes", "config", "database", "modules", "module", "audit", "tests", "cover", "mail", "message", "preview"}
+var pageNames = []string{"overview", "routes", "config", "database", "modules", "module", "audit", "tests", "cover", "mail", "message", "preview", "jobs", "job"}
 
 func parsePages() map[string]*template.Template {
 	funcs := template.FuncMap{"badge": badge}
@@ -56,6 +56,12 @@ func (u *UI) routes() *http.ServeMux {
 	mux.HandleFunc("GET /_tenon/mail/msg/{id}", u.messagePage)
 	mux.HandleFunc("GET /_tenon/mail/msg/{id}/html", u.messageHTML)
 	mux.HandleFunc("GET /_tenon/mail/msg/{id}/att/{n}", u.attachment)
+	mux.HandleFunc("GET /_tenon/jobs", u.jobsPage)
+	mux.HandleFunc("GET /_tenon/jobs/{id}", u.jobPage)
+	mux.HandleFunc("POST /_tenon/jobs/{id}/retry", u.jobAction("retry", "retried", "Retry"))
+	mux.HandleFunc("POST /_tenon/jobs/{id}/cancel", u.jobAction("cancel", "cancelled", "Cancel"))
+	mux.HandleFunc("POST /_tenon/jobs/schedules/{name}/run", u.runSchedule)
+	mux.HandleFunc("POST /_tenon/jobs/delete-finished", u.deleteFinished)
 	mux.HandleFunc("GET /_tenon/modules", u.modulesPage)
 	mux.HandleFunc("GET /_tenon/modules/{name}", u.modulePage)
 	mux.HandleFunc("GET /_tenon/audit", u.auditPage)
@@ -77,8 +83,8 @@ type view struct {
 	// TestsBadge and TestsClass are the tests badge, "" for none.
 	TestsBadge, TestsClass string
 	Token                  string
-	// Mail shows Mail in the nav.
-	Mail bool
+	// Mail and Jobs show their entries in the nav.
+	Mail, Jobs bool
 	// Stale is set when the application did not answer and the page shows
 	// older data, from StaleAt; Down when there is nothing to show.
 	Stale   bool
@@ -91,7 +97,7 @@ type view struct {
 
 func (u *UI) view(nav, title string) *view {
 	badge, class := u.testBadge()
-	return &view{Mail: nav == "mail" || u.mailShown(), TestsBadge: badge, TestsClass: class, Title: title, Nav: nav, Name: u.o.Name, Profile: u.o.Profile, Addr: "localhost:" + u.port, Build: u.buildState(), Token: u.token}
+	return &view{Mail: nav == "mail" || u.mailShown(), Jobs: nav == "jobs" || u.jobsShown(), TestsBadge: badge, TestsClass: class, Title: title, Nav: nav, Name: u.o.Name, Profile: u.o.Profile, Addr: "localhost:" + u.port, Build: u.buildState(), Token: u.token}
 }
 
 // use decodes f into v and records on the view how fresh it is. It
@@ -121,6 +127,8 @@ func describe(err error) string {
 	switch {
 	case !ok:
 		return err.Error()
+	case se.Code == http.StatusNotFound && strings.Contains(se.Body, `"no jobs"`):
+		return "The application installs no jobs module: add it with tenon add jobs."
 	case se.Code == http.StatusNotFound && !isNoDatabase(se):
 		return "The application has no dev API: its version of Tenon is older than this tenon command. Update github.com/smxgit/tenon in go.mod."
 	default:

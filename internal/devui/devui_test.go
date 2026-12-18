@@ -32,12 +32,18 @@ func (f *fakeApp) Get(_ context.Context, path string) ([]byte, error) {
 	if !ok {
 		return nil, &StatusError{Code: 404, Body: `{"error":"no database"}`}
 	}
+	if rest, found := strings.CutPrefix(b, "!404 "); found { // an answer of 404
+		return nil, &StatusError{Code: 404, Body: rest}
+	}
 	return []byte(b), nil
 }
 
 func (f *fakeApp) Post(_ context.Context, path string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down {
+		return nil, errors.New("connection refused")
+	}
 	f.posted = append(f.posted, path)
 	b, ok := f.bodies["POST "+path]
 	if !ok {

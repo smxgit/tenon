@@ -1,0 +1,26 @@
+{{define "content"}}
+{{with .Data}}
+{{with .Notice}}<p class="banner ok">{{.}}</p>{{end}}
+{{with .Job}}{{if .ID}}
+<p><a href="/_tenon/jobs">← All jobs</a></p>
+<div class="row">
+  <p><span class="chip st-{{.State}}">{{.State}}</span> queue <b>{{.Queue}}</b> · attempt {{.Attempt}}/{{.MaxAttempts}}</p>
+  {{if eq .State "failed"}}<form method="post" action="/_tenon/jobs/{{.ID}}/retry"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Retry</button></form>{{end}}
+  {{if eq .State "queued"}}<form method="post" action="/_tenon/jobs/{{.ID}}/cancel"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit">Cancel</button></form>{{end}}
+</div>
+<table>
+<tbody>
+<tr><th>Created</th><td class="code">{{if not .CreatedAt.IsZero}}{{.CreatedAt.Local.Format "2006-01-02 15:04:05.000"}}{{end}}</td></tr>
+<tr><th>Run at</th><td class="code">{{if not .RunAt.IsZero}}{{.RunAt.Local.Format "2006-01-02 15:04:05.000"}}{{end}}</td></tr>
+<tr><th>Finished</th><td class="code">{{if .FinishedAt.IsZero}}—{{else}}{{.FinishedAt.Local.Format "2006-01-02 15:04:05.000"}}{{end}}</td></tr>
+</tbody>
+</table>
+<h2>Arguments</h2>
+<pre>{{.PrettyArgs}}</pre>
+{{with .LastError}}
+<h2>Last error</h2>
+<pre class="err">{{.}}</pre>
+{{end}}
+{{end}}{{end}}
+{{end}}
+{{end}}
