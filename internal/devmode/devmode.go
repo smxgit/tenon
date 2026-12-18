@@ -10,6 +10,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+
+	"github.com/smxgit/tenon/internal/devhook"
 )
 
 // Marker is in every binary built with the tenondev tag, and in no other.
@@ -34,14 +36,19 @@ type Source struct {
 	// nil when the application installs no mail module.
 	MailNames   func() ([]byte, error)
 	MailPreview func(name string) ([]byte, error)
+	// Jobs is the jobs module's source; zero when the application
+	// installs none.
+	Jobs devhook.JobsSource
 }
 
 // ErrNotFound answers 404.
 var ErrNotFound = errors.New("not found")
 
 // API returns the dev API: GET /_tenon/api/routes, /_tenon/api/config,
-// /_tenon/api/migrations, /_tenon/api/mail/preview[/{name}] and POST
-// /_tenon/api/migrations/up.
+// /_tenon/api/migrations, /_tenon/api/mail/preview[/{name}], POST
+// /_tenon/api/migrations/up, and the jobs routes: GET /_tenon/api/jobs,
+// /jobs/{id}, /jobs/schedules, POST /jobs/{id}/retry, /jobs/{id}/cancel,
+// /jobs/schedules/{name}/run and /jobs/delete-finished.
 func API(s Source) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_tenon/api/routes", func(w http.ResponseWriter, r *http.Request) {
@@ -66,6 +73,7 @@ func API(s Source) http.Handler {
 		}
 		writeOr(w, f, "no mail")
 	})
+	jobsRoutes(mux, s.Jobs)
 	return mux
 }
 
@@ -93,9 +101,22 @@ func writeOr(w http.ResponseWriter, f func() ([]byte, error), missing string) {
 		return
 	}
 	b, err := f()
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, devhook.ErrNotFound) {
 		w.WriteHeader(http.StatusNotFound)
 		w.Write([]byte(`{"error":"not found"}`))
+		return
+	}
+	status := 0
+	switch {
+	case errors.Is(err, devhook.ErrConflict):
+		status = http.StatusConflict
+	case errors.Is(err, errBadRequest):
+		status = http.StatusBadRequest
+	}
+	if status != 0 {
+		w.WriteHeader(status)
+		e, _ := json.Marshal(map[string]string{"error": err.Error()})
+		w.Write(e)
 		return
 	}
 	if err != nil {

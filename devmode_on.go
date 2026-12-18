@@ -50,6 +50,7 @@ func devAPI(a *App, cfg *config.Config, router *web.Router) http.Handler {
 			}{p.Name, p.Subject, p.HTML, p.Text, p.Error})
 		}
 	}
+	s.Jobs = devhook.Jobs(a)
 	return devmode.API(s)
 }
 
@@ -60,6 +61,7 @@ func init() { devhook.Enable() }
 func devSetup(a *App, cfg *config.Config, env []string) {
 	if sock := lookupEnv(env, devmode.SocketVar); sock != "" && cfg.Active("dev") {
 		devhook.SetCapture(a, devmode.Capture(sock))
+		devhook.SetJobsChanged(a, devmode.Changed(sock))
 	}
 }
 

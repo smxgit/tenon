@@ -37,3 +37,30 @@ func TestHooksPerApp(t *testing.T) {
 		t.Error("Forget kept hooks")
 	}
 }
+
+func TestJobsHooks(t *testing.T) {
+	enabled.Store(false)
+	app := new(int)
+	SetJobs(app, JobsSource{Stats: func(context.Context) (map[string]map[string]int, error) { return nil, nil }})
+	SetJobsChanged(app, func() {})
+	if Jobs(app).Stats != nil || JobsChanged(app) != nil {
+		t.Error("jobs hooks set while disabled")
+	}
+	Enable()
+	t.Cleanup(func() { enabled.Store(false) })
+	a, b := new(int), new(int)
+	n := 0
+	SetJobs(a, JobsSource{Stats: func(context.Context) (map[string]map[string]int, error) { return nil, nil }})
+	SetJobsChanged(a, func() { n++ })
+	if Jobs(b).Stats != nil || JobsChanged(b) != nil {
+		t.Error("b got a's jobs hooks")
+	}
+	JobsChanged(a)()
+	if Jobs(a).Stats == nil || n != 1 {
+		t.Errorf("a's hooks: %v, %d", Jobs(a).Stats != nil, n)
+	}
+	Forget(a)
+	if Jobs(a).Stats != nil || JobsChanged(a) != nil {
+		t.Error("Forget kept jobs hooks")
+	}
+}

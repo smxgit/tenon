@@ -257,5 +257,15 @@ func (q *Queue) changed(ctx context.Context, res interface{ RowsAffected() (int6
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("jobs: job %d is %s, not %s", id, ji.State, want)
+	return stateError{id, ji.State, want}
+}
+
+// stateError is an operation on a job in another state.
+type stateError struct {
+	id        int64
+	got, want State
+}
+
+func (e stateError) Error() string {
+	return fmt.Sprintf("jobs: job %d is %s, not %s", e.id, e.got, e.want)
 }
