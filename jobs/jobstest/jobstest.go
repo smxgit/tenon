@@ -50,6 +50,8 @@ func Run(t *testing.T, db *data.DB) {
 		{"ExpiredLastAttempt", testExpiredLastAttempt},
 		{"StaleOutcome", testStaleOutcome},
 		{"LongUniqueKey", testLongUniqueKey},
+		{"DeleteFinished", testDeleteFinished},
+		{"OnChange", testOnChange},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			up(t, db)
@@ -775,4 +777,90 @@ func testLongUniqueKey(t *testing.T, db *data.DB) {
 	if err := j.Enqueue(ctx, Args{}, jobs.Unique(strings.Repeat("k", 200))); err != nil {
 		t.Errorf("200-byte key: %v", err)
 	}
+}
+
+func testDeleteFinished(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	j := jobs.Define(q, "mixed", noop)
+	ctx := t.Context()
+	for i := range 4 {
+		if err := j.Enqueue(ctx, Args{N: i}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UnixMilli()
+	for i, st := range []string{"done", "failed", "cancelled"} {
+		if _, err := db.Exec(ctx, "UPDATE tenon_jobs SET state = ?, finished_at = ? WHERE args LIKE ?", st, now, fmt.Sprintf(`%%"N":%d%%`, i+1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(ctx, "INSERT INTO tenon_schedules (name, last_slot) VALUES ('kept', ?)", now); err != nil {
+		t.Fatal(err)
+	}
+	n, err := q.DeleteFinished(ctx)
+	if err != nil || n != 3 {
+		t.Fatalf("DeleteFinished = %d, %v; want 3", n, err)
+	}
+	if got := only(t, q, "mixed"); got.State != jobs.Queued {
+		t.Errorf("left %+v, want the queued job", got)
+	}
+	var k int
+	if err := db.QueryRow(ctx, "SELECT COUNT(*) FROM tenon_schedules").Scan(&k); err != nil || k != 1 {
+		t.Errorf("schedules: %d, %v", k, err)
+	}
+}
+
+func testOnChange(t *testing.T, db *data.DB) {
+	q := newQueue(t, db, nil)
+	var changes atomic.Int64
+	q.OnChange(func() { changes.Add(1) })
+	fail := true
+	j := jobs.Define(q, "watched", func(context.Context, Args) error {
+		if fail {
+			return jobs.Cancel(errors.New("no"))
+		}
+		return nil
+	})
+	ctx := t.Context()
+	db.Tx(ctx, func(ctx context.Context) error {
+		j.Enqueue(ctx, Args{})
+		return errors.New("roll back")
+	})
+	if n := changes.Load(); n != 0 {
+		t.Fatalf("%d changes after a rolled-back enqueue", n)
+	}
+	step := func(what string, f func() error) {
+		t.Helper()
+		before := changes.Load()
+		if err := f(); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if changes.Load() == before {
+			t.Errorf("no change after %s", what)
+		}
+	}
+	step("enqueue", func() error { return j.Enqueue(ctx, Args{}) })
+	step("a failed run", func() error { return q.Drain(ctx) })
+	id := only(t, q, "watched").ID
+	fail = false
+	step("Retry", func() error { return q.Retry(ctx, id) })
+	step("a run", func() error { return q.Drain(ctx) })
+	step("enqueue", func() error { return j.Enqueue(ctx, Args{N: 1}) })
+	var queued int64
+	for _, ji := range mustList(t, q) {
+		if ji.State == jobs.Queued {
+			queued = ji.ID
+		}
+	}
+	step("CancelJob", func() error { return q.CancelJob(ctx, queued) })
+	step("DeleteFinished", func() error { _, err := q.DeleteFinished(ctx); return err })
+}
+
+func mustList(t *testing.T, q *jobs.Queue) []jobs.JobInfo {
+	t.Helper()
+	l, err := q.List(t.Context(), jobs.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
 }

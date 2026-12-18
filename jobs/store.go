@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -99,7 +100,7 @@ func (q *Queue) insert(ctx context.Context, def *definition, args []byte, e enqu
 			return ErrDuplicate
 		}
 	}
-	q.db.AfterCommit(ctx, func() { q.wakeup(def.queue) })
+	q.db.AfterCommit(ctx, func() { q.wakeup(def.queue); q.notifyChange() })
 	return nil
 }
 
@@ -149,8 +150,15 @@ func (q *Queue) claim(ctx context.Context, queue string, n int, instance string)
 	pick := "FROM tenon_jobs WHERE queue = ? AND state = 'queued' AND run_at <= ? AND name IN (" + marks(len(names)) + ")" +
 		fmt.Sprintf(" ORDER BY run_at, id LIMIT %d", n)
 	if q.db.Dialect().Name() == "sqlite" {
-		return dataAll(ctx, q, "UPDATE tenon_jobs SET state = 'running', attempt = attempt + 1, locked_until = ?, locked_by = ?"+
+		rows, err := dataAll(ctx, q, "UPDATE tenon_jobs SET state = 'running', attempt = attempt + 1, locked_until = ?, locked_by = ?"+
 			" WHERE id IN (SELECT id "+pick+") RETURNING "+columns, append([]any{until, instance}, args...)...)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 0 {
+			q.notifyChange()
+		}
+		return rows, nil
 	}
 	var out []row
 	err := q.db.Tx(ctx, func(ctx context.Context) error {
@@ -177,6 +185,9 @@ func (q *Queue) claim(ctx context.Context, queue string, n int, instance string)
 	})
 	if err != nil {
 		return nil, err // the commit may have failed: the rows are not ours
+	}
+	if len(out) > 0 {
+		q.notifyChange()
 	}
 	return out, nil
 }
@@ -218,6 +229,9 @@ func (q *Queue) releaseExpired(ctx context.Context, now time.Time) error {
 			return err
 		}
 	}
+	if len(rows) > 0 {
+		q.notifyChange()
+	}
 	return nil
 }
 
@@ -243,6 +257,9 @@ func (q *Queue) update(r row, instance, set string, args ...any) error {
 	if err != nil {
 		return err
 	}
+	if n > 0 {
+		q.notifyChange()
+	}
 	if n == 0 {
 		q.log.Warn("jobs: the run outlived its claim: its outcome is dropped", "job_id", r.ID, "job", r.Name, "attempt", r.Attempt)
 	}
@@ -267,34 +284,51 @@ func (q *Queue) retry(r row, instance string, at time.Time, err error) error {
 		ms(at), errorText(err))
 }
 
-// sweep deletes ended jobs past their retention, 1000 at a time.
+// sweep deletes ended jobs past their retention.
 func (q *Queue) sweep(ctx context.Context, now time.Time) error {
-	for _, c := range []struct {
-		states string
-		keep   time.Duration
-	}{{"'done', 'cancelled'", q.cfg.Retention.Done}, {"'failed'", q.cfg.Retention.Failed}} {
-		for {
-			//tenon:allow sql-concat constant state lists, values are placeholders
-			ids, err := data.All(ctx, q.db, func(r data.Row, id *any) error {
-				var n int64
-				err := r.Scan(&n)
-				*id = n
-				return err
-			}, "SELECT id FROM tenon_jobs WHERE state IN ("+c.states+") AND finished_at < ? LIMIT 1000", ms(now.Add(-c.keep)))
-			if err != nil {
-				return err
-			}
-			if len(ids) == 0 {
-				break
-			}
-			//tenon:allow sql-concat one ? per swept id
-			if _, err := q.db.Exec(ctx, "DELETE FROM tenon_jobs WHERE id IN ("+marks(len(ids))+")", ids...); err != nil {
-				return err
-			}
-			if len(ids) < 1000 {
-				break
-			}
+	if _, err := q.deleteEnded(ctx, "'done', 'cancelled'", ms(now.Add(-q.cfg.Retention.Done))); err != nil {
+		return err
+	}
+	_, err := q.deleteEnded(ctx, "'failed'", ms(now.Add(-q.cfg.Retention.Failed)))
+	return err
+}
+
+// DeleteFinished deletes every done, cancelled and failed job, and
+// returns how many. Schedules keep their last slot.
+func (q *Queue) DeleteFinished(ctx context.Context) (int, error) {
+	return q.deleteEnded(ctx, "'done', 'cancelled', 'failed'", math.MaxInt64)
+}
+
+// deleteEnded deletes the jobs in states, a constant list, that finished
+// before before (Unix ms), 1000 at a time.
+func (q *Queue) deleteEnded(ctx context.Context, states string, before int64) (int, error) {
+	total := 0
+	defer func() {
+		if total > 0 {
+			q.notifyChange()
+		}
+	}()
+	for {
+		//tenon:allow sql-concat constant state lists, values are placeholders
+		ids, err := data.All(ctx, q.db, func(r data.Row, id *any) error {
+			var n int64
+			err := r.Scan(&n)
+			*id = n
+			return err
+		}, "SELECT id FROM tenon_jobs WHERE state IN ("+states+") AND finished_at < ? LIMIT 1000", before)
+		if err != nil {
+			return total, err
+		}
+		if len(ids) == 0 {
+			return total, nil
+		}
+		//tenon:allow sql-concat one ? per deleted id
+		if _, err := q.db.Exec(ctx, "DELETE FROM tenon_jobs WHERE id IN ("+marks(len(ids))+")", ids...); err != nil {
+			return total, err
+		}
+		total += len(ids)
+		if len(ids) < 1000 {
+			return total, nil
 		}
 	}
-	return nil
 }
