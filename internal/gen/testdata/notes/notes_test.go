@@ -1,6 +1,9 @@
 package notes
 
 import (
+	"bytes"
+	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -161,3 +164,66 @@ type deny struct{}
 
 func (deny) Authorize(*http.Request) error { return web.Forbidden("no") }
 func (deny) String() string                { return "deny" }
+
+// An oversized form is a body-size error, which the router answers with a
+// 413, not a form bound with empty fields.
+func TestFormTooBig(t *testing.T) {
+	r := httptest.NewRequest("POST", "/notes/7", strings.NewReader("title="+strings.Repeat("x", 2<<20)))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Body = http.MaxBytesReader(httptest.NewRecorder(), r.Body, 1<<20)
+	r.SetPathValue("id", "7")
+	var in NoteInput
+	if _, ok := errors.AsType[*http.MaxBytesError](in.Bind(r)); !ok {
+		t.Fatal("no MaxBytesError")
+	}
+}
+
+var (
+	png = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	pdf = []byte("%PDF-1.7\n")
+)
+
+func attach(t *testing.T, file []byte, scans ...[]byte) *http.Request {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	fw, _ := w.CreateFormFile("file", "photo.png")
+	fw.Write(file)
+	for _, s := range scans {
+		sw, _ := w.CreateFormFile("scans", "scan.pdf")
+		sw.Write(s)
+	}
+	w.WriteField("note", "hi")
+	w.Close()
+	r := httptest.NewRequest("POST", "/attach", &buf)
+	r.Header.Set("Content-Type", w.FormDataContentType())
+	return r
+}
+
+func TestAttach(t *testing.T) {
+	var in AttachInput
+	if err := in.Bind(attach(t, png, pdf, pdf)); err != nil {
+		t.Fatal(err)
+	}
+	if in.File.Type != "image/png" || in.File.Name != "photo.png" || len(in.Scans) != 2 || in.Scans[1].Type != "application/pdf" || in.Note != "hi" {
+		t.Fatalf("%+v", in)
+	}
+	if got := (&AttachInput{}).FileBytes(); got != 8<<20 {
+		t.Errorf("FileBytes = %d, want %d", got, 8<<20)
+	}
+	big := append(bytes.Clone(png), make([]byte, 6<<20)...)
+	in = AttachInput{}
+	if f := bindErr(t, in.Bind(attach(t, big))); f["file"] != "must be at most 5 MB" {
+		t.Errorf("errors = %v", f)
+	}
+	in = AttachInput{}
+	if f := bindErr(t, in.Bind(attach(t, pdf, png))); f["scans"] != "must be one of: application/pdf" {
+		t.Errorf("errors = %v", f)
+	}
+	r := httptest.NewRequest("POST", "/attach", strings.NewReader("note=x"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	in = AttachInput{}
+	if e, ok := in.Bind(r).(*web.Error); !ok || e.Status != 400 {
+		t.Errorf("urlencoded body: %v", e)
+	}
+}

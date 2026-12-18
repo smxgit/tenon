@@ -137,10 +137,22 @@ func TestErrors(t *testing.T) {
 		"own Routes":       {"type C struct{}\n//tenon:get /x\nfunc (C) H(context.Context, int) (int, error) { return 0, nil }\nfunc (C) Routes(any) {}", "its own Routes"},
 		"type dir":         {"//tenon:get /x\ntype C struct{}", "only //tenon:controller"},
 		"both validate":    {"type In struct{ X string `query:\"x\" validate:\"required\"`}\nfunc (*In) Validate() error { return nil }", "its own Validate"},
+		"file no maxsize":  {"type In struct{ F web.Upload `file:\"f\" validate:\"types=image/png\"` }", "file fields need maxsize"},
+		"file no types":    {"type In struct{ F web.Upload `file:\"f\" validate:\"maxsize=1MB\"` }", "file fields need types"},
+		"files no max":     {"type In struct{ F []web.Upload `file:\"f\" validate:\"maxsize=1MB,types=image/png\"` }", "a list of files needs max"},
+		"file html":        {"type In struct{ F web.Upload `file:\"f\" validate:\"maxsize=1MB,types=text/html\"` }", "text/html is never accepted"},
+		"file bad type":    {"type In struct{ F web.Upload `file:\"f\" validate:\"maxsize=1MB,types=png\"` }", "is not a media type"},
+		"file bad size":    {"type In struct{ F web.Upload `file:\"f\" validate:\"maxsize=5XB,types=image/png\"` }", "invalid size"},
+		"file on string":   {"type In struct{ F string `file:\"f\"` }", "file fields are web.Upload or []web.Upload"},
+		"upload in form":   {"type In struct{ F web.Upload `form:\"f\"` }", "web.Upload fields use the file tag"},
+		"file max on one":  {"type In struct{ F web.Upload `file:\"f\" validate:\"max=2,maxsize=1MB,types=image/png\"` }", "applies to a list of files"},
+		"file min":         {"type In struct{ F []web.Upload `file:\"f\" validate:\"min=1,max=2,maxsize=1MB,types=image/png\"` }", "applies to strings, lists and numbers"},
+		"file overflow":    {"type In struct{ F []web.Upload `file:\"f\" validate:\"max=1000000000,maxsize=100GB,types=image/png\"` }", "overflows"},
+		"file and json":    {"type In struct{ F web.Upload `file:\"f\" validate:\"maxsize=1MB,types=image/png\"`; N string `json:\"n\"` }", "reads both a JSON body and files"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := moduleDir(t)
-			write(t, dir, "a.go", "package a\nimport \"context\"\nvar _ context.Context\n"+c.src+"\n")
+			write(t, dir, "a.go", "package a\nimport (\"context\"; \"github.com/smxgit/tenon/web\")\nvar _ context.Context\nvar _ web.Upload\n"+c.src+"\n")
 			_, err := Generate(dir)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
@@ -222,4 +234,27 @@ func wire(q *jobs.Queue) {
 	if strings.Contains(got, "JSONCodec[int]") {
 		t.Errorf("a codec for int, which web registers:\n%s", got)
 	}
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{"1B": 1, "5MB": 5 << 20, "2GB": 2 << 30, "3KB": 3 << 10} {
+		if got, err := parseSize(in); err != nil || got != want {
+			t.Errorf("parseSize(%q) = %d, %v, want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"10", "-1MB", "0MB", "1.5MB", "MB", "1 MB", "99999999999GB"} {
+		if _, err := parseSize(in); err == nil {
+			t.Errorf("parseSize(%q) succeeded", in)
+		}
+	}
+}
+
+func FuzzParseSize(f *testing.F) {
+	f.Add("5MB")
+	f.Add("-1GB")
+	f.Fuzz(func(t *testing.T, s string) {
+		if n, err := parseSize(s); err == nil && n <= 0 {
+			t.Fatalf("parseSize(%q) = %d", s, n)
+		}
+	})
 }

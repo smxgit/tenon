@@ -32,8 +32,9 @@ type InputSchema struct {
 	Params []Param
 	// Body is the schema of the request body, nil when there is none.
 	Body *Schema
-	// BodyType is the media type of the body: application/json or
-	// application/x-www-form-urlencoded.
+	// BodyType is the media type of the body: application/json,
+	// application/x-www-form-urlencoded, or multipart/form-data for an
+	// input with file fields.
 	BodyType string
 	// BodyRequired is set when a body field is required.
 	BodyRequired bool

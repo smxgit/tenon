@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"time"
 	"uuid"
+
+	"github.com/smxgit/tenon/web"
 )
 
 type Status string
@@ -26,6 +28,13 @@ type NoteInput struct {
 	Ratio   float64       `query:"ratio" validate:"max=1.5"`
 	Size    uint8         `query:"size"`
 	private string
+}
+
+// AttachInput takes files with a form field.
+type AttachInput struct {
+	File  web.Upload   `file:"file" validate:"required,maxsize=5MB,types=image/png application/pdf"`
+	Scans []web.Upload `file:"scans" validate:"max=3,maxsize=1MB,types=application/pdf"`
+	Note  string       `form:"note"`
 }
 
 // CreateInput is a JSON body found through its handler.
