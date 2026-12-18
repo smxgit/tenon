@@ -23,6 +23,9 @@ import (
 
 // Bind reads CodeInput from the request, as its struct tags say.
 func (in *CodeInput) Bind(r *http.Request) error {
+	if err := bind.ParseBody(r, false); err != nil {
+		return err
+	}
 	var errs bind.Errors
 	bind.String(&errs, "code", &in.Code, bind.Form(r, "code").Trim())
 	if err := errs.Err(); err != nil {
@@ -41,6 +44,9 @@ func (in *CodeInput) Validate() error {
 
 // Bind reads FormInput from the request, as its struct tags say.
 func (in *FormInput) Bind(r *http.Request) error {
+	if err := bind.ParseBody(r, false); err != nil {
+		return err
+	}
 	var errs bind.Errors
 	bind.String(&errs, "title", &in.Title, bind.Form(r, "title"))
 	bind.String(&errs, "body", &in.Body, bind.Form(r, "body"))
@@ -52,6 +58,9 @@ func (in *FormInput) Bind(r *http.Request) error {
 
 // Bind reads LoginInput from the request, as its struct tags say.
 func (in *LoginInput) Bind(r *http.Request) error {
+	if err := bind.ParseBody(r, false); err != nil {
+		return err
+	}
 	var errs bind.Errors
 	bind.String(&errs, "email", &in.Email, bind.Form(r, "email").Trim())
 	bind.String(&errs, "password", &in.Password, bind.Form(r, "password"))
@@ -108,6 +117,9 @@ func (in *RegisterInput) Bind(r *http.Request) error {
 
 // Bind reads SignupInput from the request, as its struct tags say.
 func (in *SignupInput) Bind(r *http.Request) error {
+	if err := bind.ParseBody(r, false); err != nil {
+		return err
+	}
 	var errs bind.Errors
 	bind.String(&errs, "email", &in.Email, bind.Form(r, "email").Trim())
 	bind.String(&errs, "password", &in.Password, bind.Form(r, "password"))

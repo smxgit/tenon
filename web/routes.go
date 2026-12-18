@@ -135,6 +135,16 @@ func route[In any, PIn interface {
 	// type names, for tenon routes?
 	cfg.typed = true
 	cfg.input, cfg.output = typeName[In](), typeName[Out]()
+	if f, ok := any(PIn(new(In))).(interface{ FileBytes() int64 }); ok {
+		switch method {
+		case http.MethodGet, http.MethodHead, http.MethodDelete:
+			panic(fmt.Sprintf("web: route %s %s: input %s has file fields; use POST, PUT or PATCH", method, full, cfg.input))
+		}
+		cfg.upload = true
+		if cfg.maxBody == 0 && r.maxBody >= 0 {
+			cfg.maxBody = f.FileBytes() + r.maxBody
+		}
+	}
 	if reflect.TypeFor[Out]().Implements(viewType) {
 		cfg.onError = r.htmlErrors(cfg)
 		r.register(method, full, cfg, htmlHandler[In, PIn](r, cfg, method, full, h), kindHTML)
@@ -163,6 +173,7 @@ func jsonHandler[In any, PIn interface {
 	log := r.log
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		f := newFrame[In](r, req, false, false)
+		defer removeForm(req)
 		if err := bindInput(PIn(&f.in), req); err != nil {
 			r.writeJSONError(w, req, err)
 			return
@@ -206,6 +217,7 @@ func htmlHandler[In any, PIn interface {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Add("Vary", "HX-Request")
 		f := newFrame[In](r, req, isHTMX(req), wantsFragment(req))
+		defer removeForm(req)
 		if err := bindInput(PIn(&f.in), req); err != nil {
 			onError(w, req, err)
 			return
@@ -310,6 +322,15 @@ func bindInput(b Binder, r *http.Request) error {
 		return err
 	}
 	return BadRequest("invalid request").WithCause(err)
+}
+
+// removeForm removes the temporary files of a multipart form that Bind
+// parsed. net/http removes them only for the request it created, and the
+// body limit and middlewares hand a copy to the route.
+func removeForm(req *http.Request) {
+	if req.MultipartForm != nil {
+		req.MultipartForm.RemoveAll()
+	}
 }
 
 // literalPrefix is the part of a pattern before its first wildcard.

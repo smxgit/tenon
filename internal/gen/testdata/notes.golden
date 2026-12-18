@@ -12,6 +12,32 @@ import (
 	"github.com/smxgit/tenon/web/jsonc"
 )
 
+// Bind reads AttachInput from the request, as its struct tags say.
+func (in *AttachInput) Bind(r *http.Request) error {
+	if err := bind.ParseBody(r, true); err != nil {
+		return err
+	}
+	var errs bind.Errors
+	bind.File(&errs, "file", &in.File, r, "file", 5242880, []string{"image/png", "application/pdf"})
+	bind.Files(&errs, "scans", &in.Scans, r, "scans", 1048576, 3, []string{"application/pdf"})
+	bind.String(&errs, "note", &in.Note, bind.Form(r, "note"))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	return in.Validate()
+}
+
+// Validate checks AttachInput against its validate tags.
+func (in *AttachInput) Validate() error {
+	var errs bind.Errors
+	bind.RequiredFile(&errs, "file", in.File)
+	return errs.Err()
+}
+
+// FileBytes is the most the file fields of AttachInput may carry: the router
+// adds it to the body limit of the route.
+func (*AttachInput) FileBytes() int64 { return 8388608 }
+
 // Bind reads Checked from the request, as its struct tags say.
 func (in *Checked) Bind(r *http.Request) error {
 	var errs bind.Errors
@@ -53,6 +79,9 @@ func (in *Empty) Bind(r *http.Request) error {
 
 // Bind reads NoteInput from the request, as its struct tags say.
 func (in *NoteInput) Bind(r *http.Request) error {
+	if err := bind.ParseBody(r, false); err != nil {
+		return err
+	}
 	var errs bind.Errors
 	bind.Int(&errs, "id", &in.ID, bind.Path(r, "id"))
 	bind.Int(&errs, "page", &in.Page, bind.Query(r, "page").Or("1"))
@@ -228,6 +257,8 @@ var tenonSchemas = map[string]string{
 // The codecs and schemas of the handlers' JSON, and what their inputs
 // read, for the OpenAPI document.
 func init() {
+	web.RegisterInput[AttachInput](web.InputSchema{BodyType: "multipart/form-data", BodyRequired: true,
+		Body: &web.Schema{JSON: `{"type":"object","properties":{"file":{"type":"string","format":"binary"},"scans":{"type":"array","items":{"type":"string","format":"binary"},"maxItems":3},"note":{"type":"string"}},"required":["file"]}`, Components: tenonSchemas}})
 	web.RegisterInput[Checked](web.InputSchema{Params: []web.Param{
 		{In: "query", Name: "n", Schema: `{"type":"integer"}`},
 	}})

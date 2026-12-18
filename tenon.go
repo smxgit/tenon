@@ -289,6 +289,10 @@ type shutdownConfig struct {
 type webConfig struct {
 	// MaxBodyBytes limits the size of request bodies.
 	MaxBodyBytes int64 `cfg:"max-body-bytes" default:"1048576"`
+	// UploadTimeout is how long a route that takes files may spend reading
+	// its request and writing its response, in place of read-timeout and
+	// write-timeout.
+	UploadTimeout time.Duration `cfg:"upload-timeout" default:"5m"`
 }
 
 // Run wires and runs the application until SIGINT or SIGTERM, then shuts
@@ -362,7 +366,7 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 		return err
 	}
 
-	router := web.NewRouter(web.RouterOptions{Logger: log, MaxBodyBytes: webCfg.MaxBodyBytes, Favicon: siteCfg.Favicon})
+	router := web.NewRouter(web.RouterOptions{Logger: log, MaxBodyBytes: webCfg.MaxBodyBytes, UploadTimeout: webCfg.UploadTimeout, Favicon: siteCfg.Favicon})
 	// Resolve the client first: everything after sees its address and scheme.
 	proxies, err := web.ProxyHeaders(srvCfg.TrustedProxies, srvCfg.ProxyHeaders)
 	if err != nil {

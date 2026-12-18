@@ -205,15 +205,19 @@ func (g *generator) inputSchema(name string, fields []field) string {
 	body := &jsonObj{}
 	var required []string
 	bodyType := ""
+	formType := "application/x-www-form-urlencoded"
+	if slices.ContainsFunc(fields, func(f field) bool { return f.source == "file" }) {
+		formType = "multipart/form-data"
+	}
 	for _, f := range fields {
 		switch f.source {
-		case "", "json", "form":
+		case "", "json", "form", "file":
 			if f.source == "" {
 				continue
 			}
 			t := "application/json"
-			if f.source == "form" {
-				t = "application/x-www-form-urlencoded"
+			if f.source != "json" {
+				t = formType
 			}
 			if bodyType != "" && bodyType != t {
 				g.errorf(g.pkg.types[name].Pos(), "%s: reads both a JSON and a form body", name)
@@ -285,6 +289,10 @@ func (g *generator) fieldSchema(typeName string, f field) string {
 		o.set("type", `"string"`).set("format", `"uuid"`)
 	case kStrings:
 		o.set("type", `"array"`).set("items", `{"type":"string"}`)
+	case kUpload:
+		return `{"type":"string","format":"binary"}`
+	case kUploads:
+		return fmt.Sprintf(`{"type":"array","items":{"type":"string","format":"binary"},"maxItems":%d}`, f.maxFiles)
 	default:
 		// A JSON field of another type: its schema as a member.
 		if g.json != nil {
