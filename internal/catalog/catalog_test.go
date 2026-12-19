@@ -219,3 +219,16 @@ func TestKeysDocAcrossPackages(t *testing.T) {
 		t.Errorf("timeout = %+v", k)
 	}
 }
+
+// A description keeps the code blocks of the godoc, one line each and
+// indented, and its paragraphs apart.
+func TestDescriptionKeepsCode(t *testing.T) {
+	m, _ := Lookup("mail")
+	want := "\n\n\t//go:embed mail\n\tvar mailFiles embed.FS\n\n\ta.Install(mail.Module(mailFiles))\n"
+	if !strings.Contains(m.Description, want) {
+		t.Errorf("mail description = %q", m.Description)
+	}
+	if strings.Contains(m.Description, "\n\n\n") || strings.HasPrefix(m.Description, "\n") {
+		t.Errorf("blank lines: %q", m.Description)
+	}
+}

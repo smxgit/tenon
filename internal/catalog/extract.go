@@ -117,6 +117,44 @@ func (g *generator) load(dir string, withTypes bool) (*loaded, error) {
 	return l, nil
 }
 
+// description is the doc text after its first sentence: paragraphs are
+// joined on one line each and kept apart by a blank line, and code blocks
+// (indented lines) are kept as they are, indented with a tab.
+func description(text, first string) string {
+	var blocks []string
+	var para, code []string
+	flush := func() {
+		if len(para) > 0 {
+			blocks = append(blocks, strings.Join(strings.Fields(strings.Join(para, " ")), " "))
+			para = nil
+		}
+		if len(code) > 0 {
+			blocks = append(blocks, strings.Join(code, "\n"))
+			code = nil
+		}
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		switch {
+		case strings.TrimSpace(line) == "":
+			flush()
+		case line[0] == ' ' || line[0] == '\t':
+			if len(para) > 0 {
+				flush()
+			}
+			code = append(code, "\t"+strings.TrimLeft(line, " \t"))
+		default:
+			if len(code) > 0 {
+				flush()
+			}
+			para = append(para, line)
+		}
+	}
+	flush()
+	out := strings.Join(blocks, "\n\n")
+	out = strings.TrimPrefix(out, first)
+	return strings.Trim(out, " \n")
+}
+
 func (g *generator) entry(s source) (Entry, error) {
 	e := Entry{Name: s.Name, Category: s.Category, Module: s.Module, Wiring: s.Wiring, Ignore: s.Ignore, Note: s.Note, Requires: s.Requires}
 	l, err := g.load(s.Dir, false)
@@ -128,7 +166,7 @@ func (g *generator) entry(s source) (Entry, error) {
 		return e, err
 	}
 	first := firstSentence(text)
-	e.Description = strings.TrimSpace(strings.TrimPrefix(strings.Join(strings.Fields(text), " "), first))
+	e.Description = description(text, first)
 	name := s.Subject
 	if name == "" {
 		name = "Package " + l.files[0].Name.Name

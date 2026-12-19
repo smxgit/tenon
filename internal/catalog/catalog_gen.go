@@ -7,7 +7,7 @@ var entries = []Entry{
 		Name:        "sqlite",
 		Category:    "database",
 		Summary:     "The SQLite starter of Tenon: the pure Go driver modernc.org/sqlite (no cgo, cross-compilation keeps working) with the dialect package data needs.",
-		Description: "db := a.Database(sqlite.Driver()) with, in the configuration, datasource.url: sqlite:notes.db (a path relative to the working directory, or sqlite:/var/lib/app/notes.db).",
+		Description: "\tdb := a.Database(sqlite.Driver())\n\nwith, in the configuration, datasource.url: sqlite:notes.db (a path relative to the working directory, or sqlite:/var/lib/app/notes.db).",
 		Module:      "github.com/smxgit/tenon/starters/sqlite",
 		Wiring: Wiring{
 			Kind:    Database,
@@ -56,7 +56,7 @@ var entries = []Entry{
 		Name:        "pg",
 		Category:    "database",
 		Summary:     "The PostgreSQL starter of Tenon: the pgx driver through database/sql, with the dialect package data needs.",
-		Description: "db := a.Database(pg.Driver()) with, in the configuration, datasource.url: postgres://user@host:5432/app?sslmode=verify-full (the password from a secret file or TENON_DATASOURCE_URL, never the YAML).",
+		Description: "\tdb := a.Database(pg.Driver())\n\nwith, in the configuration, datasource.url: postgres://user@host:5432/app?sslmode=verify-full (the password from a secret file or TENON_DATASOURCE_URL, never the YAML).",
 		Module:      "github.com/smxgit/tenon/starters/pg",
 		Wiring: Wiring{
 			Kind:    Database,
@@ -105,7 +105,7 @@ var entries = []Entry{
 		Name:        "mysql",
 		Category:    "database",
 		Summary:     "The MySQL starter of Tenon: the go-sql-driver/mysql driver with the dialect package data needs.",
-		Description: "db := a.Database(mysql.Driver()) with, in the configuration, datasource.url: mysql://user@host:3306/app (the password from a secret file or TENON_DATASOURCE_URL). Query parameters are those of the driver's DSN (tls=true, timeout=5s...).",
+		Description: "\tdb := a.Database(mysql.Driver())\n\nwith, in the configuration, datasource.url: mysql://user@host:3306/app (the password from a secret file or TENON_DATASOURCE_URL). Query parameters are those of the driver's DSN (tls=true, timeout=5s...).",
 		Module:      "github.com/smxgit/tenon/starters/mysql",
 		Wiring: Wiring{
 			Kind:    Database,
@@ -154,7 +154,7 @@ var entries = []Entry{
 		Name:        "argon2",
 		Category:    "security",
 		Summary:     "The Tenon starter for argon2id password hashing.",
-		Description: "It lives in its own module so that Tenon's root module keeps no dependency. hasher := security.Hashers(argon2.New(), security.PBKDF2{}) Argon2 satisfies security.Hasher by its methods; this package does not import Tenon.",
+		Description: "It lives in its own module so that Tenon's root module keeps no dependency.\n\n\thasher := security.Hashers(argon2.New(), security.PBKDF2{})\n\nArgon2 satisfies security.Hasher by its methods; this package does not import Tenon.",
 		Module:      "github.com/smxgit/tenon/starters/argon2",
 		Wiring: Wiring{
 			Kind:    Snippet,
@@ -521,7 +521,7 @@ var entries = []Entry{
 		Name:        "mail",
 		Category:    "messaging",
 		Summary:     "Sends e-mail: one wiring line, templates with ready-made blocks, and every message captured in the Dev UI while developing.",
-		Description: "Install it in the wiring function, with the templates embedded from the mail directory: //go:embed mail var mailFiles embed.FS a.Install(mail.Module(mailFiles)) mailer := a.Need[*mail.Mailer]() A template is mail/<name>.html, an html/template that defines \"subject\" and \"content\"; mail/<name>.txt, a text/template, gives the text part, which is otherwise derived from the HTML. Blocks lay out the content in HTML that mail clients render: {{template \"button\" args \"Label\" \"Confirm\" \"URL\" .URL}}, and header, paragraph, image, divider, columns, footer. mail/<name>.sample.json holds the data the Dev UI previews it with. The mailer sends with SMTP, configured under mail.smtp, from mail.from. Under tenon dev with the dev profile it sends nothing: each message, exactly the bytes it would send, appears in the Mail page of the Dev UI.",
+		Description: "Install it in the wiring function, with the templates embedded from the mail directory:\n\n\t//go:embed mail\n\tvar mailFiles embed.FS\n\n\ta.Install(mail.Module(mailFiles))\n\tmailer := a.Need[*mail.Mailer]()\n\nA template is mail/<name>.html, an html/template that defines \"subject\" and \"content\"; mail/<name>.txt, a text/template, gives the text part, which is otherwise derived from the HTML. Blocks lay out the content in HTML that mail clients render: {{template \"button\" args \"Label\" \"Confirm\" \"URL\" .URL}}, and header, paragraph, image, divider, columns, footer. mail/<name>.sample.json holds the data the Dev UI previews it with.\n\nThe mailer sends with SMTP, configured under mail.smtp, from mail.from. Under tenon dev with the dev profile it sends nothing: each message, exactly the bytes it would send, appears in the Mail page of the Dev UI.",
 		Wiring: Wiring{
 			Kind:    Install,
 			Code:    "mail.Module(mailFiles)",
@@ -598,7 +598,7 @@ var entries = []Entry{
 		Name:        "jobs",
 		Category:    "ops",
 		Summary:     "Runs background work: jobs persisted in the application's SQL database, retried with growing delays, and cron schedules that run each slot once across instances.",
-		Description: "A job is a typed function, defined in the wiring function and enqueued from anywhere. Enqueued inside a data.DB transaction, it is committed or rolled back with the rest: q := a.Need[*jobs.Queue]() welcome := jobs.Define(q, \"welcome\", sendWelcome) // func(ctx, WelcomeArgs) error jobs.Schedule(q, \"purge-sessions\", \"0 3 * * *\", purge) ... err := welcome.Enqueue(ctx, WelcomeArgs{UserID: id}) Delivery is at least once: a job may run again when an instance dies while it runs, so a job must be safe to run twice.",
+		Description: "A job is a typed function, defined in the wiring function and enqueued from anywhere. Enqueued inside a data.DB transaction, it is committed or rolled back with the rest:\n\n\tq := a.Need[*jobs.Queue]()\n\twelcome := jobs.Define(q, \"welcome\", sendWelcome) // func(ctx, WelcomeArgs) error\n\tjobs.Schedule(q, \"purge-sessions\", \"0 3 * * *\", purge)\n\t...\n\terr := welcome.Enqueue(ctx, WelcomeArgs{UserID: id})\n\nDelivery is at least once: a job may run again when an instance dies while it runs, so a job must be safe to run twice.",
 		Wiring: Wiring{
 			Kind:    Install,
 			Code:    "jobs.Module(db)",
@@ -673,7 +673,7 @@ var entries = []Entry{
 		Name:        "files",
 		Category:    "web",
 		Summary:     "Stores the files an application receives or makes, in a public or a private zone, under keys the server chooses.",
-		Description: "a.Install(files.Module()) store := a.Need[*files.Store]() f, err := store.Save(ctx, in.Avatar, files.Public) // in.Avatar is a web.Upload url := store.URL(f.Key) // served by Tenon under files.public-path The public zone is served with an immutable cache. The private zone has no URL: a handler checks who asks, then returns store.Download. Both send headers that keep a browser from running what it receives. The application keeps keys in its own tables. A file is written before the row that points to it: when saving the row fails, delete the file.",
+		Description: "\ta.Install(files.Module())\n\tstore := a.Need[*files.Store]()\n\n\tf, err := store.Save(ctx, in.Avatar, files.Public) // in.Avatar is a web.Upload\n\turl := store.URL(f.Key)                            // served by Tenon under files.public-path\n\nThe public zone is served with an immutable cache. The private zone has no URL: a handler checks who asks, then returns store.Download. Both send headers that keep a browser from running what it receives.\n\nThe application keeps keys in its own tables. A file is written before the row that points to it: when saving the row fails, delete the file.",
 		Wiring: Wiring{
 			Kind:    Install,
 			Code:    "files.Module()",
@@ -713,7 +713,7 @@ var entries = []Entry{
 		Name:        "sse",
 		Category:    "web",
 		Summary:     "Pushes updates to the pages people have open, with Server-Sent Events and htmx's hx-sse extension.",
-		Description: "a.Install(sse.Module()) hub := a.Need[*sse.Hub]() A stream route is a page route with its own access rule; its handler chooses the topics, never the browser: a.GET(\"/events\", func(ctx context.Context, _ web.NoInput) (web.View, error) { u, _ := security.CurrentUser(ctx) return hub.Subscribe(ctx, \"orders\", sse.Topic(\"user\", u.ID)) }, security.LoggedIn()) Any code then publishes: a signal, on which a page reloads a part with its own user's rights (hx-trigger=\"orders-changed from:body\"), or an HTML fragment that htmx swaps into the connecting element's target: hub.Publish(ctx, \"orders\", sse.Signal(\"orders-changed\")) hub.Publish(ctx, sse.Topic(\"user\", id), sse.HTML(views.Notice(n))) The page connects with <div hx-sse:connect=\"/events\">; web.Head links the extension once the module is installed.",
+		Description: "\ta.Install(sse.Module())\n\thub := a.Need[*sse.Hub]()\n\nA stream route is a page route with its own access rule; its handler chooses the topics, never the browser:\n\n\ta.GET(\"/events\", func(ctx context.Context, _ web.NoInput) (web.View, error) {\n\tu, _ := security.CurrentUser(ctx)\n\treturn hub.Subscribe(ctx, \"orders\", sse.Topic(\"user\", u.ID))\n\t}, security.LoggedIn())\n\nAny code then publishes: a signal, on which a page reloads a part with its own user's rights (hx-trigger=\"orders-changed from:body\"), or an HTML fragment that htmx swaps into the connecting element's target:\n\n\thub.Publish(ctx, \"orders\", sse.Signal(\"orders-changed\"))\n\thub.Publish(ctx, sse.Topic(\"user\", id), sse.HTML(views.Notice(n)))\n\nThe page connects with <div hx-sse:connect=\"/events\">; web.Head links the extension once the module is installed.",
 		Wiring: Wiring{
 			Kind:    Install,
 			Code:    "sse.Module()",
