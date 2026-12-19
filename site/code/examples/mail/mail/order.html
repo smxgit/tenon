@@ -1,0 +1,8 @@
+{{define "subject"}}Your order {{.Number}}{{end}}
+
+{{define "content"}}
+{{template "header" args "Title" "Thank you for your order"}}
+{{template "paragraph" args "Text" (printf "Hello %s, we are preparing order %s." .Name .Number)}}
+{{template "button" args "Label" "Follow your order" "URL" .URL}}
+{{template "footer" args "Text" "You get this e-mail because you ordered from the Corner shop."}}
+{{end}}
