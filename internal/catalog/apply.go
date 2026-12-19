@@ -347,6 +347,11 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, files map[string][]byte) (
 	if e.Wiring.After == "Database" {
 		at = ps.offset(ps.statementOf(w, ps.databaseCall(w)).End())
 	}
+	// A module may declare routes, and router defaults panic once a
+	// route exists: the line goes after the last of them.
+	if end := ps.routerDefaultsEnd(w); end > at {
+		at = end
+	}
 	if e.Wiring.Kind == Install {
 		edits = append(edits, edit{at, "\n\t" + w.app + ".Install(" + e.Wiring.Code + ")"})
 		if e.Wiring.Embed != "" && !ps.declared(e.Wiring.Var) {
@@ -420,6 +425,57 @@ func (ps *parsed) insertionPoint(w *wiring) int {
 		at = ps.offset(st.End())
 	}
 	return at
+}
+
+// routerDefaultsEnd is the end of the last statement of the wiring
+// function's body that sets a router default (<app>.Access, <app>.Layout,
+// or Access, ErrorView, SetLayout on <app>.Router() or on a variable
+// holding it), or -1. Setting a default panics once a route exists.
+func (ps *parsed) routerDefaultsEnd(w *wiring) int {
+	routers := map[string]bool{}
+	isRouter := func(x ast.Expr) bool {
+		switch x := x.(type) {
+		case *ast.Ident:
+			return routers[x.Name]
+		case *ast.CallExpr:
+			sel, ok := x.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Router" {
+				return false
+			}
+			id, ok := sel.X.(*ast.Ident)
+			return ok && id.Name == w.app
+		}
+		return false
+	}
+	end := -1
+	for _, st := range w.body.List {
+		ast.Inspect(st, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.AssignStmt:
+				for i, rhs := range n.Rhs {
+					if id, ok := n.Lhs[min(i, len(n.Lhs)-1)].(*ast.Ident); ok && isRouter(rhs) {
+						routers[id.Name] = true
+					}
+				}
+			case *ast.CallExpr:
+				fun := n.Fun
+				if ix, ok := fun.(*ast.IndexExpr); ok { // a.Layout[T](...)
+					fun = ix.X
+				}
+				sel, ok := fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if id, ok := sel.X.(*ast.Ident); ok && id.Name == w.app && (sel.Sel.Name == "Access" || sel.Sel.Name == "Layout") {
+					end = ps.offset(st.End())
+				} else if isRouter(sel.X) && slices.Contains([]string{"Access", "ErrorView", "SetLayout"}, sel.Sel.Name) {
+					end = ps.offset(st.End())
+				}
+			}
+			return true
+		})
+	}
+	return end
 }
 
 // statementOf returns the statement of the wiring function's body that

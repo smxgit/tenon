@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -569,5 +571,34 @@ func TestCompressionWired(t *testing.T) {
 	}
 	if n, _, msg := serve("server:\n  addr: 127.0.0.1:0\n  compression:\n    min-size: -1\nmanagement:\n  addr: 127.0.0.1:0\n"); n != 0 || !strings.Contains(msg, "server.compression.min-size") {
 		t.Errorf("min-size -1: %q", msg)
+	}
+}
+
+// With the configuration embedded, .env still comes from the working
+// directory: it holds a developer's local values and is never committed.
+func TestEmbedReadsDotEnvFromWorkingDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("TENON_LOG_LEVEL=debug\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	files := fstest.MapFS{"config/application.yaml": {Data: []byte(baseYAML)}}
+	for _, order := range []string{"embed first", "config first"} {
+		t.Run(order, func(t *testing.T) {
+			opts := []Option{Embed(files), WithConfig(config.Options{
+				Env: []string{"TENON_PROFILE=dev", "TENON_INSPECT=config"}, Args: []string{}, SecretDirs: []string{},
+			})}
+			if order == "config first" {
+				opts[0], opts[1] = opts[1], opts[0]
+			}
+			var out bytes.Buffer
+			opts = append(opts, WithLogOutput(io.Discard), WithInspectOutput(&out))
+			if err := RunContext(t.Context(), func(*App) error { return nil }, opts...); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(out.String(), `"key":"log.level","value":"debug"`) {
+				t.Errorf("config = %s", out.String())
+			}
+		})
 	}
 }

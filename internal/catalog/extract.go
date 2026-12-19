@@ -117,6 +117,44 @@ func (g *generator) load(dir string, withTypes bool) (*loaded, error) {
 	return l, nil
 }
 
+// description is the doc text after its first sentence: paragraphs are
+// joined on one line each and kept apart by a blank line, and code blocks
+// (indented lines) are kept as they are, indented with a tab.
+func description(text, first string) string {
+	var blocks []string
+	var para, code []string
+	flush := func() {
+		if len(para) > 0 {
+			blocks = append(blocks, strings.Join(strings.Fields(strings.Join(para, " ")), " "))
+			para = nil
+		}
+		if len(code) > 0 {
+			blocks = append(blocks, strings.Join(code, "\n"))
+			code = nil
+		}
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		switch {
+		case strings.TrimSpace(line) == "":
+			flush()
+		case line[0] == ' ' || line[0] == '\t':
+			if len(para) > 0 {
+				flush()
+			}
+			code = append(code, "\t"+line[1:]) // one indentation unit becomes a tab
+		default:
+			if len(code) > 0 {
+				flush()
+			}
+			para = append(para, line)
+		}
+	}
+	flush()
+	out := strings.Join(blocks, "\n\n")
+	out = strings.TrimPrefix(out, first)
+	return strings.Trim(out, " \n")
+}
+
 func (g *generator) entry(s source) (Entry, error) {
 	e := Entry{Name: s.Name, Category: s.Category, Module: s.Module, Wiring: s.Wiring, Ignore: s.Ignore, Note: s.Note, Requires: s.Requires}
 	l, err := g.load(s.Dir, false)
@@ -128,7 +166,7 @@ func (g *generator) entry(s source) (Entry, error) {
 		return e, err
 	}
 	first := firstSentence(text)
-	e.Description = strings.TrimSpace(strings.TrimPrefix(strings.Join(strings.Fields(text), " "), first))
+	e.Description = description(text, first)
 	name := s.Subject
 	if name == "" {
 		name = "Package " + l.files[0].Name.Name
@@ -303,7 +341,40 @@ func (g *generator) fieldDoc(f *types.Var) string {
 			return text
 		}
 	}
-	return ""
+	return g.fieldDocFromSource(g.fset.Position(pos))
+}
+
+// fieldDocFromSource finds the doc comment of the field declared at p in
+// a package the importer type-checked without comments, such as a struct
+// of another package embedded in a configuration struct.
+func (g *generator) fieldDocFromSource(p token.Position) string {
+	if p.Filename == "" {
+		return ""
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, p.Filename, nil, parser.ParseComments)
+	if err != nil {
+		return ""
+	}
+	var text string
+	ast.Inspect(file, func(n ast.Node) bool {
+		fld, ok := n.(*ast.Field)
+		if !ok || text != "" {
+			return text == ""
+		}
+		for _, id := range fld.Names {
+			if q := fset.Position(id.Pos()); q.Line == p.Line && q.Column == p.Column {
+				if fld.Doc != nil {
+					text = strings.TrimSpace(fld.Doc.Text())
+				} else if fld.Comment != nil {
+					text = strings.TrimSpace(fld.Comment.Text())
+				}
+				return false
+			}
+		}
+		return true
+	})
+	return text
 }
 
 // isText reports a type bound from its text form (a TextUnmarshaler).

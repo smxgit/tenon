@@ -794,3 +794,20 @@ func TestDevSocketIsReserved(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// DotEnvFS is where .env files are read, apart from the application files.
+func TestDotEnvFS(t *testing.T) {
+	type T struct{ A, B string }
+	c, err := Load(context.Background(), Options{
+		Profiles: []string{"dev"},
+		FS:       fstest.MapFS{".env": {Data: []byte("TENON_A=embedded\n")}},
+		DotEnvFS: fstest.MapFS{".env": {Data: []byte("TENON_B=workdir\n")}},
+		Env:      []string{}, Args: []string{}, SecretDirs: []string{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := bindOK[T](t, c, ""); got.A != "" || got.B != "workdir" {
+		t.Errorf("got %+v, want only B from DotEnvFS", got)
+	}
+}

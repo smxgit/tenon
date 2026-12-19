@@ -19,8 +19,9 @@ spec:
       labels:
         {{- include "app.labels" . | nindent 8 }}
     spec:
-      # Longer than server.shutdown: drain-delay (5s) + timeout (25s).
-      terminationGracePeriodSeconds: 35
+      # Longer than server.shutdown at worst: drain-delay (5s) plus twice
+      # the timeout (30s), for in-flight requests then for the components.
+      terminationGracePeriodSeconds: 70
       automountServiceAccountToken: false
       enableServiceLinks: false
       securityContext:
@@ -63,6 +64,8 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - { name: TENON_PROFILE, value: prod }
+            # The probes' port: management listens on loopback by default.
+            - { name: TENON_MANAGEMENT_ADDR, value: ":9090" }
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: data, mountPath: /data }

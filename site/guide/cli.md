@@ -30,11 +30,11 @@ help (`go tool tenon <command> -h`), copied in the
 `routes`, `config` and `openapi` run your main package in **inspection
 mode**: the wiring function runs, nothing starts and nothing listens. They
 read the configuration as the application would, from the current
-directory and the environment, so give them the profile you want to
-look at:
+directory and the environment. Without `-profile` or `TENON_PROFILE`,
+they use `dev`:
 
 ```sh
-go tool tenon routes -profile dev
+go tool tenon routes
 ```
 
 ```text
@@ -45,14 +45,16 @@ GET     /api/hello         public  main.NameInput  main.Greeting
 GET     /static/{path...}  public  -               -
 ```
 
-Without a profile, a fresh application made with `--db` stops on `datasource.url: is
-required`: the database address is only in `application-dev.yaml`.
+`-profile prod` looks at production instead; a fresh application made
+with `--db` then stops on `datasource.url: is required`, since the
+database address is only in `application-dev.yaml`: give it with
+`TENON_DATASOURCE_URL`.
 
 `tenon config` shows each key that has a value, with the file and line,
 or the variable, that set it. Secrets are masked:
 
 ```sh
-go tool tenon config -profile dev
+go tool tenon config
 ```
 
 ```text

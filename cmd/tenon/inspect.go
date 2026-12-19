@@ -21,7 +21,7 @@ import (
 func inspectCmd(ctx context.Context, what string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("tenon "+what, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	profile := fs.String("profile", "", "active profiles, as TENON_PROFILE (default: the environment's)")
+	profile := fs.String("profile", "", "active profiles, as TENON_PROFILE (default: the environment's, else dev)")
 	raw := fs.Bool("json", false, "print JSON")
 	fs.Usage = func() {
 		fmt.Fprintf(stderr, "Usage: tenon %s [options] [package]\n\n"+
@@ -41,11 +41,21 @@ func inspectCmd(ctx context.Context, what string, args []string, stdout, stderr 
 	if fs.NArg() == 1 {
 		pkg = fs.Arg(0)
 	}
-	out, err := runApp(ctx, "", pkg, *profile, "TENON_INSPECT="+what, stderr)
+	out, err := runApp(ctx, "", pkg, inspectProfile(*profile, os.Getenv), "TENON_INSPECT="+what, stderr)
 	if err != nil {
 		return err
 	}
 	return printInspect(what, out, *raw, stdout)
+}
+
+// inspectProfile is the profile an inspection runs with: the flag's, else
+// none when TENON_PROFILE is set (the environment's applies), else dev,
+// since inspection runs on a developer's machine.
+func inspectProfile(flag string, getenv func(string) string) string {
+	if flag == "" && getenv("TENON_PROFILE") == "" {
+		return "dev"
+	}
+	return flag
 }
 
 // runApp runs the main package pkg from dir ("" for the current

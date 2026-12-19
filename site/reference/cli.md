@@ -143,7 +143,7 @@ Options:
   -json
     	print JSON
   -profile string
-    	active profiles, as TENON_PROFILE (default: the environment's)
+    	active profiles, as TENON_PROFILE (default: the environment's, else dev)
 ```
 
 ## tenon dev
@@ -305,7 +305,7 @@ Options:
   -json
     	print JSON
   -profile string
-    	active profiles, as TENON_PROFILE (default: the environment's)
+    	active profiles, as TENON_PROFILE (default: the environment's, else dev)
 ```
 
 ## tenon release
@@ -358,7 +358,7 @@ Options:
   -json
     	print JSON
   -profile string
-    	active profiles, as TENON_PROFILE (default: the environment's)
+    	active profiles, as TENON_PROFILE (default: the environment's, else dev)
 ```
 
 ## tenon verify

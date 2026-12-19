@@ -201,3 +201,42 @@ func TestCatalogCache(t *testing.T) {
 		t.Errorf("entry = %+v", e)
 	}
 }
+
+// Keys from a struct of another package keep their doc, and the
+// server.shutdown section is listed.
+func TestKeysDocAcrossPackages(t *testing.T) {
+	sec, _ := Lookup("security")
+	for _, k := range sec.Keys {
+		if k.Doc == "" {
+			t.Errorf("security key %s has no doc", k.Path)
+		}
+	}
+	server, _ := Lookup("server")
+	if k := key(t, server, "server.shutdown.drain-delay"); k.Type != "duration" || k.Default != "0s" || k.Doc == "" {
+		t.Errorf("drain-delay = %+v", k)
+	}
+	if k := key(t, server, "server.shutdown.timeout"); k.Default != "30s" {
+		t.Errorf("timeout = %+v", k)
+	}
+}
+
+// A description keeps the code blocks of the godoc, one line each and
+// indented, and its paragraphs apart.
+func TestDescriptionKeepsCode(t *testing.T) {
+	m, _ := Lookup("mail")
+	want := "\n\n\t//go:embed mail\n\tvar mailFiles embed.FS\n\n\ta.Install(mail.Module(mailFiles))\n"
+	if !strings.Contains(m.Description, want) {
+		t.Errorf("mail description = %q", m.Description)
+	}
+	if strings.Contains(m.Description, "\n\n\n") || strings.HasPrefix(m.Description, "\n") {
+		t.Errorf("blank lines: %q", m.Description)
+	}
+}
+
+// Code nested inside a code block keeps its own indentation.
+func TestDescriptionKeepsNestedIndent(t *testing.T) {
+	s, _ := Lookup("sse")
+	if !strings.Contains(s.Description, "\n\t\tu, _ := security.CurrentUser(ctx)\n") {
+		t.Errorf("sse description = %q", s.Description)
+	}
+}

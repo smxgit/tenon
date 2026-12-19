@@ -11,6 +11,9 @@ services:
   app:
     image: {{.Image}}
     restart: unless-stopped
+    # Longer than server.shutdown at worst: drain-delay (5s) plus twice
+    # the timeout (30s), for in-flight requests then for the components.
+    stop_grace_period: 70s
     user: "65532:65532"
     read_only: true
     tmpfs: [/tmp]

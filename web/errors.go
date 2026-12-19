@@ -250,12 +250,30 @@ func encodeProblem(enc *jsontext.Encoder, p *problem) error {
 // ErrorViewFunc builds the view shown for an error in a Page group.
 type ErrorViewFunc func(e *Error) View
 
-// DefaultErrorView renders a minimal HTML page, escaped.
-func DefaultErrorView(e *Error) View {
+// DefaultErrorView renders a minimal HTML page, escaped: a whole document
+// alone, its heading and message inside a layout or for htmx.
+func DefaultErrorView(e *Error) View { return defaultErrorPage{e} }
+
+// defaultErrorPage is the view of [DefaultErrorView]. Alone it is a whole
+// HTML document; inside a layout or for htmx, the error router renders its
+// fragment instead, so that documents do not nest.
+type defaultErrorPage struct{ e *Error }
+
+func (p defaultErrorPage) title() string {
+	return html.EscapeString(fmt.Sprintf("%d %s", p.e.Status, http.StatusText(p.e.Status)))
+}
+
+func (p defaultErrorPage) Render(_ context.Context, w io.Writer) error {
+	title := p.title()
+	_, err := fmt.Fprintf(w, "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>%s</title></head>"+
+		"<body><h1>%s</h1><p>%s</p></body></html>\n", title, title, html.EscapeString(p.e.Message))
+	return err
+}
+
+// fragment is the page's content, without the document around it.
+func (p defaultErrorPage) fragment() View {
 	return ViewFunc(func(_ context.Context, w io.Writer) error {
-		title := html.EscapeString(fmt.Sprintf("%d %s", e.Status, http.StatusText(e.Status)))
-		_, err := fmt.Fprintf(w, "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>%s</title></head>"+
-			"<body><h1>%s</h1><p>%s</p></body></html>\n", title, title, html.EscapeString(e.Message))
+		_, err := fmt.Fprintf(w, "<h1>%s</h1><p>%s</p>", p.title(), html.EscapeString(p.e.Message))
 		return err
 	})
 }

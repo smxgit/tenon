@@ -102,13 +102,13 @@ Sets the protections of every response: Content-Security-Policy, HSTS, CSRF and 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
 | `security.csp` | string |  | CSP is the Content-Security-Policy ({nonce} is replaced per request); "off" disables it. |
-| `security.hsts.max-age` | duration | `8760h` |  |
-| `security.hsts.include-subdomains` | bool |  |  |
-| `security.hsts.preload` | bool |  |  |
-| `security.csrf.off` | bool |  |  |
-| `security.csrf.trusted-origins` | list of string |  |  |
-| `security.session.idle-timeout` | duration | `2h` |  |
-| `security.session.absolute-timeout` | duration | `168h` |  |
+| `security.hsts.max-age` | duration | `8760h` | MaxAge is how long browsers keep to HTTPS; 0 sends no header. |
+| `security.hsts.include-subdomains` | bool |  | IncludeSubdomains extends the rule to every subdomain: only for domains whose subdomains all serve HTTPS. |
+| `security.hsts.preload` | bool |  | Preload asks to be listed in browsers' preload lists; it needs IncludeSubdomains and a max-age of at least a year. |
+| `security.csrf.off` | bool |  | Off turns cross-origin request protection off. Only for an application that has another defence, such as tokens on every form. |
+| `security.csrf.trusted-origins` | list of string |  | TrustedOrigins may send state-changing requests, such as "https://app.example.com". |
+| `security.session.idle-timeout` | duration | `2h` | IdleTimeout ends a session not used for this long. |
+| `security.session.absolute-timeout` | duration | `168h` | AbsoluteTimeout ends a session this long after it began, used or not. |
 
 ## acme
 
@@ -164,6 +164,8 @@ Runs Tenon's HTTP servers with secure defaults: timeouts against slow clients, b
 | `server.write-timeout` | duration | `60s` | WriteTimeout bounds the writing of a response. |
 | `server.idle-timeout` | duration | `120s` | IdleTimeout bounds keep-alive connections between requests. |
 | `server.max-header-bytes` | int | `65536` | MaxHeaderBytes bounds request headers. |
+| `server.shutdown.drain-delay` | duration | `0s` | DrainDelay keeps serving after /readyz turns red, so that load balancers stop sending traffic before the server closes. |
+| `server.shutdown.timeout` | duration | `30s` | Timeout bounds the wait for in-flight requests, then for Stop calls. |
 
 ## site
 

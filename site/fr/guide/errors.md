@@ -78,8 +78,14 @@ La page d'erreur de Tenon est un document minimal :
 <html><head><meta charset="utf-8"><title>404 Not Found</title></head><body><h1>404 Not Found</h1><p>no such order</p></body></html>
 ```
 
+Dans une mise en page, et sous htmx, seul son contenu est écrit :
+`<h1>404 Not Found</h1><p>no such order</p>`.
+
 `web.ErrorView` donne la vôtre, à un groupe, à un contrôleur
-(`a.Mount(c, web.ErrorView(…))`) ou à une route :
+(`a.Mount(c, web.ErrorView(…))`) ou à une route. Elle peut aussi
+renvoyer `web.Redirect`, pour envoyer un 401 vers la page de connexion
+par exemple ; comme celle d'un handler, la redirection doit rester sur
+le site :
 
 <<< @/code/examples/errors/views.templ#view
 

@@ -214,10 +214,13 @@ type options struct {
 // arguments. By default everything comes from the process.
 func WithConfig(o config.Options) Option {
 	return func(opts *options) {
-		files := opts.config.FS
+		files, dotfs := opts.config.FS, opts.config.DotEnvFS
 		opts.config = o
 		if o.FS == nil {
 			opts.config.FS = files
+		}
+		if o.DotEnvFS == nil {
+			opts.config.DotEnvFS = dotfs
 		}
 	}
 }
@@ -225,7 +228,8 @@ func WithConfig(o config.Options) Option {
 // Embed gives the application its embedded files: config/ holds the
 // configuration (application*.yaml), static/ is served under /static with
 // fingerprinted URLs (public: these files are for browsers). Either may be
-// absent.
+// absent. .env files are still read from the working directory, under the
+// dev profile.
 //
 //	//go:embed config static
 //	var assets embed.FS
@@ -236,6 +240,11 @@ func Embed(files fs.FS) Option {
 		opts.files = files
 		if sub, ok := subDir(files, "config"); ok && opts.config.FS == nil {
 			opts.config.FS = sub
+			// .env holds local values and is never embedded: it stays in
+			// the working directory.
+			if opts.config.DotEnvFS == nil {
+				opts.config.DotEnvFS = os.DirFS(".")
+			}
 		}
 	}
 }

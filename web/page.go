@@ -89,6 +89,11 @@ func (redirect) Render(context.Context, io.Writer) error { return nil }
 // Redirect returns a view that sends the browser to url: HX-Redirect for
 // htmx requests, 303 See Other otherwise. url must be a local path ("/..."),
 // which rules out open redirects; anything else is a server error.
+//
+// An [ErrorView] may return it too, to send a 401 to the login page for
+// instance. The redirect then carries none of the error's headers (such as
+// WWW-Authenticate), and a URL off the site is logged and answered with
+// the error's status and [DefaultErrorView].
 func Redirect(url string) View { return redirect{url} }
 
 func localPath(u string) bool {
