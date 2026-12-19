@@ -4,6 +4,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync"
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/security"
@@ -24,6 +26,7 @@ func wire(a *tenon.App) error {
 	shop := &Shop{hub: hub}
 
 	a.Page("/orders", ordersPage())
+	a.GET("/orders/list", shop.List)
 	a.GET("/events", shop.Events)
 	a.POST("/orders/{id}/ready", shop.Ready, security.Role("staff"))
 	return wireDemo(a)
@@ -33,7 +36,16 @@ func wire(a *tenon.App) error {
 
 // Shop tells its customers when their orders are ready.
 type Shop struct {
-	hub *sse.Hub
+	hub   *sse.Hub
+	mu    sync.Mutex
+	ready []int64
+}
+
+// List is the list of ready orders, the fragment the page reloads.
+func (s *Shop) List(ctx context.Context, _ web.NoInput) (web.View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return orderList(slices.Clone(s.ready)), nil
 }
 
 // #region stream
@@ -57,6 +69,9 @@ type Ready struct {
 // Ready marks an order ready: every open list reloads, and its customer
 // gets a notice.
 func (s *Shop) Ready(ctx context.Context, in Ready) (web.NoContent, error) {
+	s.mu.Lock()
+	s.ready = append(s.ready, in.ID)
+	s.mu.Unlock()
 	if err := s.hub.Publish(ctx, "orders", sse.Signal("orders-changed")); err != nil {
 		return web.NoContent{}, err
 	}

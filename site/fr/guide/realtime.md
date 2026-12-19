@@ -53,6 +53,12 @@ sujet qui appartient à un seul utilisateur.
 le `hx-target` de l'élément, avec son `hx-swap`. Les événements nommés
 (signaux) déclenchent `hx-trigger="orders-changed from:body"`.
 
+La liste se recharge aussi sur `htmx:sse:after:connection`, déclenché à
+chaque ouverture du flux : au chargement de la page, et quand le
+navigateur se reconnecte après `sse.max-age` ou une coupure réseau. Les
+événements publiés pendant la déconnexion ne sont pas rejoués : c'est ce
+rechargement qui garde la liste juste.
+
 <<< @/code/examples/realtime/views.templ#notice
 
 ## Les flux en production
@@ -68,8 +74,15 @@ Un hub livre aux flux de sa propre instance. Avec plusieurs instances,
 l'événement dans la base, dans la transaction de son contexte s'il y en
 a une (livré une fois validée), et chaque instance le livre à ses flux.
 Les événements ne sont pas rejoués : une page qui se reconnecte reçoit
-les événements publiés à partir de ce moment ; une page recharge donc
-ses données à l'ouverture de son flux.
+les événements publiés à partir de ce moment, d'où le rechargement sur
+`htmx:sse:after:connection` ci-dessus.
+
+Sans relais, `Publish` envoie aussitôt, même dans une transaction qui
+sera ensuite annulée (rollback). Publiez plutôt après la validation :
+
+```go
+db.AfterCommit(ctx, func() { hub.Publish(ctx, "orders", sse.Signal("orders-changed")) })
+```
 
 ## Code complet
 

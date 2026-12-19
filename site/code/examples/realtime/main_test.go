@@ -82,10 +82,18 @@ func TestRules(t *testing.T) {
 	}
 }
 
-// The page links the SSE extension and connects to /events.
+// The page links the SSE extension and connects to /events; its list
+// reloads on the signal and on every (re)connection.
 func TestPage(t *testing.T) {
 	base := start(t)
-	code, body := as(t, base, "ada", false).Get(t, base+"/orders")
+	ada := as(t, base, "ada", false)
+	code, body := ada.Get(t, base+"/orders")
+	if !strings.Contains(body, `hx-get="/orders/list"`) || !strings.Contains(body, "htmx:sse:after:connection from:body") {
+		t.Errorf("list trigger:\n%s", body)
+	}
+	if lc, list := ada.Get(t, base+"/orders/list"); lc != 200 || !strings.Contains(list, `<ul id="order-list">`) {
+		t.Errorf("list = %d %s", lc, list)
+	}
 	if code != 200 || !strings.Contains(body, `hx-sse:connect="/events"`) || !strings.Contains(body, "/_assets/hx-sse-") {
 		t.Errorf("page:\n%s", body)
 	}

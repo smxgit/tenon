@@ -18,7 +18,8 @@ arrive dans la Dev UI au lieu d'une vraie boîte de réception.
 | `mail.smtp.port` | 587, ou 465 avec `tls` | |
 | `mail.smtp.tls` | `starttls` | `starttls`, `tls` (implicite), ou `none`, accepté seulement avec le profil `dev` |
 | `mail.smtp.username`, `password` | | envoyés en TLS seulement ; gardez le mot de passe en [secret](./configuration#les-secrets) |
-| `mail.theme.color`, `background`, `text`, `logo`, `name` | | l'apparence des blocs |
+| `mail.theme.color`, `background`, `text` | `#2563eb`, `#f4f4f5`, `#18181b` | les couleurs des blocs |
+| `mail.theme.logo`, `name` | `name` : le nom de `mail.from` | l'en-tête des messages |
 
 ## Les templates
 
@@ -70,8 +71,8 @@ d'exemple. Sans `tenon dev`, le profil `dev` démarre sans
 attend ou échoue. Pour un message qui ne doit pas se perdre, comme une
 confirmation de commande, envoyez-le depuis une
 [tâche de fond](./jobs), qui réessaie, et mettez la tâche en file dans
-la même transaction que la commande : une commande annulée n'envoie
-rien.
+la même transaction que la commande : si la transaction est annulée
+(rollback), rien n'est envoyé.
 
 ## Code complet
 

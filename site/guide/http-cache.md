@@ -23,9 +23,12 @@ size of a page holding the user's secrets and guess them (the BREACH
 attack). Current browsers send this header, so your own pages are still
 compressed.
 
+One case remains: a page of your own site that shows a secret next to
+text the visitor chose, such as a search term from the URL. Give such a
+route `web.NoCompression()`.
+
 Server-sent events, `HEAD` and `Range` requests and responses already
-encoded are never compressed. `web.NoCompression()` turns it off for one
-route.
+encoded are never compressed.
 
 ## Route options
 
@@ -62,7 +65,8 @@ larger, or streamed.
 
 Files of `static/` are served under `/static` with a **fingerprint**,
 part of their content's hash, in the name: `web.Asset(ctx, "app.css")`
-gives `/static/app.3f2a9c1b7d0e.css`, and `web.Head()` links them.
+gives `/static/app.3f2a9c1b7d0e.css`, and `web.Head()` links the
+`.css` files at the root of `static/`.
 
 | URL | `Cache-Control` |
 | --- | --- |

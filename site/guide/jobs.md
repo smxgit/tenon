@@ -11,8 +11,8 @@ and runs scheduled jobs once per slot, however many instances run.
 tenon add jobs
 ```
 
-`tenon add jobs` adds the migration of the jobs tables, for your
-database, and the wiring line. The queue then starts after the database
+`tenon add jobs` adds the migration of the jobs tables (a file per
+database; the one of your driver runs) and the wiring line. The queue then starts after the database
 and its migrations, and stops before it.
 
 <<< @/code/examples/jobs/main.go#wire
@@ -35,7 +35,7 @@ What the function returns decides what follows:
 | --- | --- |
 | `nil` | the job is done |
 | an error | it runs again later: 15 s, 30 s, 1 min… up to 6 h between attempts, 10 attempts in all |
-| `jobs.RetryIn(d, err)` | it runs again after `d` |
+| `jobs.RetryIn(d, err)` | it runs again after `d`, still counted as an attempt |
 | `jobs.Cancel(err)` | it fails at once, without retrying |
 
 A job runs **at least once**: if an instance dies while it runs, it runs
@@ -87,7 +87,10 @@ retries or cancels one. The queue is a component: `/readyz` reports it.
 
 In a test, set `jobs.enabled: false` and call `q.Drain(ctx)`: it runs
 every due job, and those they enqueue, in the test itself. `q.List`
-returns the jobs in a given state.
+returns the jobs in a given state. The test gets the queue by wrapping
+the wiring function:
+
+<<< @/code/examples/jobs/main_test.go#start
 
 ## Full code
 

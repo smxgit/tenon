@@ -13,8 +13,8 @@ d'instances.
 tenon add jobs
 ```
 
-`tenon add jobs` ajoute la migration des tables des tâches, pour votre
-base, et la ligne de câblage. La file démarre alors après la base et ses
+`tenon add jobs` ajoute la migration des tables des tâches (un fichier
+par base ; celui de votre pilote s'exécute) et la ligne de câblage. La file démarre alors après la base et ses
 migrations, et s'arrête avant elle.
 
 <<< @/code/examples/jobs/main.go#wire
@@ -37,7 +37,7 @@ Ce que renvoie la fonction décide de la suite :
 | --- | --- |
 | `nil` | la tâche est terminée |
 | une erreur | elle est relancée plus tard : 15 s, 30 s, 1 min… jusqu'à 6 h entre deux essais, 10 essais en tout |
-| `jobs.RetryIn(d, err)` | elle est relancée après `d` |
+| `jobs.RetryIn(d, err)` | elle est relancée après `d`, toujours compté comme un essai |
 | `jobs.Cancel(err)` | elle échoue aussitôt, sans nouvel essai |
 
 Une tâche s'exécute **au moins une fois** : si une instance s'arrête
@@ -50,7 +50,7 @@ qu'elle a déjà fait.
 <<< @/code/examples/jobs/main.go#enqueue
 
 Mise en file dans un `db.Tx`, la tâche fait partie de la transaction : si
-la commande est annulée, la tâche n'a jamais existé, et aucun mail ne
+la transaction est annulée (rollback), la tâche n'a jamais existé, et aucun mail ne
 part pour une commande qui n'est pas là. Mise en file en dehors, elle est
 enregistrée aussitôt.
 
@@ -93,7 +93,10 @@ erreur, et en relance ou en annule une. La file est un composant :
 
 Dans un test, réglez `jobs.enabled: false` et appelez `q.Drain(ctx)` :
 il exécute chaque tâche due, et celles qu'elles mettent en file, dans le
-test lui-même. `q.List` renvoie les tâches dans un état donné.
+test lui-même. `q.List` renvoie les tâches dans un état donné. Le test
+obtient la file en enveloppant la fonction de câblage :
+
+<<< @/code/examples/jobs/main_test.go#start
 
 ## Code complet
 

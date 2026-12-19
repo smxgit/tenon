@@ -18,7 +18,8 @@ of a real inbox.
 | `mail.smtp.port` | 587, or 465 with `tls` | |
 | `mail.smtp.tls` | `starttls` | `starttls`, `tls` (implicit), or `none`, accepted only in the `dev` profile |
 | `mail.smtp.username`, `password` | | sent over TLS only; keep the password a [secret](./configuration#secrets) |
-| `mail.theme.color`, `background`, `text`, `logo`, `name` | | the look of the blocks |
+| `mail.theme.color`, `background`, `text` | `#2563eb`, `#f4f4f5`, `#18181b` | the colours of the blocks |
+| `mail.theme.logo`, `name` | `name`: the name of `mail.from` | the header of the messages |
 
 ## Templates
 

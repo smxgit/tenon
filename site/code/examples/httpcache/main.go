@@ -6,7 +6,7 @@ import (
 	"context"
 	"embed"
 	"fmt"
-	"strings"
+	"slices"
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/web"
@@ -29,8 +29,9 @@ func wire(a *tenon.App) error {
 	// The stock is checked each time, but costs nothing while it is the same.
 	a.GET("/api/stock", stock, web.ETag())
 
-	// A file sent whole, never compressed.
-	a.GET("/api/export", export, web.NoCompression())
+	// The search term, chosen by the visitor, next to the account's data:
+	// never compressed (BREACH).
+	a.GET("/api/search", search, web.NoCompression())
 	return nil
 }
 
@@ -60,11 +61,18 @@ func stock(ctx context.Context, _ web.NoInput) (Stock, error) {
 	return Stock{Teapots: 3}, nil
 }
 
-// Export is a CSV export.
-type Export struct {
-	CSV string `json:"csv"`
+// SearchInput is the query of /api/search.
+type SearchInput struct {
+	Q string `query:"q" validate:"max=100"`
 }
 
-func export(ctx context.Context, _ web.NoInput) (Export, error) {
-	return Export{CSV: strings.Repeat("id,name\n", 500)}, nil
+// Results echo the search term next to the account's data.
+type Results struct {
+	Query   string   `json:"query"`
+	Account string   `json:"account"`
+	Orders  []string `json:"orders"`
+}
+
+func search(ctx context.Context, in SearchInput) (Results, error) {
+	return Results{Query: in.Q, Account: "acct_7f3e…", Orders: slices.Repeat([]string{"A-1042"}, 200)}, nil
 }

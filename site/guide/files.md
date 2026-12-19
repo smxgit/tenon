@@ -20,7 +20,7 @@ elsewhere, such as an object storage.
 
 A `web.Upload` field reads a file of a `multipart/form-data` form, the
 kind `<form enctype="multipart/form-data">` sends. `tenon generate`
-requires two rules on it:
+requires `maxsize` and `types` on it, and `max` on a list:
 
 | Rule | Checks |
 | --- | --- |
@@ -29,10 +29,12 @@ requires two rules on it:
 | `required` | that a file was sent |
 | `max=5` | for `[]web.Upload`, the number of files |
 
-The type comes from the file's first bytes, never from its name or from
-what the browser says: an HTML page named `photo.png` is refused with
-`422 this type of file is not accepted`, and a file over its size with
-`422 must be at most 2 MB`. `Upload.Name`, the name the visitor gave,
+The type comes from the file's first bytes; the name only tells apart
+formats of the same family (a `.csv` is text, a `.docx` a zip), and no
+name turns text into HTML or an image. An HTML page named `photo.png`
+is refused with `422 this type of file is not accepted`, and a file over
+its size with `422 must be at most 2 MB`, or `413` when the whole
+request exceeds `maxsize` plus `server.max-body-bytes`. `Upload.Name`, the name the visitor gave,
 is for display only.
 
 `Save` stores the file under a new random key, such as
@@ -48,7 +50,7 @@ Public files are served by Tenon with:
 | `Cache-Control` | `public, max-age=31536000, immutable`: a key never changes content |
 | `Content-Type` | from the stored type |
 | `X-Content-Type-Options` | `nosniff` |
-| `Content-Security-Policy` | `default-src 'none'; sandbox` |
+| `Content-Security-Policy` | `default-src 'none'; sandbox` (without `sandbox` for PDF, which it breaks) |
 | `Content-Disposition` | `inline` for images, audio, video and PDF, `attachment` for the rest |
 
 The store refuses the types a browser would run, such as HTML and SVG,

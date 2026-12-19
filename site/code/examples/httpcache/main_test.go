@@ -26,12 +26,12 @@ func TestCompression(t *testing.T) {
 	base := start(t)
 	big := sitetest.Send(t, "GET", base+"/api/catalog", "", "", "Accept-Encoding", gzip)
 	small := sitetest.Send(t, "GET", base+"/api/stock", "", "", "Accept-Encoding", gzip)
-	off := sitetest.Send(t, "GET", base+"/api/export", "", "", "Accept-Encoding", gzip)
+	off := sitetest.Send(t, "GET", base+"/api/search?q=tea", "", "", "Accept-Encoding", gzip)
 	if big.Header.Get("Content-Encoding") != "gzip" || big.Header.Get("Vary") == "" || !strings.Contains(big.Header.Get("Vary"), "Accept-Encoding") {
 		t.Errorf("catalog: %v", big.Header)
 	}
 	if small.Header.Get("Content-Encoding") != "" || off.Header.Get("Content-Encoding") != "" {
-		t.Errorf("stock %q, export %q", small.Header.Get("Content-Encoding"), off.Header.Get("Content-Encoding"))
+		t.Errorf("stock %q, search %q", small.Header.Get("Content-Encoding"), off.Header.Get("Content-Encoding"))
 	}
 	// With a session cookie and no sign that the site itself asked, the
 	// response is not compressed (BREACH).

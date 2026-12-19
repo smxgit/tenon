@@ -50,6 +50,12 @@ shared, and send HTML only to a topic that belongs to one user.
 element's `hx-target`, with its `hx-swap`. Named events (signals)
 trigger `hx-trigger="orders-changed from:body"`.
 
+The list also reloads on `htmx:sse:after:connection`, which fires each
+time the stream opens: at page load, and when the browser reconnects
+after `sse.max-age` or a dropped network. Events published while it was
+disconnected are not replayed, so this reload is what keeps the list
+right.
+
 <<< @/code/examples/realtime/views.templ#notice
 
 ## Streams in production
@@ -65,8 +71,15 @@ instances, `tenon add sse-relay` adds `sse.Relay(db)`: `Publish` then
 writes the event to the database, in the transaction of its context if
 there is one (delivered once it commits), and every instance delivers
 it to its streams. Events are not replayed: a page that reconnects gets
-the events published from then on, so a page reloads its data when its
-stream opens.
+the events published from then on, hence the reload on
+`htmx:sse:after:connection` above.
+
+Without a relay, `Publish` sends at once, even inside a transaction that
+later rolls back. Publish after the commit instead:
+
+```go
+db.AfterCommit(ctx, func() { hub.Publish(ctx, "orders", sse.Signal("orders-changed")) })
+```
 
 ## Full code
 

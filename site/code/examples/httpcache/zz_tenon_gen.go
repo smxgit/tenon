@@ -4,10 +4,29 @@ package main
 
 import (
 	"encoding/json/jsontext"
+	"net/http"
 
 	"github.com/smxgit/tenon/web"
+	"github.com/smxgit/tenon/web/bind"
 	"github.com/smxgit/tenon/web/jsonc"
 )
+
+// Bind reads SearchInput from the request, as its struct tags say.
+func (in *SearchInput) Bind(r *http.Request) error {
+	var errs bind.Errors
+	bind.String(&errs, "q", &in.Q, bind.Query(r, "q"))
+	if err := errs.Err(); err != nil {
+		return err
+	}
+	return in.Validate()
+}
+
+// Validate checks SearchInput against its validate tags.
+func (in *SearchInput) Validate() error {
+	var errs bind.Errors
+	bind.MaxLen(&errs, "q", in.Q, 100)
+	return errs.Err()
+}
 
 // tenonEncodeSliceProduct writes []Product as encoding/json/v2 does.
 func tenonEncodeSliceProduct(enc *jsontext.Encoder, v *[]Product) error {
@@ -55,29 +74,41 @@ func tenonDecodeSliceProduct(dec *jsontext.Decoder, v *[]Product) error {
 	return nil
 }
 
-// tenonEncodeExport writes Export as encoding/json/v2 does.
-func tenonEncodeExport(enc *jsontext.Encoder, v *Export) error {
+// tenonEncodeResults writes Results as encoding/json/v2 does.
+func tenonEncodeResults(enc *jsontext.Encoder, v *Results) error {
 	if err := enc.WriteToken(jsontext.BeginObject); err != nil {
 		return err
 	}
-	if err := enc.WriteToken(jsontext.String("csv")); err != nil {
+	if err := enc.WriteToken(jsontext.String("query")); err != nil {
 		return err
 	}
-	if err := enc.WriteToken(jsontext.String(string(v.CSV))); err != nil {
+	if err := enc.WriteToken(jsontext.String(string(v.Query))); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("account")); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String(string(v.Account))); err != nil {
+		return err
+	}
+	if err := enc.WriteToken(jsontext.String("orders")); err != nil {
+		return err
+	}
+	if err := tenonEncodeSliceString(enc, &v.Orders); err != nil {
 		return err
 	}
 	return enc.WriteToken(jsontext.EndObject)
 }
 
-// tenonDecodeExport reads Export as encoding/json/v2 does.
-func tenonDecodeExport(dec *jsontext.Decoder, v *Export) error {
+// tenonDecodeResults reads Results as encoding/json/v2 does.
+func tenonDecodeResults(dec *jsontext.Decoder, v *Results) error {
 	if null, err := jsonc.Null(dec); err != nil {
 		return err
 	} else if null {
-		*v = Export{}
+		*v = Results{}
 		return nil
 	}
-	if _, err := jsonc.BeginObject(dec, "Export"); err != nil {
+	if _, err := jsonc.BeginObject(dec, "Results"); err != nil {
 		return err
 	}
 	for {
@@ -93,20 +124,36 @@ func tenonDecodeExport(dec *jsontext.Decoder, v *Export) error {
 			return err
 		}
 		switch name {
-		case "csv":
+		case "query":
 			if null, err := jsonc.Null(dec); err != nil {
 				return err
 			} else if null {
-				v.CSV = ""
+				v.Query = ""
 			} else {
 				x, err := jsonc.ReadString(dec, "string")
 				if err != nil {
 					return err
 				}
-				v.CSV = string(x)
+				v.Query = string(x)
+			}
+		case "account":
+			if null, err := jsonc.Null(dec); err != nil {
+				return err
+			} else if null {
+				v.Account = ""
+			} else {
+				x, err := jsonc.ReadString(dec, "string")
+				if err != nil {
+					return err
+				}
+				v.Account = string(x)
+			}
+		case "orders":
+			if err := tenonDecodeSliceString(dec, &v.Orders); err != nil {
+				return err
 			}
 		default:
-			if err := jsonc.Unknown(dec, name, "Export"); err != nil {
+			if err := jsonc.Unknown(dec, name, "Results"); err != nil {
 				return err
 			}
 		}
@@ -247,21 +294,78 @@ func tenonDecodeProduct(dec *jsontext.Decoder, v *Product) error {
 	}
 }
 
+// tenonEncodeSliceString writes []string as encoding/json/v2 does.
+func tenonEncodeSliceString(enc *jsontext.Encoder, v *[]string) error {
+	if err := enc.WriteToken(jsontext.BeginArray); err != nil {
+		return err
+	}
+	for i := range *v {
+		if err := enc.WriteToken(jsontext.String(string((*v)[i]))); err != nil {
+			return err
+		}
+	}
+	return enc.WriteToken(jsontext.EndArray)
+}
+
+// tenonDecodeSliceString reads []string as encoding/json/v2 does.
+func tenonDecodeSliceString(dec *jsontext.Decoder, v *[]string) error {
+	if null, err := jsonc.Null(dec); err != nil {
+		return err
+	} else if null {
+		*v = nil
+		return nil
+	}
+	if _, err := jsonc.BeginArray(dec, "[]string"); err != nil {
+		return err
+	}
+	s := (*v)[:0]
+	if s == nil {
+		s = []string{}
+	}
+	for {
+		more, err := jsonc.More(dec)
+		if err != nil {
+			return err
+		}
+		if !more {
+			break
+		}
+		var e string
+		if null, err := jsonc.Null(dec); err != nil {
+			return err
+		} else if null {
+			e = ""
+		} else {
+			x, err := jsonc.ReadString(dec, "string")
+			if err != nil {
+				return err
+			}
+			e = string(x)
+		}
+		s = append(s, e)
+	}
+	*v = s
+	return nil
+}
+
 // tenonSchemas are the JSON Schemas of the named types above, for the
 // OpenAPI document.
 var tenonSchemas = map[string]string{
-	"Export":  `{"type":"object","properties":{"csv":{"type":"string"}},"required":["csv"]}`,
 	"Product": `{"type":"object","properties":{"id":{"type":"integer","format":"int64"},"name":{"type":"string"}},"required":["id","name"]}`,
+	"Results": `{"type":"object","properties":{"query":{"type":"string"},"account":{"type":"string"},"orders":{"type":"array","items":{"type":"string"}}},"required":["query","account","orders"]}`,
 	"Stock":   `{"type":"object","properties":{"teapots":{"type":"integer","format":"int64"}},"required":["teapots"]}`,
 }
 
 // The codecs and schemas of the handlers' JSON, and what their inputs
 // read, for the OpenAPI document.
 func init() {
+	web.RegisterInput[SearchInput](web.InputSchema{Params: []web.Param{
+		{In: "query", Name: "q", Schema: `{"type":"string","maxLength":100}`},
+	}})
 	web.RegisterJSON(web.JSONCodec[[]Product]{Encode: tenonEncodeSliceProduct, Decode: tenonDecodeSliceProduct,
 		Schema: &web.Schema{JSON: `{"type":"array","items":{"$ref":"#/components/schemas/Product"}}`, Components: tenonSchemas}})
-	web.RegisterJSON(web.JSONCodec[Export]{Encode: tenonEncodeExport, Decode: tenonDecodeExport,
-		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/Export"}`, Components: tenonSchemas}})
+	web.RegisterJSON(web.JSONCodec[Results]{Encode: tenonEncodeResults, Decode: tenonDecodeResults,
+		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/Results"}`, Components: tenonSchemas}})
 	web.RegisterJSON(web.JSONCodec[Stock]{Encode: tenonEncodeStock, Decode: tenonDecodeStock,
 		Schema: &web.Schema{JSON: `{"$ref":"#/components/schemas/Stock"}`, Components: tenonSchemas}})
 }

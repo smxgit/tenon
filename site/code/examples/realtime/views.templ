@@ -1,6 +1,10 @@
 package main
 
-import "github.com/smxgit/tenon/web"
+import (
+	"fmt"
+
+	"github.com/smxgit/tenon/web"
+)
 
 // layout wraps the pages: web.Head adds htmx and, with the sse module
 // installed, its SSE extension.
@@ -19,16 +23,27 @@ templ layout(content templ.Component) {
 }
 
 // #region page
-// ordersPage connects to /events once; its list reloads on the signal
-// orders-changed, and notices arrive as HTML in #notices.
+// ordersPage connects to /events once. Its list loads when the stream
+// opens, and again on each reconnection (events published in between are
+// not replayed) and on the signal orders-changed. Notices arrive as HTML
+// in #notices.
 templ ordersPage() {
 	<div hx-sse:connect="/events" hx-target="#notices" hx-swap="afterbegin">
 		<ul id="notices"></ul>
 	</div>
-	<div id="orders" hx-get="/orders/list" hx-trigger="load, orders-changed from:body"></div>
+	<div id="orders" hx-get="/orders/list" hx-trigger="htmx:sse:after:connection from:body, orders-changed from:body"></div>
 }
 
 // #endregion page
+
+// orderList is the fragment of /orders/list.
+templ orderList(ready []int64) {
+	<ul id="order-list">
+		for _, id := range ready {
+			<li>Order { fmt.Sprint(id) } is ready</li>
+		}
+	</ul>
+}
 
 // #region notice
 // notice is the fragment pushed to one user.

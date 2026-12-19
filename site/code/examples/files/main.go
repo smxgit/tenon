@@ -3,8 +3,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 
@@ -71,7 +71,9 @@ func (s *Shop) SetPhoto(ctx context.Context, in PhotoInput) (Photo, error) {
 	s.photos[in.ID] = f.Key
 	s.mu.Unlock()
 	if old != "" {
-		s.store.Delete(ctx, files.Public, old)
+		if err := s.store.Delete(ctx, files.Public, old); err != nil {
+			slog.WarnContext(ctx, "the previous photo stays", "key", old, "err", err)
+		}
 	}
 	return Photo{URL: s.store.URL(f.Key)}, nil
 }
@@ -132,11 +134,7 @@ func (s *Shop) RemovePhoto(ctx context.Context, in OrderID) (web.NoContent, erro
 	if key == "" {
 		return web.NoContent{}, web.NotFound("no photo")
 	}
-	err := s.store.Delete(ctx, files.Public, key)
-	if errors.Is(err, files.ErrNotFound) {
-		return web.NoContent{}, nil
-	}
-	return web.NoContent{}, err
+	return web.NoContent{}, s.store.Delete(ctx, files.Public, key) // a missing file is no error
 }
 
 // wireDemo adds a login for anyone, for the example's tests only.

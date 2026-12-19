@@ -47,6 +47,8 @@ type OrderInput struct {
 // #region send
 // Order confirms an order by e-mail, with the template mail/order.html.
 func (s *Shop) Order(ctx context.Context, in OrderInput) (web.NoContent, error) {
+	// In an application, the address comes from the order row, never
+	// from the request: a public route must not mail anyone it is told to.
 	err := s.mailer.Send(ctx, mail.Message{
 		To:       []string{in.Email},
 		Template: "order",

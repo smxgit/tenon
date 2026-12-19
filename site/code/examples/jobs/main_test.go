@@ -12,6 +12,7 @@ import (
 
 const js = "application/json"
 
+// #region start
 // start runs the shop with its workers off: the test runs the jobs with
 // Drain, at the moment it chooses.
 func start(t *testing.T) (string, *jobs.Queue) {
@@ -31,6 +32,8 @@ func start(t *testing.T) (string, *jobs.Queue) {
 	}
 	return app.URL, q
 }
+
+// #endregion start
 
 func list(t *testing.T, q *jobs.Queue, s jobs.State) []jobs.JobInfo {
 	l, err := q.List(t.Context(), jobs.Filter{State: s})

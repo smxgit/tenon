@@ -24,9 +24,12 @@ mesurer la taille compressée d'une page contenant les secrets de
 l'utilisateur et les deviner (l'attaque BREACH). Les navigateurs actuels
 envoient cet en-tête : vos propres pages restent compressées.
 
+Un cas reste : une page de votre propre site qui affiche un secret à côté
+d'un texte choisi par le visiteur, comme un terme de recherche tiré de
+l'URL. Donnez à une telle route `web.NoCompression()`.
+
 Les événements serveur (SSE), les requêtes `HEAD` et `Range` et les
-réponses déjà encodées ne sont jamais compressés. `web.NoCompression()`
-la désactive pour une route.
+réponses déjà encodées ne sont jamais compressés.
 
 ## Les options de route
 
@@ -66,7 +69,8 @@ réponse, mais la vérifier avant de s'en servir.
 Les fichiers de `static/` sont servis sous `/static` avec une
 **empreinte**, une partie du hachage de leur contenu, dans le nom :
 `web.Asset(ctx, "app.css")` donne `/static/app.3f2a9c1b7d0e.css`, et
-`web.Head()` les relie à la page.
+`web.Head()` relie à la page les fichiers `.css` à la racine de
+`static/`.
 
 | URL | `Cache-Control` |
 | --- | --- |

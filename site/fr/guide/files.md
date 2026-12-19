@@ -21,8 +21,8 @@ ailleurs, comme dans un stockage objet.
 
 Un champ `web.Upload` lit un fichier d'un formulaire
 `multipart/form-data`, celui qu'envoie `<form
-enctype="multipart/form-data">`. `tenon generate` exige deux règles
-dessus :
+enctype="multipart/form-data">`. `tenon generate` exige `maxsize`
+et `types` dessus, et `max` sur une liste :
 
 | Règle | Vérifie |
 | --- | --- |
@@ -31,10 +31,13 @@ dessus :
 | `required` | qu'un fichier a été envoyé |
 | `max=5` | pour `[]web.Upload`, le nombre de fichiers |
 
-Le type vient des premiers octets du fichier, jamais de son nom ni de ce
-que dit le navigateur : une page HTML nommée `photo.png` est refusée avec
+Le type vient des premiers octets du fichier ; le nom ne fait que
+distinguer les formats d'une même famille (un `.csv` est du texte, un
+`.docx` un zip), et aucun nom ne change du texte en HTML ou en image.
+Une page HTML nommée `photo.png` est refusée avec
 `422 this type of file is not accepted`, et un fichier trop gros avec
-`422 must be at most 2 MB`. `Upload.Name`, le nom donné par le visiteur,
+`422 must be at most 2 MB`, ou `413` quand la requête entière dépasse
+`maxsize` plus `server.max-body-bytes`. `Upload.Name`, le nom donné par le visiteur,
 ne sert qu'à l'affichage.
 
 `Save` garde le fichier sous une nouvelle clé aléatoire, comme
@@ -50,7 +53,7 @@ Les fichiers publics sont servis par Tenon avec :
 | `Cache-Control` | `public, max-age=31536000, immutable` : une clé ne change jamais de contenu |
 | `Content-Type` | d'après le type gardé |
 | `X-Content-Type-Options` | `nosniff` |
-| `Content-Security-Policy` | `default-src 'none'; sandbox` |
+| `Content-Security-Policy` | `default-src 'none'; sandbox` (sans `sandbox` pour les PDF, qu'il casse) |
 | `Content-Disposition` | `inline` pour les images, l'audio, la vidéo et le PDF, `attachment` pour le reste |
 
 Le stockage refuse les types qu'un navigateur exécuterait, comme HTML et
