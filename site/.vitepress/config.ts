@@ -11,6 +11,9 @@ const steps = ['create', 'first-page', 'routes', 'form', 'database', 'htmx', 'ac
 // The Essentials guides, in order: guide/<name>.md.
 const essentials = ['app', 'configuration', 'routing', 'pages', 'json-api', 'errors', 'middleware', 'html-template']
 
+// The Go for Tenon pages, in order: go/<name>.md.
+const goPages = ['modules', 'errors', 'context', 'interfaces', 'generics', 'struct-tags', 'tests']
+
 function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sidebar {
   return [
     {
@@ -31,6 +34,10 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
     {
       text: t.essentials,
       items: essentials.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
+    },
+    {
+      text: t.goForTenon,
+      items: goPages.map((s) => ({ text: t[`go-${s}`], link: `${prefix}/go/${s}` })),
     },
     {
       text: t.reference,
@@ -57,6 +64,9 @@ const en = {
   'g-routing': 'Routing and handlers', 'g-pages': 'Pages, layouts and htmx',
   'g-json-api': 'JSON APIs and OpenAPI', 'g-errors': 'Errors',
   'g-middleware': 'Middleware', 'g-html-template': 'Pages with html/template',
+  goForTenon: 'Go for Tenon', 'go-modules': 'Modules and packages', 'go-errors': 'Errors',
+  'go-context': 'context.Context', 'go-interfaces': 'Interfaces', 'go-generics': 'Generics',
+  'go-struct-tags': 'Struct tags', 'go-tests': 'Tests',
 }
 
 const fr = {
@@ -73,6 +83,9 @@ const fr = {
   'g-routing': 'Les routes et les handlers', 'g-pages': 'Pages, mises en page et htmx',
   'g-json-api': 'Les API JSON et OpenAPI', 'g-errors': 'Les erreurs',
   'g-middleware': 'Les middlewares', 'g-html-template': 'Des pages avec html/template',
+  goForTenon: 'Go pour Tenon', 'go-modules': 'Les modules et les paquets', 'go-errors': 'Les erreurs',
+  'go-context': 'context.Context', 'go-interfaces': 'Les interfaces', 'go-generics': 'Les génériques',
+  'go-struct-tags': 'Les tags de struct', 'go-tests': 'Les tests',
 }
 
 // regionMarker matches the lines that delimit a region of an example
@@ -123,7 +136,7 @@ export default defineConfig({
       description: 'A Go web framework for HTML apps and JSON APIs: secure by default, no magic.',
       themeConfig: {
         nav: [
-          { text: en.guide, link: '/guide/introduction', activeMatch: '/guide/' },
+          { text: en.guide, link: '/guide/introduction', activeMatch: '/(guide|go)/' },
           { text: en.tutorial, link: '/tutorial/', activeMatch: '/tutorial/' },
           { text: en.reference, link: '/reference/configuration', activeMatch: '/reference/' },
         ],
@@ -138,7 +151,7 @@ export default defineConfig({
       description: 'Un framework web Go pour applications HTML et API JSON : sûr par défaut, sans magie.',
       themeConfig: {
         nav: [
-          { text: fr.guide, link: '/fr/guide/introduction', activeMatch: '/fr/guide/' },
+          { text: fr.guide, link: '/fr/guide/introduction', activeMatch: '/fr/(guide|go)/' },
           { text: fr.tutorial, link: '/fr/tutorial/', activeMatch: '/fr/tutorial/' },
           { text: fr.reference, link: '/fr/reference/configuration', activeMatch: '/fr/reference/' },
         ],

@@ -21,7 +21,8 @@ live, tests, and an image you can run in a container.
 
 You need Go and the `tenon` command: see [Installation](../guide/installation).
 No knowledge of Go is assumed: the **Go corner** boxes explain each notion
-the first time the tutorial uses it.
+the first time the tutorial uses it, and the [Go for Tenon](../go/modules)
+pages go further.
 
 A new file is first shown from its top: the `package` line and the
 imports. In a Go file you change, the snippets leave the imports out:
