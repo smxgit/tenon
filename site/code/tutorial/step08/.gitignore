@@ -1,0 +1,7 @@
+/bookshelf
+/bookshelf.exe
+.env
+/dist/
+.env.*
+*.db
+/data/files/

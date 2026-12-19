@@ -40,7 +40,7 @@ commentaires), comme le code de toute la documentation.
 4. [Un formulaire, la validation, les erreurs dans la page](./04-form)
 5. [Une base de données : migration, entité, dépôt généré](./05-database)
 6. [htmx : mettre à jour une partie de la page](./06-htmx)
-7. Les comptes : sessions, connexion, règles d'accès
-8. L'envoi de fichiers : une couverture de livre
+7. [Les comptes : sessions, connexion, règles d'accès](./07-accounts)
+8. [L'envoi de fichiers : une couverture de livre](./08-covers)
 9. Le temps réel : les autres voient un nouveau livre apparaître
 10. Les tests, la compilation et le déploiement en conteneur

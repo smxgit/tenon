@@ -3,11 +3,14 @@
 package tutorialtest
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"io/fs"
+	"mime/multipart"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"testing"
@@ -76,6 +79,11 @@ func Post(t testing.TB, url string, form url.Values, header ...string) (status i
 
 func do(t testing.TB, method, url, typ string, body io.Reader, header []string) (int, string, string) {
 	t.Helper()
+	return send(t, client, method, url, typ, body, header)
+}
+
+func send(t testing.TB, c *http.Client, method, url, typ string, body io.Reader, header []string) (int, string, string) {
+	t.Helper()
 	req, err := http.NewRequest(method, url, body)
 	if err != nil {
 		t.Fatal(err)
@@ -86,11 +94,82 @@ func do(t testing.TB, method, url, typ string, body io.Reader, header []string) 
 	for i := 0; i+1 < len(header); i += 2 {
 		req.Header.Set(header[i], header[i+1])
 	}
-	resp, err := client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, resp.Header.Get("Location"), string(b)
+}
+
+// Browser keeps cookies between requests, as a browser does: a session
+// stays logged in. It does not follow redirects either.
+type Browser struct {
+	client *http.Client
+}
+
+// NewBrowser returns a browser with no cookies.
+func NewBrowser(t testing.TB) *Browser {
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Browser{client: &http.Client{Jar: jar, CheckRedirect: client.CheckRedirect}}
+}
+
+// Get requests url with the browser's cookies.
+func (b *Browser) Get(t testing.TB, url string, header ...string) (status int, body string) {
+	t.Helper()
+	status, _, body = send(t, b.client, "GET", url, "", nil, header)
+	return status, body
+}
+
+// Post sends form to url with the browser's cookies.
+func (b *Browser) Post(t testing.TB, url string, form url.Values, header ...string) (status int, location, body string) {
+	t.Helper()
+	return send(t, b.client, "POST", url, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), header)
+}
+
+// File is a file field of a multipart form.
+type File struct {
+	Field, Name string
+	Content     []byte
+}
+
+// PostMultipart sends fields and files to url as a form with
+// enctype="multipart/form-data" does, with the browser's cookies.
+func (b *Browser) PostMultipart(t testing.TB, url string, fields url.Values, files []File, header ...string) (status int, location, body string) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for k, vs := range fields {
+		for _, v := range vs {
+			w.WriteField(k, v)
+		}
+	}
+	for _, f := range files {
+		part, err := w.CreateFormFile(f.Field, f.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		part.Write(f.Content)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return send(t, b.client, "POST", url, w.FormDataContentType(), &buf, header)
+}
+
+// Response requests url with the browser's cookies and returns the
+// response, its body read, for headers.
+func (b *Browser) Response(t testing.TB, url string) (*http.Response, []byte) {
+	t.Helper()
+	resp, err := b.client.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, body
 }

@@ -34,7 +34,7 @@ does not work, compare your files with it.
 4. [A form, validation, errors shown in the page](./04-form)
 5. [A database: migration, entity, generated repository](./05-database)
 6. [htmx: update part of a page](./06-htmx)
-7. Accounts: sessions, login, access rules
-8. Uploads: a book cover
+7. [Accounts: sessions, login, access rules](./07-accounts)
+8. [Uploads: a book cover](./08-covers)
 9. Realtime: other people see a new book appear
 10. Tests, build, and deployment in a container
