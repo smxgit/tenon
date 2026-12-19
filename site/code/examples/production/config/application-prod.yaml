@@ -1,0 +1,14 @@
+# #region prod
+# Production: TLS from certificate files, renewed in place.
+server:
+  addr: ":8443"
+  tls:
+    mode: files
+    cert-file: /etc/shop/tls/cert.pem
+    key-file: /etc/shop/tls/key.pem
+management:
+  addr: ":9090" # probes only: never published
+log:
+  level: info # JSON by default
+# shop.webhook-key: from TENON_SHOP_WEBHOOK_KEY or a secret file
+# #endregion prod

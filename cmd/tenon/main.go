@@ -222,6 +222,16 @@ func dev(ctx context.Context, args []string, stderr io.Writer) error {
 	return devrun.Run(ctx, o)
 }
 
+// isHelp reports whether arg asks for help, as the flag package
+// understands it.
+func isHelp(arg string) bool {
+	switch arg {
+	case "-h", "-help", "--help", "--h":
+		return true
+	}
+	return false
+}
+
 // version is the module version of this binary, as go install or the tool
 // directive recorded it.
 func version() string {
@@ -243,6 +253,10 @@ func newCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	fs.Usage = func() {
 		fmt.Fprint(stderr, "Usage: tenon new app <dir> [options]\n\nCreates an application with HTML pages, a JSON API, tests and\nconfiguration per profile.\n\nOptions:\n")
 		fs.PrintDefaults()
+	}
+	if len(args) > 0 && isHelp(args[0]) {
+		fs.Usage()
+		return flag.ErrHelp
 	}
 	if len(args) == 0 || args[0] != "app" {
 		fs.Usage()
@@ -354,6 +368,10 @@ Example:
 Options:
 `)
 		fs.PrintDefaults()
+	}
+	if len(args) > 0 && isHelp(args[0]) {
+		fs.Usage()
+		return flag.ErrHelp
 	}
 	if len(args) == 0 || args[0] != "resource" {
 		fs.Usage()
