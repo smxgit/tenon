@@ -30,10 +30,11 @@ aide (`go tool tenon <commande> -h`), recopiée dans la
 `routes`, `config` et `openapi` lancent votre paquet main en **mode
 inspection** : la fonction de câblage s'exécute, rien ne démarre et rien
 n'écoute. Elles lisent la configuration comme l'application, depuis le
-dossier courant et l'environnement : donnez-leur le profil à examiner.
+dossier courant et l'environnement. Sans `-profile` ni `TENON_PROFILE`,
+elles prennent `dev` :
 
 ```sh
-go tool tenon routes -profile dev
+go tool tenon routes
 ```
 
 ```text
@@ -44,15 +45,16 @@ GET     /api/hello         public  main.NameInput  main.Greeting
 GET     /static/{path...}  public  -               -
 ```
 
-Sans profil, une application toute neuve créée avec `--db` s'arrête sur
-`datasource.url: is required` : l'adresse de la base n'est que dans
-`application-dev.yaml`.
+`-profile prod` examine la production ; une application toute neuve
+créée avec `--db` s'arrête alors sur `datasource.url: is required`, car
+l'adresse de la base n'est que dans `application-dev.yaml` : donnez-la
+avec `TENON_DATASOURCE_URL`.
 
 `tenon config` montre chaque clé qui a une valeur, avec le fichier et la
 ligne, ou la variable, qui l'a fixée. Les secrets sont masqués :
 
 ```sh
-go tool tenon config -profile dev
+go tool tenon config
 ```
 
 ```text
