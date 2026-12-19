@@ -10,8 +10,8 @@ document OpenAPI, sans annotations à entretenir.
 <<< @/code/examples/jsonapi/main.go#types
 
 Les tags `json` nomment les champs en JSON ; `omitempty` omet une liste
-vide. Les champs d'une entrée sans tag `path`, `query` ou `form` viennent
-du corps JSON ; `NewPrice` mélange les deux : `{id}` vient du chemin, le
+vide. Les champs d'une entrée sans tag de source (`path`, `query`, `form`,
+`header`, `cookie`, `file`) viennent du corps JSON ; `NewPrice` mélange les deux : `{id}` vient du chemin, le
 prix du corps.
 
 ## Un contrôleur pour une ressource

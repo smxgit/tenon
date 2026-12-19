@@ -1,6 +1,4 @@
 # Every profile reads this file first.
-server:
-  addr: ":8080"
 
 # #region shop
 shop:

@@ -38,7 +38,8 @@ A handler is written and tested like any function: no
 
 ## Inputs
 
-The input is a struct whose tags say where each field comes from:
+The input is a struct whose tags (see [Struct tags](../go/struct-tags))
+say where each field comes from:
 
 <<< @/code/examples/routing/main.go#inputs
 
@@ -59,7 +60,7 @@ checks it:
 | --- | --- |
 | `required` | the value is present and not empty |
 | `min=1`, `max=200` | a number's bounds, or a text's or a list's length |
-| `len=5` | a text's or a list's exact length |
+| `len=5` | a text's exact length, in characters |
 | `email` | an email address |
 | `oneof=draft published` | one of these values |
 | `trim` | removes the spaces around a text first |
@@ -109,8 +110,8 @@ not:
 wiring: web: route GET /notes declares no access rule: add web.Public() or web.Require(rule)
 ```
 
-`a.Access` sets the rule of the routes that say nothing, and a route, a
-group or a controller can say otherwise. `web.Public()` lets everyone
+`a.Access`, called before the routes, sets the rule of the routes that
+say nothing, and a route, a group or a controller can say otherwise. `web.Public()` lets everyone
 through; `web.Require(rule)` runs the rule before the handler:
 
 <<< @/code/examples/routing/main.go#rule

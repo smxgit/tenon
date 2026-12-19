@@ -39,7 +39,8 @@ Un handler s'écrit et se teste comme n'importe quelle fonction : pas de
 
 ## Les entrées
 
-L'entrée est une struct dont les tags disent d'où vient chaque champ :
+L'entrée est une struct dont les tags (voir
+[Les tags de struct](../go/struct-tags)) disent d'où vient chaque champ :
 
 <<< @/code/examples/routing/main.go#inputs
 
@@ -60,7 +61,7 @@ la vérifie :
 | --- | --- |
 | `required` | la valeur est présente et non vide |
 | `min=1`, `max=200` | les bornes d'un nombre, ou la longueur d'un texte ou d'une liste |
-| `len=5` | la longueur exacte d'un texte ou d'une liste |
+| `len=5` | la longueur exacte d'un texte, en caractères |
 | `email` | une adresse email |
 | `oneof=draft published` | l'une de ces valeurs |
 | `trim` | retire d'abord les espaces autour d'un texte |
@@ -113,8 +114,9 @@ route ne le dit pas :
 wiring: web: route GET /notes declares no access rule: add web.Public() or web.Require(rule)
 ```
 
-`a.Access` règle l'accès des routes qui ne disent rien, et une route, un
-groupe ou un contrôleur peut dire autre chose. `web.Public()` laisse
+`a.Access`, appelé avant les routes, règle l'accès des routes qui ne
+disent rien, et une route, un groupe ou un contrôleur peut dire autre
+chose. `web.Public()` laisse
 passer tout le monde ; `web.Require(rule)` lance la règle avant le
 handler :
 

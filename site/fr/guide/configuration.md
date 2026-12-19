@@ -68,6 +68,11 @@ compilation :
 TENON_PROFILE=prod TENON_SHOP_API_KEY=… ./shop
 ```
 
+Hors de `dev`, Tenon veut aussi savoir comment on joint l'application :
+ici `application-prod.yaml` dit qu'un proxy placé devant elle gère HTTPS
+(`server.tls.mode: "off"` et `server.trusted-proxies`) ; le fichier est
+dans Code complet, et les choix possibles dans [la référence](../reference/configuration).
+
 Une valeur peut aussi lire n'importe quelle variable d'environnement,
 avec une valeur par défaut : `${PUBLIC_URL:http://localhost:8080}` dans
 le fichier plus haut. Écrivez `$${` pour un `${` littéral.
@@ -99,7 +104,7 @@ Après la fonction de câblage, Tenon vérifie que chaque clé réglée a bien
 
 ```text
 configuration:
-application.yaml:9:12: unknown key shop.greting
+application.yaml:7:12: unknown key shop.greting
 ```
 
 Il en va de même pour une valeur du mauvais type, comme
@@ -117,7 +122,7 @@ KEY              VALUE                  ORIGIN
 shop.api-key     ******                 application-dev.yaml:7:12
 shop.greeting    Hello from dev         application-dev.yaml:4:13
 shop.name        Corner shop            application.yaml:7:9
-shop.public-url  http://localhost:8080  application.yaml:10:15
+shop.public-url  http://localhost:8080  application.yaml:8:15
 ```
 
 Les clés de Tenon lui-même et de ses modules sont dans la
@@ -135,4 +140,8 @@ Les clés de Tenon lui-même et de ses modules sont dans la
 
 ::: details config/application-dev.yaml
 <<< @/code/examples/configuration/config/application-dev.yaml
+:::
+
+::: details config/application-prod.yaml
+<<< @/code/examples/configuration/config/application-prod.yaml
 :::

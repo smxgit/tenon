@@ -3,7 +3,7 @@
 A handler returns an `error` with its result. Tenon turns it into the
 response: a message for the client when the error is meant for them, a
 generic answer when it is not, so that an internal detail never reaches
-a browser.
+a browser. New to Go's errors? Start with [Errors in Go](../go/errors).
 
 ## Errors for the client
 
@@ -68,10 +68,11 @@ The same error answers in the request's format:
 - a page answers an HTML error page, inside the layout; under htmx, the
   error page alone.
 
-Tenon's error page is minimal:
+Tenon's own error page is a minimal document:
 
 ```html
-<h1>404 Not Found</h1><p>no such order</p>
+<!doctype html>
+<html><head><meta charset="utf-8"><title>404 Not Found</title></head><body><h1>404 Not Found</h1><p>no such order</p></body></html>
 ```
 
 `web.ErrorView` gives yours, to a group, a controller (`a.Mount(c,

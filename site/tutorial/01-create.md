@@ -67,6 +67,8 @@ requests. Tenon calls it once at start.
 A Go program starts in the function `main` of the package `main`. Here
 `main` hands `wire` to `tenon.Run`, which reads the configuration, calls
 `wire`, then serves requests until the program is stopped.
+
+More in [Modules and packages](../go/modules).
 :::
 
 In the next step, we replace the demo page with the list of books.

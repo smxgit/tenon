@@ -36,7 +36,8 @@ type Product struct {
 }
 
 // NewProduct is the body of POST /api/products. Fields without a
-// path, query or form tag are read from the JSON body.
+// source tag (path, query, form, header, cookie, file) are read from
+// the JSON body.
 type NewProduct struct {
 	Name  string   `json:"name" validate:"required,max=100"`
 	Price int      `json:"price_cents" validate:"min=0"`

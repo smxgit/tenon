@@ -96,3 +96,11 @@ func TestAssets(t *testing.T) {
 		t.Errorf("plain = %d %v", r.Status, r.Header)
 	}
 }
+
+// Without JavaScript, the counter's button is in a form that posts.
+func TestCounterWithoutJavaScript(t *testing.T) {
+	_, page := sitetest.Get(t, start(t)+"/")
+	if !strings.Contains(page, `<form method="post" action="/count"`) {
+		t.Errorf("no plain form around the button:\n%s", page)
+	}
+}

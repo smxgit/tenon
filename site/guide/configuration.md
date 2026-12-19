@@ -63,6 +63,11 @@ from the environment, without a new build:
 TENON_PROFILE=prod TENON_SHOP_API_KEY=… ./shop
 ```
 
+Outside `dev`, Tenon also wants to know how the application is reached:
+here `application-prod.yaml` says that a proxy in front of it handles
+HTTPS (`server.tls.mode: "off"` and `server.trusted-proxies`); the file
+is under Full code, and the choices are in [the reference](../reference/configuration).
+
 A value can also read any environment variable, with a default:
 `${PUBLIC_URL:http://localhost:8080}` in the file above. Write `$${` for
 a literal `${`.
@@ -94,7 +99,7 @@ also read. A typo does not go unnoticed:
 
 ```text
 configuration:
-application.yaml:9:12: unknown key shop.greting
+application.yaml:7:12: unknown key shop.greting
 ```
 
 The same goes for a value of the wrong type, such as `page-size: ten`:
@@ -112,7 +117,7 @@ KEY              VALUE                  ORIGIN
 shop.api-key     ******                 application-dev.yaml:7:12
 shop.greeting    Hello from dev         application-dev.yaml:4:13
 shop.name        Corner shop            application.yaml:7:9
-shop.public-url  http://localhost:8080  application.yaml:10:15
+shop.public-url  http://localhost:8080  application.yaml:8:15
 ```
 
 The keys of Tenon itself and of its modules are in the
@@ -130,4 +135,8 @@ The keys of Tenon itself and of its modules are in the
 
 ::: details config/application-dev.yaml
 <<< @/code/examples/configuration/config/application-dev.yaml
+:::
+
+::: details config/application-prod.yaml
+<<< @/code/examples/configuration/config/application-prod.yaml
 :::

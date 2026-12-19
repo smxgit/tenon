@@ -71,6 +71,8 @@ une fois au démarrage.
 Un programme Go démarre dans la fonction `main` du paquet `main`. Ici,
 `main` passe `wire` à `tenon.Run`, qui lit la configuration, appelle
 `wire`, puis sert les requêtes jusqu'à l'arrêt du programme.
+
+Plus dans [Les modules et les paquets](../go/modules).
 :::
 
 À l'étape suivante, nous remplaçons la page de démonstration par la liste

@@ -54,6 +54,8 @@ en fait le message « is already registered ».
 `Account(ctx, login) (security.Account, error)` : une interface. `Users`
 la possède, on peut donc la lui donner. En Go, un type ne dit pas quelles
 interfaces il implémente : avoir les méthodes suffit.
+
+Plus dans [Les interfaces](../go/interfaces).
 :::
 
 ## S'inscrire, se connecter, se déconnecter

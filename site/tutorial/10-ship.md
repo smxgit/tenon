@@ -29,6 +29,8 @@ A test is a function `TestXxx(t *testing.T)` in a file that ends with
 `_test.go`. `t.Fatalf` stops it with a message, `t.Errorf` notes a
 failure and goes on. `go test ./...` runs the tests of every package of
 the module.
+
+More in [Tests](../go/tests).
 :::
 
 ## A binary

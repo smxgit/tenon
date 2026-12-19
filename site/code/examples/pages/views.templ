@@ -47,13 +47,14 @@ templ greeting(name string) {
 // #endregion components
 
 // #region counter
-// counter is a part of the page that htmx replaces: the button posts to
-// /count, and the answer takes the place of the whole <p>.
+// counter is a part of the page that htmx replaces: the form posts to
+// /count in the background, and the answer takes the place of the whole
+// form. Without JavaScript, the form posts as usual.
 templ counter(n int) {
-	<p id="counter">
+	<form method="post" action="/count" id="counter" hx-post="/count" hx-target="this" hx-swap="outerHTML">
 		Clicked { strconv.Itoa(n) } times
-		<button hx-post="/count" hx-target="#counter" hx-swap="outerHTML">Click</button>
-	</p>
+		<button>Click</button>
+	</form>
 }
 
 // #endregion counter

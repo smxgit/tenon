@@ -90,6 +90,11 @@ The answer gives each check's name and state, not its error: the reason
 ("the catalog is empty") goes to the logs, where the people who run the
 application can read it, and not to whoever calls the port.
 
+The management port listens on `localhost:9090` by default, out of reach
+from other machines. For probes that come from outside the host, such
+as Kubernetes', set `management.addr: ":9090"`, and keep the port off
+the public network.
+
 ## Shutdown
 
 On `SIGTERM`, Tenon:

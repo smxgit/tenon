@@ -96,6 +96,11 @@ erreur : la raison (« the catalog is empty ») va dans les journaux, où les
 personnes qui exploitent l'application peuvent la lire, et pas à
 quiconque appelle le port.
 
+Le port de gestion écoute sur `localhost:9090` par défaut, hors de portée
+des autres machines. Pour des sondes qui viennent d'en dehors de l'hôte,
+comme celles de Kubernetes, réglez `management.addr: ":9090"`, et gardez
+ce port hors du réseau public.
+
 ## L'arrêt
 
 Sur `SIGTERM`, Tenon :

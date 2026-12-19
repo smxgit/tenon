@@ -10,8 +10,8 @@ document, without annotations to maintain.
 <<< @/code/examples/jsonapi/main.go#types
 
 The `json` tags name the fields in JSON; `omitempty` leaves out an empty
-list. An input's fields without a `path`, `query` or `form` tag come
-from the JSON body; `NewPrice` mixes both: `{id}` from the path, the
+list. An input's fields without a source tag (`path`, `query`, `form`,
+`header`, `cookie`, `file`) come from the JSON body; `NewPrice` mixes both: `{id}` from the path, the
 price from the body.
 
 ## A controller for a resource

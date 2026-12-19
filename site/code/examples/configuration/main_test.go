@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,7 +116,7 @@ func TestUnknownKeyInFile(t *testing.T) {
 		"config/application-dev.yaml": {Data: must(assets.ReadFile("config/application-dev.yaml"))},
 	}
 	_, err := sitetest.Launch(t, wire, sitetest.Options{Assets: files})
-	if err == nil || !strings.Contains(err.Error(), "application.yaml:9") || !strings.Contains(err.Error(), "shop.greting") {
+	if err == nil || !strings.Contains(err.Error(), "application.yaml:7") || !strings.Contains(err.Error(), "shop.greting") {
 		t.Fatalf("err = %v", err)
 	}
 	t.Log(err)
@@ -135,4 +136,22 @@ func TestWrongType(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	t.Log(err)
+}
+
+// The files the page shows let `TENON_PROFILE=dev go run .` start: they
+// leave server.addr to its loopback default, which plain HTTP needs.
+func TestDevAddressIsLoopback(t *testing.T) {
+	files, err := fs.Sub(assets, "config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := config.Load(t.Context(), config.Options{
+		Profiles: []string{"dev"}, FS: files, Env: []string{}, Args: []string{}, SecretDirs: []string{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addr, ok := c.Lookup("server.addr"); ok {
+		t.Errorf("server.addr = %q, from the files: plain HTTP refuses a non-loopback address", addr)
+	}
 }

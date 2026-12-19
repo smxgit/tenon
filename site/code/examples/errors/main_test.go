@@ -102,3 +102,14 @@ func between(s, a, b string) string {
 	v, _, _ := strings.Cut(rest, b)
 	return v
 }
+
+// Paying saves the payment: a second payment is a conflict.
+func TestPayTwice(t *testing.T) {
+	base := start(t).URL
+	if r := sitetest.Send(t, "POST", base+"/api/orders/2/pay", "", ""); r.Status != 200 {
+		t.Fatalf("first payment = %d %s", r.Status, r.Body)
+	}
+	if r := sitetest.Send(t, "POST", base+"/api/orders/2/pay", "", ""); r.Status != 409 {
+		t.Errorf("second payment = %d %s", r.Status, r.Body)
+	}
+}

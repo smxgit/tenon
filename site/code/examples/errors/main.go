@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/smxgit/tenon"
@@ -33,7 +34,12 @@ type NewOrder struct {
 	Quantity int    `json:"quantity" validate:"min=1"`
 }
 
-var orders = map[int64]Order{1: {ID: 1, Paid: true, Quantity: 2}, 2: {ID: 2, Quantity: 1}}
+// orders is the shop's orders; mu guards it, as handlers run at the
+// same time.
+var (
+	mu     sync.Mutex
+	orders = map[int64]Order{1: {ID: 1, Paid: true, Quantity: 2}, 2: {ID: 2, Quantity: 1}}
+)
 
 // errDatabase stands for a failure of the database.
 var errDatabase = errors.New("db: connection reset by peer")
@@ -41,6 +47,8 @@ var errDatabase = errors.New("db: connection reset by peer")
 // #region client
 // getOrder answers 404 when the order does not exist.
 func getOrder(ctx context.Context, in OrderID) (Order, error) {
+	mu.Lock()
+	defer mu.Unlock()
 	o, ok := orders[in.ID]
 	if !ok {
 		return Order{}, web.NotFound("no such order")
@@ -60,6 +68,8 @@ func createOrder(ctx context.Context, in NewOrder) (web.Created[Order], error) {
 
 // payOrder answers 409 when the order is already paid.
 func payOrder(ctx context.Context, in OrderID) (Order, error) {
+	mu.Lock()
+	defer mu.Unlock()
 	o, ok := orders[in.ID]
 	switch {
 	case !ok:
@@ -68,6 +78,7 @@ func payOrder(ctx context.Context, in OrderID) (Order, error) {
 		return Order{}, web.Conflict("the order is already paid")
 	}
 	o.Paid = true
+	orders[in.ID] = o // o is a copy: store it back
 	return o, nil
 }
 
@@ -100,6 +111,8 @@ func search(ctx context.Context, _ web.NoInput) ([]Order, error) {
 
 // orderPage answers the HTML page of an order.
 func showOrder(ctx context.Context, in OrderID) (web.View, error) {
+	mu.Lock()
+	defer mu.Unlock()
 	o, ok := orders[in.ID]
 	if !ok {
 		return nil, web.NotFound("no such order")
