@@ -1,0 +1,19 @@
+package main
+
+import "github.com/smxgit/tenon/security"
+
+// #region nonce
+// home has an inline script: the CSP lets it run only because it carries
+// the nonce of this response.
+templ home(visits int) {
+	<p>Visits in this session: { visits }</p>
+	<form method="post" action="/notes">
+		<input name="text"/>
+		<button>Save</button>
+	</form>
+	<script nonce={ security.Nonce(ctx) }>
+		document.querySelector("input").focus()
+	</script>
+}
+
+// #endregion nonce
