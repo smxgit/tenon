@@ -152,28 +152,6 @@ func TestWaiterCancelled(t *testing.T) {
 	}
 }
 
-func TestLoaderCancelled(t *testing.T) {
-	c := New[string, int](Options{MaxEntries: 10})
-	load, started, release := block(4)
-	ctx, cancel := context.WithCancel(context.Background())
-	go c.Get(ctx, "k", load)
-	<-started
-	cancel()
-	second := make(chan error)
-	go func() {
-		v, err := c.Get(context.Background(), "k", load)
-		if err == nil && v != 4 {
-			err = errors.New("wrong value")
-		}
-		second <- err
-	}()
-	time.Sleep(20 * time.Millisecond)
-	close(release)
-	if err := <-second; err != nil {
-		t.Errorf("second: %v", err)
-	}
-}
-
 func TestDeleteDuringLoad(t *testing.T) {
 	for name, change := range map[string]func(c *Cache[string, int]){
 		"delete": func(c *Cache[string, int]) { c.Delete("k") },
@@ -217,8 +195,8 @@ func TestLoadPanics(t *testing.T) {
 	if r := <-recovered; r != "boom" {
 		t.Errorf("recovered %v", r)
 	}
-	if err := <-waiter; err == nil {
-		t.Error("waiter got no error")
+	if err := <-waiter; !errors.Is(err, ErrLoadPanicked) {
+		t.Errorf("waiter got %v", err)
 	}
 	load2, n := counter(5)
 	if v, _ := c.Get(t.Context(), "k", load2); v != 5 || n.Load() != 1 {
@@ -236,5 +214,59 @@ func TestNewPanics(t *testing.T) {
 			}()
 			New[int, int](o)
 		}()
+	}
+}
+
+// The caller that starts a load gives up on its own deadline, and the
+// load is cancelled once no caller waits for it.
+func TestStarterGivesUp(t *testing.T) {
+	c := New[string, int](Options{MaxEntries: 10})
+	cancelled := make(chan struct{})
+	load := func(ctx context.Context) (int, error) {
+		<-ctx.Done()
+		close(cancelled)
+		return 0, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	done := make(chan error)
+	go func() { _, err := c.Get(ctx, "k", load); done <- err }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("starter: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the starter did not give up")
+	}
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the load was not cancelled")
+	}
+	load2, n := counter(8)
+	if v, err := c.Get(t.Context(), "k", load2); v != 8 || err != nil || n.Load() != 1 {
+		t.Errorf("after: %d %v", v, err)
+	}
+}
+
+// The load keeps running while one caller still waits.
+func TestLoadOutlivesStarter(t *testing.T) {
+	c := New[string, int](Options{MaxEntries: 10})
+	load, started, release := block(6)
+	ctx, cancel := context.WithCancel(context.Background())
+	first := make(chan error)
+	go func() { _, err := c.Get(ctx, "k", load); first <- err }()
+	<-started
+	second := make(chan int)
+	go func() { v, _ := c.Get(context.Background(), "k", load); second <- v }()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Errorf("first: %v", err)
+	}
+	close(release)
+	if v := <-second; v != 6 {
+		t.Errorf("second got %d", v)
 	}
 }

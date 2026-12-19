@@ -54,6 +54,6 @@ sent.
   bandwidth and the browser's work, not the server's. The `cache` package
   is there to save the server's.
 - A route's response is held in memory up to 1 MiB while it is hashed.
-- The loader of `cache.Get` runs without the caller's cancellation, so
-  that one caller giving up does not fail the others; it must have its
-  own timeout (database calls do).
+- The load of `cache.Get` runs in its own goroutine: each caller waits
+  for it or for its own context, so that one caller giving up does not
+  fail the others, and the load is cancelled once no caller waits.

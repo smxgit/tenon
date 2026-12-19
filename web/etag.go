@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -105,6 +106,12 @@ func (e *etagWriter) release() {
 	}
 }
 
+// committed and discard make the router's recovery send a 500 when the
+// handler panics while the response is held back: see startedWriter.
+func (e *etagWriter) committed() bool { return e.pass }
+
+func (e *etagWriter) discard() { e.code, e.buf = 0, nil }
+
 // taggable reports whether the headers set so far allow an ETag.
 func (e *etagWriter) taggable() bool {
 	h := e.w.Header()
@@ -132,7 +139,17 @@ func (e *etagWriter) finish() {
 	if _, ok := below[*cacheControlWriter](e.w); !ok && h.Get("Cache-Control") == "" {
 		h.Set("Cache-Control", "no-cache")
 	}
-	if matchesETag(e.r.Header.Get("If-None-Match"), tag) {
+	if got, ok := matchETag(e.r.Header.Get("If-None-Match"), tag); ok {
+		// A 304 carries the headers its 200 had: the tag in the form the
+		// client got it (compression makes it weak), and compression's
+		// Vary on text types.
+		if got != "*" {
+			h.Set("ETag", got)
+		}
+		if _, ok := below[*gzipWriter](e.w); ok && compressible(h.Get("Content-Type")) &&
+			!slices.Contains(h.Values("Vary"), "Accept-Encoding") {
+			h.Add("Vary", "Accept-Encoding")
+		}
 		h.Del("Content-Type")
 		h.Del("Content-Length")
 		e.buf = nil
@@ -141,17 +158,17 @@ func (e *etagWriter) finish() {
 	e.release()
 }
 
-// matchesETag reports whether an If-None-Match value holds tag, with the
-// weak comparison of RFC 9110: W/ is ignored on both sides.
-func matchesETag(header, tag string) bool {
+// matchETag returns the entry of an If-None-Match value that matches tag,
+// with the weak comparison of RFC 9110: W/ is ignored on both sides.
+func matchETag(header, tag string) (string, bool) {
 	tag = strings.TrimPrefix(tag, "W/")
 	for t := range strings.SplitSeq(header, ",") {
 		t = strings.TrimSpace(t)
 		if t == "*" || strings.TrimPrefix(t, "W/") == tag {
-			return true
+			return t, true
 		}
 	}
-	return false
+	return "", false
 }
 
 // below returns the first writer of type T in the Unwrap chain from w.

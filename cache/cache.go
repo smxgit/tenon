@@ -45,15 +45,19 @@ type entry[K comparable, V any] struct {
 
 // call is a load in progress, shared by the callers of one key.
 type call[V any] struct {
-	done  chan struct{}
-	v     V
-	err   error
-	stale bool // the key changed during the load: do not store
+	done     chan struct{}
+	cancel   context.CancelFunc
+	waiters  int // callers still waiting, under the cache's lock
+	v        V
+	err      error
+	panicked bool
+	panicVal any
+	stale    bool // the key changed during the load: do not store
 }
 
-// errLoadPanicked is returned to the callers that waited on a load that
-// panicked; the caller that ran it gets the panic.
-var errLoadPanicked = errors.New("cache: the load panicked")
+// ErrLoadPanicked is returned by [Cache.Get] to the callers of a load
+// that panicked, except the one that started it, which gets the panic.
+var ErrLoadPanicked = errors.New("cache: the load panicked")
 
 // New returns an empty cache. It panics when MaxEntries is below 1 or TTL
 // is negative.
@@ -68,30 +72,51 @@ func New[K comparable, V any](opts Options) *Cache[K, V] {
 // it returns; concurrent misses on one key share one call. An error is
 // returned to every caller of that call and not stored.
 //
-// load runs with ctx's values but not its cancellation, so that a caller
-// that gives up does not fail the others; a caller whose ctx ends stops
-// waiting and gets ctx.Err().
+// Each caller waits until the load ends or its own ctx ends, whichever
+// comes first. The load runs with ctx's values and is cancelled once no
+// caller waits for it any more. A load must not call Get for its own key.
 func (c *Cache[K, V]) Get(ctx context.Context, key K, load func(context.Context) (V, error)) (V, error) {
 	c.mu.Lock()
 	if v, ok := c.lookup(key); ok {
 		c.mu.Unlock()
 		return v, nil
 	}
-	if cl, ok := c.inflight[key]; ok {
-		c.mu.Unlock()
-		select {
-		case <-cl.done:
-			return cl.v, cl.err
-		case <-ctx.Done():
-			var zero V
-			return zero, ctx.Err()
-		}
+	cl, joined := c.inflight[key]
+	if !joined {
+		lctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		cl = &call[V]{done: make(chan struct{}), cancel: cancel}
+		c.inflight[key] = cl
+		go c.run(lctx, key, cl, load)
 	}
-	cl := &call[V]{done: make(chan struct{}), err: errLoadPanicked}
-	c.inflight[key] = cl
+	cl.waiters++
 	c.mu.Unlock()
 
+	select {
+	case <-cl.done:
+		if cl.panicked && !joined {
+			panic(cl.panicVal)
+		}
+		return cl.v, cl.err
+	case <-ctx.Done():
+		c.mu.Lock()
+		if cl.waiters--; cl.waiters == 0 {
+			cl.cancel()
+			if c.inflight[key] == cl {
+				delete(c.inflight, key) // the next Get starts afresh
+			}
+		}
+		c.mu.Unlock()
+		var zero V
+		return zero, ctx.Err()
+	}
+}
+
+// run calls load and publishes its result to the callers of cl.
+func (c *Cache[K, V]) run(ctx context.Context, key K, cl *call[V], load func(context.Context) (V, error)) {
 	defer func() {
+		if r := recover(); r != nil {
+			cl.panicked, cl.panicVal, cl.err = true, r, ErrLoadPanicked
+		}
 		c.mu.Lock()
 		if c.inflight[key] == cl {
 			delete(c.inflight, key)
@@ -100,10 +125,10 @@ func (c *Cache[K, V]) Get(ctx context.Context, key K, load func(context.Context)
 			c.store(key, cl.v)
 		}
 		c.mu.Unlock()
+		cl.cancel()
 		close(cl.done)
 	}()
-	cl.v, cl.err = load(context.WithoutCancel(ctx))
-	return cl.v, cl.err
+	cl.v, cl.err = load(ctx)
 }
 
 // Set stores v under key, replacing the value a load in progress would

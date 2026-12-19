@@ -67,7 +67,11 @@ func TestETag304(t *testing.T) {
 	tag := tagOf("hello")
 	for _, inm := range []string{tag, "W/" + tag, `"x", ` + tag, "*"} {
 		resp, body := do("GET", map[string]string{"If-None-Match": inm})
-		if resp.StatusCode != 304 || body != "" || resp.Header.Get("ETag") != tag ||
+		want := tag
+		if inm == "W/"+tag {
+			want = inm
+		}
+		if resp.StatusCode != 304 || body != "" || resp.Header.Get("ETag") != want ||
 			resp.Header.Get("Content-Type") != "" || resp.Header.Get("Content-Length") != "" {
 			t.Errorf("%s: %d %q %v", inm, resp.StatusCode, body, resp.Header)
 		}
@@ -243,4 +247,53 @@ func TestCacheControlEmptyPanics(t *testing.T) {
 		}
 	}()
 	CacheControl("")
+}
+
+// Installed for every route, behind compression, a panic still gets a
+// 500 and no tag.
+func TestETagGlobalPanic(t *testing.T) {
+	do := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		io.WriteString(w, "partial")
+		panic("boom")
+	}, []Middleware{Compression(testCompression), ETag()})
+	resp, body := do("GET", sameOrigin)
+	if resp.StatusCode != 500 || strings.Contains(body, "partial") || resp.Header.Get("ETag") != "" {
+		t.Errorf("%d %q, ETag %q", resp.StatusCode, body, resp.Header.Get("ETag"))
+	}
+}
+
+// The 304 of a compressed response carries the tag and Vary of its 200.
+func TestETag304Compressed(t *testing.T) {
+	page := strings.Repeat("<p>hello</p>", 400)
+	do := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		io.WriteString(w, page)
+	}, []Middleware{Compression(testCompression)}, ETag())
+	resp, _ := do("GET", sameOrigin)
+	h := map[string]string{"If-None-Match": resp.Header.Get("ETag")}
+	for k, v := range sameOrigin {
+		h[k] = v
+	}
+	r304, _ := do("GET", h)
+	if r304.StatusCode != 304 || r304.Header.Get("ETag") != resp.Header.Get("ETag") ||
+		!strings.Contains(strings.Join(r304.Header.Values("Vary"), ","), "Accept-Encoding") {
+		t.Errorf("200 %v / 304 %v", resp.Header, r304.Header)
+	}
+}
+
+func FuzzMatchesETag(f *testing.F) {
+	tag := tagOf("hello")
+	for _, s := range []string{tag, "W/" + tag, "*", `"a,b", ` + tag, "", ",,", `W/"`} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, header string) {
+		got, ok := matchETag(header, tag)
+		if ok && got != "*" && got != tag && got != "W/"+tag {
+			t.Errorf("%q matched as %q", header, got)
+		}
+		if ok && !strings.Contains(header, got) {
+			t.Errorf("%q: %q is not in it", header, got)
+		}
+	})
 }
