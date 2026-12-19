@@ -199,3 +199,12 @@ func TestScriptsUpgrade(t *testing.T) {
 		t.Errorf("rpm postin: %q", post)
 	}
 }
+
+func TestStopTimeout(t *testing.T) {
+	if u := string(Unit(meta(), "/usr/bin/shop")); !strings.Contains(u, "TimeoutStopSec=70\n") {
+		t.Errorf("unit:\n%s", u)
+	}
+	if o := string(OpenRC(meta())); !strings.Contains(o, `retry="TERM/70/KILL/5"`) {
+		t.Errorf("OpenRC:\n%s", o)
+	}
+}

@@ -137,3 +137,22 @@ func TestDeploySQLiteAndTmp(t *testing.T) {
 		t.Errorf("values:\n%s", v)
 	}
 }
+
+// The grace period covers the scaffolded shutdown at worst: drain-delay
+// (5s) plus the timeout (30s) twice, for requests then components. The
+// probes' port is set, not left to the application's configuration.
+func TestDeployShutdownAndProbes(t *testing.T) {
+	files, err := Deploy(data(), allDeploy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"kustomize/base/deployment.yaml", "helm/shop/templates/deployment.yaml"} {
+		dep := string(files[name])
+		if !strings.Contains(dep, "terminationGracePeriodSeconds: 70\n") || !strings.Contains(dep, "{ name: TENON_MANAGEMENT_ADDR, value: \":9090\" }") {
+			t.Errorf("%s:\n%s", name, dep)
+		}
+	}
+	if u := string(files["systemd/shop.service"]); !strings.Contains(u, "TimeoutStopSec=70\n") {
+		t.Errorf("systemd:\n%s", u)
+	}
+}

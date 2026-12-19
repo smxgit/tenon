@@ -177,8 +177,8 @@ Environment=TENON_PROFILE=prod
 EnvironmentFile=-/etc/%[1]s/%[1]s.env
 ExecStart=%[4]s
 Restart=on-failure
-# Longer than server.shutdown: drain-delay and timeout.
-TimeoutStopSec=35
+# Longer than server.shutdown at worst: drain-delay plus twice the timeout.
+TimeoutStopSec=70
 
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -217,8 +217,8 @@ command="/usr/bin/%[3]s"
 command_user="%[1]s:%[1]s"
 directory="/var/lib/%[1]s"
 supervisor=supervise-daemon
-# Longer than server.shutdown: drain-delay and timeout.
-retry="TERM/35/KILL/5"
+# Longer than server.shutdown at worst: drain-delay plus twice the timeout.
+retry="TERM/70/KILL/5"
 
 depend() {
 	need net
