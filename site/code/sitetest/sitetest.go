@@ -181,6 +181,17 @@ type Result struct {
 // empty); header holds name, value pairs.
 func Send(t testing.TB, method, url, typ, body string, header ...string) Result {
 	t.Helper()
+	return sendWith(t, client, method, url, typ, body, header)
+}
+
+// Send is [Send] with the browser's cookies.
+func (b *Browser) Send(t testing.TB, method, url, typ, body string, header ...string) Result {
+	t.Helper()
+	return sendWith(t, b.client, method, url, typ, body, header)
+}
+
+func sendWith(t testing.TB, c *http.Client, method, url, typ, body string, header []string) Result {
+	t.Helper()
 	req, err := http.NewRequest(method, url, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +202,7 @@ func Send(t testing.TB, method, url, typ, body string, header ...string) Result 
 	for i := 0; i+1 < len(header); i += 2 {
 		req.Header.Set(header[i], header[i+1])
 	}
-	resp, err := client.Do(req)
+	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

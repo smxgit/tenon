@@ -1,0 +1,6 @@
+# #region dev
+# While developing: apply new migrations at each start. In production,
+# migrating is a step of the deployment (TENON_MIGRATE=up).
+data:
+  migrate-on-start: true
+# #endregion dev

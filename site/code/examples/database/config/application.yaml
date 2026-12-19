@@ -1,0 +1,4 @@
+# #region datasource
+datasource:
+  url: sqlite:shop.db # relative to the working directory
+# #endregion datasource

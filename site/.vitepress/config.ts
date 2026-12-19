@@ -12,6 +12,10 @@ const steps = ['create', 'first-page', 'routes', 'form', 'database', 'htmx', 'ac
 const essentials = ['app', 'configuration', 'routing', 'pages', 'json-api', 'errors', 'middleware', 'html-template']
 
 // The Go for Tenon pages, in order: go/<name>.md.
+// The Security and Data guide pages, in order.
+const securityPages = ['security', 'authentication', 'access']
+const dataPages: string[] = ['database', 'cache']
+
 const goPages = ['modules', 'errors', 'context', 'interfaces', 'generics', 'struct-tags', 'tests']
 
 function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sidebar {
@@ -35,6 +39,14 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
       text: t.essentials,
       items: essentials.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
     },
+    {
+      text: t.securityGroup,
+      items: securityPages.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
+    },
+    ...(dataPages.length ? [{
+      text: t.dataGroup,
+      items: dataPages.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
+    }] : []),
     {
       text: t.goForTenon,
       items: goPages.map((s) => ({ text: t[`go-${s}`], link: `${prefix}/go/${s}` })),
@@ -64,6 +76,9 @@ const en = {
   'g-routing': 'Routing and handlers', 'g-pages': 'Pages, layouts and htmx',
   'g-json-api': 'JSON APIs and OpenAPI', 'g-errors': 'Errors',
   'g-middleware': 'Middleware', 'g-html-template': 'Pages with html/template',
+  securityGroup: 'Security', 'g-security': 'Security defaults', 'g-authentication': 'Login',
+  'g-access': 'Access rules and rate limits', dataGroup: 'Data', 'g-database': 'The database',
+  'g-cache': 'The in-memory cache',
   goForTenon: 'Go for Tenon', 'go-modules': 'Modules and packages', 'go-errors': 'Errors',
   'go-context': 'context.Context', 'go-interfaces': 'Interfaces', 'go-generics': 'Generics',
   'go-struct-tags': 'Struct tags', 'go-tests': 'Tests',
@@ -83,6 +98,9 @@ const fr = {
   'g-routing': 'Les routes et les handlers', 'g-pages': 'Pages, mises en page et htmx',
   'g-json-api': 'Les API JSON et OpenAPI', 'g-errors': 'Les erreurs',
   'g-middleware': 'Les middlewares', 'g-html-template': 'Des pages avec html/template',
+  securityGroup: 'Sécurité', 'g-security': 'Les protections par défaut', 'g-authentication': 'La connexion',
+  'g-access': 'Les règles d\'accès et les limites', dataGroup: 'Données', 'g-database': 'La base de données',
+  'g-cache': 'Le cache en mémoire',
   goForTenon: 'Go pour Tenon', 'go-modules': 'Les modules et les paquets', 'go-errors': 'Les erreurs',
   'go-context': 'context.Context', 'go-interfaces': 'Les interfaces', 'go-generics': 'Les génériques',
   'go-struct-tags': 'Les tags de struct', 'go-tests': 'Les tests',

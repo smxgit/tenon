@@ -1,0 +1,11 @@
+# #region security
+security:
+  # The default policy, written out: {nonce} changes on every request.
+  csp: "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'nonce-{nonce}'; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+  csrf:
+    # Another site of yours that may post to this one.
+    trusted-origins: ["https://admin.example.com"]
+  session:
+    idle-timeout: 30m # logged out after 30 minutes without a request
+    absolute-timeout: 24h # and after a day, whatever happens
+# #endregion security
