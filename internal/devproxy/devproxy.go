@@ -98,6 +98,8 @@ func (p *Proxy) SetBackend(socket string) {
 			// checks and absolute URLs behave as without the proxy.
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
+			// Uncompressed, so that HTML gets the reload script.
+			pr.Out.Header.Del("Accept-Encoding")
 		},
 		Transport:      tr,
 		FlushInterval:  -1, // stream server-sent events and long responses

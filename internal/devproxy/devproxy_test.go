@@ -298,3 +298,22 @@ func TestUIRouting(t *testing.T) {
 		t.Errorf("/_tenonx reached the UI")
 	}
 }
+
+// The application answers uncompressed, so that HTML gets the script.
+func TestNoAcceptEncoding(t *testing.T) {
+	p, ts := newProxy(t)
+	seen := make(chan string, 1)
+	p.SetBackend(unixServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Get("Accept-Encoding")
+	})))
+	req, _ := http.NewRequest("GET", ts.URL+"/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if ae := <-seen; ae != "" {
+		t.Errorf("backend got Accept-Encoding %q", ae)
+	}
+}

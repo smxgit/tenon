@@ -140,6 +140,20 @@ TENON_PROFILE=dev go run ./examples/crud
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
 | Outils | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
+### Compression
+
+Les pages, fragments htmx, JSON et autres réponses texte d'au moins
+1 Kio sont compressés en gzip, sans rien câbler. Une requête avec des
+cookies (ou une authentification HTTP) n'est compressée que si le navigateur indique, dans
+`Sec-Fetch-Site`, que le site lui-même ou l'utilisateur l'a envoyée :
+une page d'un autre site ne peut alors jamais mesurer la taille
+compressée d'une réponse qui contient les secrets de l'utilisateur
+(l'attaque BREACH). Les flux, les requêtes `Range` et les réponses déjà
+encodées ne sont pas touchés. `web.NoCompression()` exclut une route ou
+un groupe, pour une page qui affiche un secret à côté d'un texte qu'un
+attaquant pourrait choisir ; les clés sont `server.compression.enabled` et
+`server.compression.min-size` (ADR 0024).
+
 ### Envoi de fichiers
 
 Un champ fichier se déclare comme les autres champs d'entrée :

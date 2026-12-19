@@ -178,3 +178,15 @@ func TestCatalogSSERelay(t *testing.T) {
 		t.Errorf("entry = %+v", e)
 	}
 }
+
+func TestCatalogCompression(t *testing.T) {
+	e, ok := Lookup("site")
+	if !ok {
+		t.Fatal("no site entry")
+	}
+	for path, def := range map[string]string{"server.compression.enabled": "true", "server.compression.min-size": "1024"} {
+		if k := key(t, e, path); k.Default != def {
+			t.Errorf("%s default = %q", path, k.Default)
+		}
+	}
+}

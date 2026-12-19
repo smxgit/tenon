@@ -97,14 +97,6 @@ func newAsset(path, ctype string, data []byte, digest string) *asset {
 	return a
 }
 
-// compressible reports content types worth compressing.
-func compressible(ctype string) bool {
-	mt, _, _ := strings.Cut(ctype, ";")
-	return strings.HasPrefix(mt, "text/") || strings.HasSuffix(mt, "+xml") || strings.HasSuffix(mt, "+json") ||
-		mt == "application/javascript" || mt == "application/json" || mt == "application/xml" ||
-		mt == "application/wasm" || mt == "image/svg+xml"
-}
-
 // HTMXPath returns the URL path of the embedded htmx script. The path
 // contains a hash of the file, so it is cached for a year and changes with
 // every htmx update. Routers that have a Page group serve it.

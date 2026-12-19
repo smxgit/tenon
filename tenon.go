@@ -380,7 +380,12 @@ func RunContext(ctx context.Context, wire func(a *App) error, opts ...Option) er
 	if err != nil {
 		return err
 	}
-	router.Use(proxies, observe.RequestID)
+	compCfg := config.Bind[web.CompressionConfig](cfg, "server.compression")
+	if compCfg.MinSize < 0 {
+		return fmt.Errorf("server.compression.min-size: %d must not be negative", compCfg.MinSize)
+	}
+	// Everything below is compressed: pages, fragments, JSON, errors.
+	router.Use(proxies, observe.RequestID, web.Compression(compCfg))
 	headers, err := security.Headers(security.HeadersConfig{CSP: secCfg.CSP, HSTS: secCfg.HSTS})
 	if err != nil {
 		return err
