@@ -28,7 +28,7 @@ func wire(a *tenon.App) error {
 	a.GET("/notes/{id}", notes.Get)
 	a.POST("/notes", notes.Create)
 
-	api := a.Group("/api/v1")      // a prefix shared by its routes
+	api := a.Group("/api/v1")     // a prefix shared by its routes
 	api.GET("/notes", notes.List) // GET /api/v1/notes
 
 	a.Mount(&Admin{notes: notes}, web.Require(AdminKey{}))

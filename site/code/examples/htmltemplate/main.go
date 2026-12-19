@@ -16,6 +16,8 @@ func main() {
 }
 
 // #region parse
+// templateFS holds the templates, embedded in the binary.
+//
 //go:embed templates/*.html
 var templateFS embed.FS
 
