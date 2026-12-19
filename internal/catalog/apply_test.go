@@ -490,3 +490,44 @@ func TestApplyPackageNameTaken(t *testing.T) {
 		}
 	}
 }
+
+const errorViewMain = `package main
+
+import (
+	"github.com/smxgit/tenon"
+	"github.com/smxgit/tenon/starters/sqlite"
+	"github.com/smxgit/tenon/web"
+)
+
+func main() {
+	tenon.Run(wire)
+}
+
+func wire(a *tenon.App) error {
+	a.Access(web.Public())
+	a.Layout(layout)
+	db := a.Database(sqlite.Driver())
+	a.Router().ErrorView(errorPage)
+	a.Page("/", home())
+	_ = db
+	return nil
+}
+`
+
+// A module may declare routes, and ErrorView must come before any route:
+// tenon add puts its line after an ErrorView call, wherever that is.
+func TestApplyAfterErrorView(t *testing.T) {
+	e := fake
+	e.Wiring.Embed, e.Wiring.Var, e.Wiring.Code = "", "", "fake.Module()"
+	for _, entry := range []Entry{e, mustLookup(t, "jobs")} {
+		r, err := Apply(Project{"main.go": []byte(errorViewMain)}, ".", entry, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := string(change(t, r, "main.go").New)
+		want := "\ta.Router().ErrorView(errorPage)\n\ta.Install(" + entry.Wiring.Code + ")\n\ta.Page(\"/\", home())\n"
+		if !strings.Contains(m, want) {
+			t.Errorf("%s: main.go =\n%s", entry.Name, m)
+		}
+	}
+}

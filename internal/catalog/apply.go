@@ -347,6 +347,11 @@ func (ps *parsed) wire(p Project, w *wiring, e Entry, files map[string][]byte) (
 	if e.Wiring.After == "Database" {
 		at = ps.offset(ps.statementOf(w, ps.databaseCall(w)).End())
 	}
+	// A module may declare routes, and ErrorView panics once a route
+	// exists: the line goes after an ErrorView call.
+	if end := ps.errorViewEnd(w); end > at {
+		at = end
+	}
 	if e.Wiring.Kind == Install {
 		edits = append(edits, edit{at, "\n\t" + w.app + ".Install(" + e.Wiring.Code + ")"})
 		if e.Wiring.Embed != "" && !ps.declared(e.Wiring.Var) {
@@ -420,6 +425,37 @@ func (ps *parsed) insertionPoint(w *wiring) int {
 		at = ps.offset(st.End())
 	}
 	return at
+}
+
+// errorViewEnd is the end of the last statement of the wiring function's
+// body that calls <app>.Router().ErrorView, or -1.
+func (ps *parsed) errorViewEnd(w *wiring) int {
+	end := -1
+	for _, st := range w.body.List {
+		ast.Inspect(st, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "ErrorView" {
+				return true
+			}
+			inner, ok := sel.X.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			rsel, ok := inner.Fun.(*ast.SelectorExpr)
+			if !ok || rsel.Sel.Name != "Router" {
+				return true
+			}
+			if x, ok := rsel.X.(*ast.Ident); ok && x.Name == w.app {
+				end = ps.offset(st.End())
+			}
+			return true
+		})
+	}
+	return end
 }
 
 // statementOf returns the statement of the wiring function's body that
