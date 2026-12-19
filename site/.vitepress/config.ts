@@ -16,7 +16,7 @@ const essentials = ['app', 'configuration', 'routing', 'pages', 'json-api', 'err
 const securityPages = ['security', 'authentication', 'access']
 const dataPages: string[] = ['database', 'cache']
 const featurePages = ['files', 'mail', 'jobs', 'realtime', 'http-cache']
-const toolingPages: string[] = ['cli', 'modules']
+const toolingPages: string[] = ['cli', 'modules', 'dev-ui', 'testing']
 const productionPages: string[] = []
 
 const goPages = ['modules', 'errors', 'context', 'interfaces', 'generics', 'struct-tags', 'tests']
