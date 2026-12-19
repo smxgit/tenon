@@ -17,7 +17,7 @@ const securityPages = ['security', 'authentication', 'access']
 const dataPages: string[] = ['database', 'cache']
 const featurePages = ['files', 'mail', 'jobs', 'realtime', 'http-cache']
 const toolingPages: string[] = ['cli', 'modules', 'dev-ui', 'testing', 'audit']
-const productionPages: string[] = ['build', 'containers', 'tls', 'production-config']
+const productionPages: string[] = ['build', 'containers', 'tls', 'production-config', 'observability', 'supply-chain']
 
 const goPages = ['modules', 'errors', 'context', 'interfaces', 'generics', 'struct-tags', 'tests']
 
