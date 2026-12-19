@@ -100,7 +100,7 @@ redémarrage, gardez-les dans la base de données :
 a.SessionStore(security.NewSQLStore(db))
 ```
 
-La connexion et la déconnexion sont dans La connexion.
+La connexion et la déconnexion sont dans [La connexion](./authentication).
 
 ## Désactiver une protection
 

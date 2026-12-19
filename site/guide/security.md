@@ -96,7 +96,7 @@ the database:
 a.SessionStore(security.NewSQLStore(db))
 ```
 
-Logging in and out is in Login.
+Logging in and out is in [Login](./authentication).
 
 ## Turning a protection off
 
