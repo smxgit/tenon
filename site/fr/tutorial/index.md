@@ -24,7 +24,8 @@ et une image que vous pouvez lancer dans un conteneur.
 Il vous faut Go et la commande `tenon` : voir
 [Installation](../guide/installation). Aucune connaissance de Go n'est
 supposée : les encadrés **Côté Go** expliquent chaque notion la première
-fois que le tutoriel s'en sert.
+fois que le tutoriel s'en sert, et les pages [Go pour Tenon](../go/modules)
+vont plus loin.
 
 Un nouveau fichier est d'abord montré depuis son début : la ligne
 `package` et les imports. Dans un fichier Go que vous modifiez, les

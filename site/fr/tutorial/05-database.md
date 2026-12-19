@@ -74,6 +74,8 @@ et un test pourrait en utiliser un autre, tenu en mémoire.
 `data.CRUD[Book, int64]` est un type **générique** : la même interface
 pour n'importe quelle entité, à qui l'on donne ici le type de l'entité
 (`Book`) et celui de sa clé (`int64`).
+
+Plus dans [Les interfaces](../go/interfaces).
 :::
 
 ## S'en servir
@@ -105,6 +107,8 @@ Quand le visiteur ferme la page, ou que la requête dure trop longtemps,
 le contexte est annulé, et la base cesse de travailler pour rien.
 `errors.Is(err, data.ErrNotFound)` demande si l'erreur est « introuvable »,
 quelle que soit l'erreur qui l'enveloppe.
+
+Plus dans [context.Context](../go/context).
 :::
 
 Une étagère vide le dit maintenant, dans `views.templ` :

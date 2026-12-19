@@ -63,6 +63,8 @@ d'erreur ». L'appelant la vérifie : `if err != nil { … }`.
 Le texte entre accents graves après un champ, `` `path:"id"` ``, est un
 **tag de struct** : une note sur le champ que des outils lisent. Ici, il
 dit à Tenon d'où vient la valeur.
+
+Plus dans [Les erreurs](../go/errors).
 :::
 
 ## Une API JSON

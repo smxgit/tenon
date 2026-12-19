@@ -1,0 +1,23 @@
+package main
+
+import (
+	"strconv"
+
+	"github.com/smxgit/tenon/web"
+)
+
+// #region view
+// errorPage is the shop's error page, in place of Tenon's minimal one.
+templ errorPage(e *web.Error) {
+	<h1>{ strconv.Itoa(e.Status) }: { e.Message }</h1>
+	if e.Status == 404 {
+		<p>This order does not exist, or not any more.</p>
+	}
+	<p><a href="/">Back to the shop</a></p>
+}
+
+// #endregion view
+
+templ orderPage(o Order) {
+	<h1>Order { strconv.FormatInt(o.ID, 10) }</h1>
+}

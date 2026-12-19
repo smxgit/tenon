@@ -1,0 +1,81 @@
+package main
+
+import (
+	"strconv"
+
+	"github.com/smxgit/tenon/web"
+)
+
+// #region layout
+// layout wraps every page. web.Head() adds htmx, the stylesheets of
+// static/ and the favicon; web.Asset gives a static file's URL.
+templ layout(content templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<title>Corner shop</title>
+			@web.Head()
+		</head>
+		<body hx-boost:inherited="true">
+			<nav>
+				<img src={ web.Asset(ctx, "logo.svg") } alt="" width="32"/>
+				<a href="/">Home</a>
+			</nav>
+			<main>
+				@content
+			</main>
+		</body>
+	</html>
+}
+
+// #endregion layout
+
+// #region components
+// home is a fixed page.
+templ home() {
+	<h1>Welcome</h1>
+	@counter(0)
+	@subscribeForm("", "")
+}
+
+// greeting takes a parameter, like a Go function.
+templ greeting(name string) {
+	<h1>Hello, { name }!</h1>
+}
+
+// #endregion components
+
+// #region counter
+// counter is a part of the page that htmx replaces: the form posts to
+// /count in the background, and the answer takes the place of the whole
+// form. Without JavaScript, the form posts as usual.
+templ counter(n int) {
+	<form method="post" action="/count" id="counter" hx-post="/count" hx-target="this" hx-swap="outerHTML">
+		Clicked { strconv.Itoa(n) } times
+		<button>Click</button>
+	</form>
+}
+
+// #endregion counter
+
+// #region form
+// subscribeForm shows the form again with the problem and what was typed.
+templ subscribeForm(email, problem string) {
+	<form id="subscribe" method="post" action="/subscribe" hx-post="/subscribe" hx-target="this" hx-swap="outerHTML">
+		<label>
+			Email
+			<input name="email" type="email" value={ email }/>
+		</label>
+		if problem != "" {
+			<span class="problem">{ problem }</span>
+		}
+		<button>Subscribe</button>
+	</form>
+}
+
+// #endregion form
+
+templ thanks() {
+	<h1>Thank you!</h1>
+}

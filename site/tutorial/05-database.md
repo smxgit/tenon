@@ -71,6 +71,8 @@ another one, held in memory.
 `data.CRUD[Book, int64]` is a **generic** type: the same interface for
 any entity, here given the type of the entity (`Book`) and of its key
 (`int64`).
+
+More in [Interfaces](../go/interfaces).
 :::
 
 ## Use it
@@ -101,6 +103,8 @@ the visitor closes the page, or the request takes too long, the context
 is cancelled, and the database stops working for nothing.
 `errors.Is(err, data.ErrNotFound)` asks whether the error is "not found",
 whatever it was wrapped in.
+
+More in [context.Context](../go/context).
 :::
 
 An empty shelf now says so, in `views.templ`:

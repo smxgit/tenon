@@ -160,3 +160,44 @@ func PartialStarts(site fs.FS) ([]string, error) {
 	slices.Sort(out)
 	return out, nil
 }
+
+// include matches a code include line: <<< @/code/….
+var include = regexp.MustCompile(`(?m)^<<< (@/code/\S+?)(\{\w+\})?$`)
+
+// IncludeDrift compares each English page of guide/, go/ and tutorial/
+// with its French page: a French page must exist and include the same
+// code, as many times. It returns one message per difference.
+func IncludeDrift(site fs.FS) ([]string, error) {
+	var out []string
+	for _, dir := range []string{"guide", "go", "tutorial"} {
+		pages, _ := fs.Glob(site, dir+"/*.md")
+		for _, page := range pages {
+			en, err := fs.ReadFile(site, page)
+			if err != nil {
+				return nil, err
+			}
+			fr, err := fs.ReadFile(site, "fr/"+page)
+			if err != nil {
+				out = append(out, "fr/"+page+" is missing")
+				continue
+			}
+			count := map[string]int{}
+			for _, m := range include.FindAllSubmatch(en, -1) {
+				count[string(m[1])]++
+			}
+			for _, m := range include.FindAllSubmatch(fr, -1) {
+				count[string(m[1])]--
+			}
+			for _, inc := range slices.Sorted(maps.Keys(count)) {
+				switch n := count[inc]; {
+				case n > 0:
+					out = append(out, fmt.Sprintf("fr/%s lacks <<< %s", page, inc))
+				case n < 0:
+					out = append(out, fmt.Sprintf("fr/%s has an extra <<< %s", page, inc))
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}

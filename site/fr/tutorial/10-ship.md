@@ -31,6 +31,8 @@ Un test est une fonction `TestXxx(t *testing.T)` dans un fichier qui se
 termine par `_test.go`. `t.Fatalf` l'arrête avec un message, `t.Errorf`
 note un échec et continue. `go test ./...` lance les tests de tous les
 paquets du module.
+
+Plus dans [Les tests](../go/tests).
 :::
 
 ## Un binaire

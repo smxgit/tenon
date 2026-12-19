@@ -7,17 +7,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/smxgit/tenon/site/code/tutorial/tutorialtest"
+	"github.com/smxgit/tenon/site/code/sitetest"
 )
 
 // What step 9's page says: when someone adds a book, the pages others
 // have open are told, and reload their list.
 func TestNewBookEvent(t *testing.T) {
 	dir := t.TempDir()
-	base := tutorialtest.Start(t, wire, assets,
+	base := sitetest.Start(t, wire, assets,
 		"datasource.url=sqlite:"+filepath.Join(dir, "b.db"), "files.dir="+filepath.Join(dir, "files"))
-	ada, bob := tutorialtest.NewBrowser(t), tutorialtest.NewBrowser(t)
-	for b, email := range map[*tutorialtest.Browser]string{ada: "ada@example.com", bob: "bob@example.com"} {
+	ada, bob := sitetest.NewBrowser(t), sitetest.NewBrowser(t)
+	for b, email := range map[*sitetest.Browser]string{ada: "ada@example.com", bob: "bob@example.com"} {
 		if code, _, body := b.Post(t, base+"/signup", url.Values{"email": {email}, "password": {"correct horse battery"}}); code != 303 {
 			t.Fatalf("sign up %s = %d:\n%s", email, code, body)
 		}
@@ -26,7 +26,7 @@ func TestNewBookEvent(t *testing.T) {
 	if !strings.Contains(page, `hx-sse:connect="/events"`) || !strings.Contains(page, `hx-trigger="books-changed from:body"`) {
 		t.Fatalf("the list page does not listen:\n%s", page)
 	}
-	if code, _ := tutorialtest.Get(t, base+"/events"); code != 401 {
+	if code, _ := sitetest.Get(t, base+"/events"); code != 401 {
 		t.Errorf("logged-out stream = %d, want 401", code)
 	}
 	lines := bob.Stream(t, base+"/events")

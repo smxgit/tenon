@@ -1,0 +1,12 @@
+<!-- #region products -->
+{{define "products"}}
+<h1>Products</h1>
+<ul>
+  {{range .}}
+  <li>{{.Name}}, {{.Price}}</li>
+  {{else}}
+  <li>Nothing for sale yet.</li>
+  {{end}}
+</ul>
+{{end}}
+<!-- #endregion products -->

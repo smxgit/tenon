@@ -1,0 +1,8 @@
+# #region dev
+# The dev profile: your computer.
+shop:
+  greeting: "Hello from dev"
+  # A key for the payment provider's test mode; production gets its own
+  # from the environment or a secret file.
+  api-key: "test-key-not-secret"
+# #endregion dev

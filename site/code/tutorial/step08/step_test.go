@@ -11,16 +11,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/smxgit/tenon/site/code/tutorial/tutorialtest"
+	"github.com/smxgit/tenon/site/code/sitetest"
 )
 
 // What step 8's page says: a book can have a cover, shown in the list;
 // a file that is not an image is refused.
 func TestCover(t *testing.T) {
 	dir := t.TempDir()
-	base := tutorialtest.Start(t, wire, assets,
+	base := sitetest.Start(t, wire, assets,
 		"datasource.url=sqlite:"+filepath.Join(dir, "b.db"), "files.dir="+filepath.Join(dir, "files"))
-	ada := tutorialtest.NewBrowser(t)
+	ada := sitetest.NewBrowser(t)
 	if code, _, body := ada.Post(t, base+"/signup", url.Values{"email": {"ada@example.com"}, "password": {"correct horse battery"}}); code != 303 {
 		t.Fatalf("sign up = %d:\n%s", code, body)
 	}
@@ -30,7 +30,7 @@ func TestCover(t *testing.T) {
 	var img bytes.Buffer
 	png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 2, 3)))
 	book := url.Values{"title": {"Dune"}, "author": {"Frank Herbert"}, "year": {"1965"}}
-	code, _, body := ada.PostMultipart(t, base+"/books", book, []tutorialtest.File{{Field: "cover", Name: "dune.png", Content: img.Bytes()}})
+	code, _, body := ada.PostMultipart(t, base+"/books", book, []sitetest.File{{Field: "cover", Name: "dune.png", Content: img.Bytes()}})
 	if code != 303 {
 		t.Fatalf("add with a cover = %d:\n%s", code, body)
 	}
@@ -48,7 +48,7 @@ func TestCover(t *testing.T) {
 		t.Errorf("add without a cover = %d:\n%s", code, body)
 	}
 	// A text file called .png is refused, from its content.
-	code, _, body = ada.PostMultipart(t, base+"/books", book, []tutorialtest.File{{Field: "cover", Name: "fake.png", Content: []byte("not an image at all")}})
+	code, _, body = ada.PostMultipart(t, base+"/books", book, []sitetest.File{{Field: "cover", Name: "fake.png", Content: []byte("not an image at all")}})
 	if code != 422 || !strings.Contains(body, "cover") {
 		t.Errorf("a text cover = %d:\n%s", code, body)
 	}
@@ -65,7 +65,7 @@ func TestCover(t *testing.T) {
 	}
 }
 
-func mustGet(t *testing.T, b *tutorialtest.Browser, url string) string {
+func mustGet(t *testing.T, b *sitetest.Browser, url string) string {
 	t.Helper()
 	_, body := b.Get(t, url)
 	return body

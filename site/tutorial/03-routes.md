@@ -61,6 +61,8 @@ it: `if err != nil { … }`.
 The text between back quotes after a field, `` `path:"id"` ``, is a
 **struct tag**: a note on the field that tools read. Here it tells Tenon
 where the value comes from.
+
+More in [Errors](../go/errors).
 :::
 
 ## A JSON API
