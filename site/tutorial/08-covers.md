@@ -62,7 +62,11 @@ that `files.Module()` provides.
 
 ## Show it
 
-In `views.templ`, the form sends files (`enctype="multipart/form-data"`),
+In `views.templ`, the imports gain the `files` package:
+
+<<< @/code/tutorial/step08/views.templ#head
+
+The form sends files (`enctype="multipart/form-data"`),
 and `accept` lets the browser offer only images:
 
 <<< @/code/tutorial/step08/views.templ#form

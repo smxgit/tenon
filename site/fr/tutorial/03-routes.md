@@ -32,8 +32,13 @@ termine, quoi qu'il arrive.
 
 ## Un contrôleur pour les pages
 
-Remplacez le contenu de `pages.go` par un **contrôleur** : un type dont
-les méthodes répondent aux requêtes.
+Recréez `pages.go` (l'étape 2 l'a supprimé), pour un **contrôleur** :
+un type dont les méthodes répondent aux requêtes. Il commence par la
+ligne du paquet et les imports :
+
+<<< @/code/tutorial/step03/pages.go#head
+
+Puis le contrôleur :
 
 <<< @/code/tutorial/step03/pages.go#controller
 
@@ -62,7 +67,7 @@ dit à Tenon d'où vient la valeur.
 
 ## Une API JSON
 
-Remplacez le contenu de `api.go` par un second contrôleur, sous
+Recréez `api.go`, avec un second contrôleur, sous
 `/api/books` :
 
 <<< @/code/tutorial/step03/api.go

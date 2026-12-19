@@ -23,6 +23,12 @@ You need Go and the `tenon` command: see [Installation](../guide/installation).
 No knowledge of Go is assumed: the **Go corner** boxes explain each notion
 the first time the tutorial uses it.
 
+A new file is first shown from its top: the `package` line and the
+imports. In a Go file you change, the snippets leave the imports out:
+your editor adds them when you save (VS Code with the Go extension,
+GoLand). In a `.templ` file it does not, so the page shows them when
+they change.
+
 Every step ends with the full code of the files it changes. If something
 does not work, compare your files with it.
 

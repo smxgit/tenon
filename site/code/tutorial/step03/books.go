@@ -1,9 +1,12 @@
+// #region head
 package main
 
 import (
 	"slices"
 	"sync"
 )
+
+// #endregion head
 
 // #region book
 // Book is a book on the shelf. The json tags name its fields in the API.

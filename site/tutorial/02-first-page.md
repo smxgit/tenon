@@ -5,7 +5,12 @@ the home page, inside a layout shared by every page.
 
 ## Describe a book
 
-Create a file `books.go` next to `main.go`:
+Create a file `books.go` next to `main.go`. Like every Go file of the
+folder, it starts with the package line:
+
+<<< @/code/tutorial/step02/books.go#head
+
+Then the book:
 
 <<< @/code/tutorial/step02/books.go#book
 
@@ -30,8 +35,12 @@ books each time the program restarts.
 
 ## Show the books
 
-Replace the content of `views.templ` with this. First the layout, which
-now has a header with a link to the home page:
+Replace the content of `views.templ` with this. First the package line
+and the imports:
+
+<<< @/code/tutorial/step02/views.templ#head
+
+Then the layout, which now has a header with a link to the home page:
 
 <<< @/code/tutorial/step02/views.templ#layout
 

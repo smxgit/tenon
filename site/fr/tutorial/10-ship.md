@@ -54,12 +54,20 @@ production :
 
 ## Une image
 
-Dans un dépôt Git, après un commit et un tag :
+Mettez le projet dans un dépôt Git, faites un commit et posez le tag de la version :
 
 ```sh
+git init
+git add -A
+git commit -m "Bookshelf"
 git tag v0.1.0
 go tool tenon release
 ```
+
+La version vient du tag : `tenon release` demande donc un commit qui
+contient tous les fichiers. Avec un fichier modifié ou pas encore
+ajouté, il refuse de compiler. Le `.gitignore` laisse déjà la base et
+les fichiers envoyés en dehors.
 
 `tenon release` vérifie le projet (`tenon audit`), compile les binaires
 de `targets`, et écrit dans `dist/` une image par plateforme, sous forme

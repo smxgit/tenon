@@ -6,7 +6,12 @@ les pages.
 
 ## Décrire un livre
 
-Créez un fichier `books.go` à côté de `main.go` :
+Créez un fichier `books.go` à côté de `main.go`. Comme tous les
+fichiers Go du dossier, il commence par la ligne du paquet :
+
+<<< @/code/tutorial/step02/books.go#head
+
+Puis le livre :
 
 <<< @/code/tutorial/step02/books.go#book
 
@@ -31,8 +36,13 @@ de ces trois livres à chaque redémarrage du programme.
 
 ## Afficher les livres
 
-Remplacez le contenu de `views.templ` par ceci. D'abord la mise en page,
-qui a maintenant un en-tête avec un lien vers la page d'accueil :
+Remplacez le contenu de `views.templ` par ceci. D'abord la ligne du
+paquet et les imports :
+
+<<< @/code/tutorial/step02/views.templ#head
+
+Puis la mise en page, qui a maintenant un en-tête avec un lien vers la
+page d'accueil :
 
 <<< @/code/tutorial/step02/views.templ#layout
 

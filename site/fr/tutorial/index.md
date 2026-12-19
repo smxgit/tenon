@@ -26,6 +26,13 @@ Il vous faut Go et la commande `tenon` : voir
 supposée : les encadrés **Côté Go** expliquent chaque notion la première
 fois que le tutoriel s'en sert.
 
+Un nouveau fichier est d'abord montré depuis son début : la ligne
+`package` et les imports. Dans un fichier Go que vous modifiez, les
+extraits laissent les imports de côté : votre éditeur les ajoute à
+l'enregistrement (VS Code avec l'extension Go, GoLand). Dans un fichier
+`.templ`, il ne le fait pas : la page les montre donc quand ils
+changent.
+
 Chaque étape se termine par le code complet des fichiers qu'elle modifie.
 Si quelque chose ne fonctionne pas, comparez vos fichiers avec lui.
 

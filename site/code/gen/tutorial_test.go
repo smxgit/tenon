@@ -52,3 +52,38 @@ func TestEveryChangeShown(t *testing.T) {
 		t.Error(m)
 	}
 }
+
+// A file the reader creates, and a templ file whose imports change, are
+// first shown whole (or from a head region), in English and French:
+// a snippet without its package line and imports does not compile.
+func TestNewFilesShownWhole(t *testing.T) {
+	site := fstest.MapFS{
+		"code/tutorial/step01/views.templ": {Data: []byte("package main\n\ntempl a() {}\n")},
+		"code/tutorial/step02/views.templ": {Data: []byte("package main\n\nimport \"strconv\"\n\ntempl a() {}\n")},
+		"code/tutorial/step02/books.go":    {Data: []byte("package main\n\ntype Book struct{}\n")},
+		"code/tutorial/step02/shelf.go":    {Data: []byte("package main\n")},
+		"tutorial/02-first-page.md": {Data: []byte("<<< @/code/tutorial/step02/books.go#book\n<<< @/code/tutorial/step02/books.go\n" +
+			"<<< @/code/tutorial/step02/views.templ#list\n<<< @/code/tutorial/step02/shelf.go{go}\n")},
+		"fr/tutorial/02-first-page.md": {Data: []byte("<<< @/code/tutorial/step02/books.go\n<<< @/code/tutorial/step02/views.templ#head\n" +
+			"<<< @/code/tutorial/step02/shelf.go#x\n")},
+	}
+	got, err := PartialStarts(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"fr/tutorial/02-first-page.md first shows step02/shelf.go from region #x, not whole",
+		"tutorial/02-first-page.md first shows step02/books.go from region #book, not whole",
+		"tutorial/02-first-page.md first shows step02/views.templ from region #list, not whole",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("PartialStarts =\n%q\nwant\n%q", got, want)
+	}
+	got, err = PartialStarts(os.DirFS("../.."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range got {
+		t.Error(m)
+	}
+}

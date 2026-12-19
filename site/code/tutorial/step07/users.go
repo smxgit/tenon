@@ -1,3 +1,4 @@
+// #region head
 package main
 
 import (
@@ -11,6 +12,8 @@ import (
 	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/web"
 )
+
+// #endregion head
 
 // #region user
 // User is an account: a row of the table users. The password is never

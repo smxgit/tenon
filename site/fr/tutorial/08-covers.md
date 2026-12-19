@@ -66,7 +66,11 @@ fournit `files.Module()`.
 
 ## L'afficher
 
-Dans `views.templ`, le formulaire envoie des fichiers
+Dans `views.templ`, les imports gagnent le paquet `files` :
+
+<<< @/code/tutorial/step08/views.templ#head
+
+Le formulaire envoie des fichiers
 (`enctype="multipart/form-data"`), et `accept` fait proposer des images
 seulement par le navigateur :
 

@@ -31,7 +31,11 @@ and `migrations/0002_accounts.down.sql` undoes it:
 
 ## The accounts in Go
 
-Create `users.go`. First the entity and its repository, as for books:
+Create `users.go`. First the package line and the imports:
+
+<<< @/code/tutorial/step07/users.go#head
+
+Then the entity and its repository, as for books:
 
 <<< @/code/tutorial/step07/users.go#user
 
@@ -53,7 +57,12 @@ it implements: having the methods is enough.
 
 ## Sign up, log in, log out
 
-Create `auth.go`, a controller whose routes say `public`:
+Create `auth.go`, a controller whose routes say `public`. Its package
+line and imports:
+
+<<< @/code/tutorial/step07/auth.go#head
+
+Then the controller:
 
 <<< @/code/tutorial/step07/auth.go#controller
 
@@ -92,8 +101,13 @@ records it, and `Delete` refuses (403) a book someone else added:
 
 ## The pages
 
-In `views.templ`, the header shows the account and a **Log out**
-button, or the links to log in and sign up:
+In `views.templ`, the imports gain `net/http` (the
+editor does not add imports in a templ file):
+
+<<< @/code/tutorial/step07/views.templ#head
+
+The header shows the account and a **Log out** button, or the links to
+log in and sign up:
 
 <<< @/code/tutorial/step07/views.templ#layout
 
@@ -136,6 +150,11 @@ Save. The shelf says "login required": sign up, and the shelf appears
 with your email in the header. Add a book, log out, sign up with another
 email: the book shows "added by" the first one, without a **Delete**
 button.
+
+The books added before this step have no owner (`added_by` is empty), so
+nobody can delete them. To start again from an empty shelf, stop `tenon
+dev`, delete `bookshelf.db`, and start it again: the migrations create
+the tables anew.
 
 ## Full code of this step
 

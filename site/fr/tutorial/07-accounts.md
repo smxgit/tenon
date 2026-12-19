@@ -32,7 +32,11 @@ et `migrations/0002_accounts.down.sql` l'annule :
 
 ## Les comptes en Go
 
-Créez `users.go`. D'abord l'entité et son dépôt, comme pour les livres :
+Créez `users.go`. D'abord la ligne du paquet et les imports :
+
+<<< @/code/tutorial/step07/users.go#head
+
+Puis l'entité et son dépôt, comme pour les livres :
 
 <<< @/code/tutorial/step07/users.go#user
 
@@ -54,7 +58,12 @@ interfaces il implémente : avoir les méthodes suffit.
 
 ## S'inscrire, se connecter, se déconnecter
 
-Créez `auth.go`, un contrôleur dont les routes disent `public` :
+Créez `auth.go`, un contrôleur dont les routes disent `public`. Sa
+ligne de paquet et ses imports :
+
+<<< @/code/tutorial/step07/auth.go#head
+
+Puis le contrôleur :
 
 <<< @/code/tutorial/step07/auth.go#controller
 
@@ -94,8 +103,13 @@ d'autre :
 
 ## Les pages
 
-Dans `views.templ`, l'en-tête affiche le compte et un bouton
-**Log out**, ou les liens pour se connecter et s'inscrire :
+Dans `views.templ`, les imports gagnent `net/http`
+(l'éditeur n'ajoute pas les imports dans un fichier templ) :
+
+<<< @/code/tutorial/step07/views.templ#head
+
+L'en-tête affiche le compte et un bouton **Log out**, ou les liens pour
+se connecter et s'inscrire :
 
 <<< @/code/tutorial/step07/views.templ#layout
 
@@ -138,6 +152,11 @@ Enregistrez. L'étagère affiche « login required » : inscrivez-vous, et
 l'étagère apparaît, avec votre email dans l'en-tête. Ajoutez un livre,
 déconnectez-vous, inscrivez-vous avec un autre email : le livre indique
 « added by » le premier, sans bouton **Delete**.
+
+Les livres ajoutés avant cette étape n'ont pas de propriétaire
+(`added_by` est vide) : personne ne peut donc les supprimer. Pour
+repartir d'une étagère vide, arrêtez `tenon dev`, supprimez
+`bookshelf.db` et relancez-le : les migrations recréent les tables.
 
 ## Code complet de cette étape
 

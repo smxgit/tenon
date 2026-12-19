@@ -1,4 +1,7 @@
+// #region head
 package main
+
+// #endregion head
 
 // #region book
 // Book is a book on the shelf.

@@ -1,6 +1,7 @@
 # 6. htmx: update part of a page
 
-Adding or deleting a book reloads the whole page. With
+Adding a book loads a new page: the form's, then the list's after the
+redirect. With
 [htmx](https://htmx.org), already loaded by `web.Head()` in the layout,
 a form can send its request in the background and replace only a part of
 the page with the answer. We write no JavaScript: a few attributes in
@@ -13,6 +14,11 @@ replace `bookList` with `shelf`, which holds the form and the list, each
 book with a **Delete** button:
 
 <<< @/code/tutorial/step06/views.templ#list
+
+Below `bookURL`, add `deleteURL`, the address the **Delete** form posts
+to:
+
+<<< @/code/tutorial/step06/views.templ#page
 
 and give the form its htmx attributes:
 
@@ -27,8 +33,8 @@ The attributes say what to do:
 | `hx-swap="outerHTML"` | replace the element itself, not only its content |
 | `hx-target="closest li"` | for **Delete**: the book's line |
 
-`method` and `action` stay: without JavaScript, the forms work as in
-step 4. The header's link now goes to the form: `href="/#add"`.
+`method` and `action` stay: without JavaScript, the forms still work,
+with a full page load. The header's link now goes to the form: `href="/#add"`.
 
 ## Answer a part of the page
 

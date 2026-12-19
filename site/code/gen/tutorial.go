@@ -105,3 +105,58 @@ func UnshownChanges(site fs.FS) ([]string, error) {
 	}
 	return missing, nil
 }
+
+// importBlock matches a file's package line and imports.
+var importBlock = regexp.MustCompile(`(?s)^.*?\n(import \([^)]*\)|import "[^"]*")`)
+
+// PartialStarts returns a message for each page, English or French, whose
+// first include of a file is a region when the reader cannot fill in the
+// rest: the file is new in the step, or it is a templ file whose imports
+// change (an editor adds Go imports, not templ ones). Such a file is first
+// shown whole, or from its #head region (package line and imports).
+func PartialStarts(site fs.FS) ([]string, error) {
+	nums, err := steps(site)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for i := 1; i < len(nums); i++ {
+		n := nums[i]
+		prev, err := stepFiles(site, nums[i-1])
+		if err != nil {
+			return nil, err
+		}
+		cur, err := stepFiles(site, n)
+		if err != nil {
+			return nil, err
+		}
+		var pages []string
+		for _, dir := range []string{"tutorial/", "fr/tutorial/"} {
+			p, _ := fs.Glob(site, dir+n+"-*.md")
+			pages = append(pages, p...)
+		}
+		for _, page := range pages {
+			text, err := fs.ReadFile(site, page)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range slices.Sorted(maps.Keys(cur)) {
+				old, existed := prev[f]
+				whole := !existed
+				if existed && strings.HasSuffix(f, ".templ") {
+					whole = string(importBlock.Find(old)) != string(importBlock.Find(cur[f]))
+				}
+				if !whole {
+					continue
+				}
+				re := regexp.MustCompile(regexp.QuoteMeta("@/code/tutorial/step"+n+"/"+f) + `(#([\w-]+))?`)
+				m := re.FindSubmatch(text)
+				if m != nil && len(m[2]) > 0 && string(m[2]) != "head" {
+					out = append(out, fmt.Sprintf("%s first shows step%s/%s from region #%s, not whole", page, n, f, m[2]))
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}

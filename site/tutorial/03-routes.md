@@ -30,8 +30,13 @@ s.mu.Unlock()` releases it when the method returns, whatever happens.
 
 ## A controller for the pages
 
-Replace the content of `pages.go` with a **controller**: a type whose
-methods answer requests.
+Create `pages.go` again (step 2 deleted it), for a **controller**: a
+type whose methods answer requests. It starts with the package line and
+the imports:
+
+<<< @/code/tutorial/step03/pages.go#head
+
+Then the controller:
 
 <<< @/code/tutorial/step03/pages.go#controller
 
@@ -60,7 +65,7 @@ where the value comes from.
 
 ## A JSON API
 
-Replace the content of `api.go` with a second controller, under
+Create `api.go` again, with a second controller, under
 `/api/books`:
 
 <<< @/code/tutorial/step03/api.go

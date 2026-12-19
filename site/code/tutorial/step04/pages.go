@@ -1,3 +1,4 @@
+// #region head
 package main
 
 import (
@@ -7,6 +8,8 @@ import (
 
 	"github.com/smxgit/tenon/web"
 )
+
+// #endregion head
 
 // #region controller
 // BookPages answers the HTML pages of the shelf. Each method says its

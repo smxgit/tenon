@@ -1,6 +1,7 @@
 # 6. htmx : mettre à jour une partie de la page
 
-Ajouter ou supprimer un livre recharge toute la page. Avec
+Ajouter un livre charge une nouvelle page : celle du formulaire, puis
+celle de la liste après la redirection. Avec
 [htmx](https://htmx.org), déjà chargé par `web.Head()` dans la mise en
 page, un formulaire peut envoyer sa requête en arrière-plan et ne
 remplacer qu'une partie de la page par la réponse. Nous n'écrivons pas
@@ -14,6 +15,11 @@ Le formulaire passe sur la page de la liste, au-dessus des livres. Dans
 formulaire et la liste, chaque livre avec un bouton **Delete** :
 
 <<< @/code/tutorial/step06/views.templ#list
+
+Sous `bookURL`, ajoutez `deleteURL`, l'adresse où le formulaire
+**Delete** envoie sa requête :
+
+<<< @/code/tutorial/step06/views.templ#page
 
 et donnez au formulaire ses attributs htmx :
 
@@ -29,7 +35,7 @@ Les attributs disent quoi faire :
 | `hx-target="closest li"` | pour **Delete** : la ligne du livre |
 
 `method` et `action` restent : sans JavaScript, les formulaires
-fonctionnent comme à l'étape 4. Le lien de l'en-tête mène maintenant au
+fonctionnent toujours, en rechargeant toute la page. Le lien de l'en-tête mène maintenant au
 formulaire : `href="/#add"`.
 
 ## Répondre une partie de la page

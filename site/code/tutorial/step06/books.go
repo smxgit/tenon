@@ -1,3 +1,4 @@
+// #region head
 package main
 
 import (
@@ -6,6 +7,8 @@ import (
 
 	"github.com/smxgit/tenon/data"
 )
+
+// #endregion head
 
 // #region book
 // Book is a book on the shelf: a row of the table books. The db tags say

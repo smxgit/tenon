@@ -72,10 +72,14 @@ message d'un champ quand il en a un.
 
 ## Essayer
 
-Enregistrez, cliquez sur **Add a book** et envoyez le formulaire avec un
-titre vide : il revient avec « is required ». Tapez une année comme
-1200 : « must be between 1450 and 2100 ». Remplissez-le correctement :
-vous revenez sur la liste, avec votre livre à la fin.
+Enregistrez et cliquez sur **Add a book**. Le navigateur vérifie
+d'abord, grâce à `required`, `min` et `max` : un titre vide ou une année
+comme 1200 affiche son propre message, et le formulaire n'est pas
+envoyé. Le serveur vérifie à nouveau, pour les requêtes qui contournent
+le navigateur : tapez un titre fait d'espaces, que le navigateur accepte
+et que `trim` vide, et le formulaire revient avec « is required », avec
+ce que vous avez tapé encore dans les autres champs. Remplissez-le
+correctement : vous revenez sur la liste, avec votre livre à la fin.
 
 ## Code complet de cette étape
 

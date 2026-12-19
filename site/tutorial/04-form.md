@@ -68,10 +68,13 @@ field's message when there is one.
 
 ## Try it
 
-Save, click **Add a book**, and send the form with an empty title: the
-form comes back with "is required". Type a year like 1200: "must be
-between 1450 and 2100". Fill it correctly: you are back on the list,
-with your book at the end.
+Save and click **Add a book**. The browser checks first, because of
+`required`, `min` and `max`: an empty title or a year like 1200 shows
+its own message, and the form is not sent. The server checks again, for
+the requests that skip the browser: type a title of spaces, which the
+browser accepts and `trim` empties, and the form comes back with "is
+required", with what you typed still in the other fields. Fill it
+correctly: you are back on the list, with your book at the end.
 
 ## Full code of this step
 

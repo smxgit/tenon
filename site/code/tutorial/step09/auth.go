@@ -1,3 +1,4 @@
+// #region head
 package main
 
 import (
@@ -10,6 +11,8 @@ import (
 	"github.com/smxgit/tenon/security"
 	"github.com/smxgit/tenon/web"
 )
+
+// #endregion head
 
 // #region controller
 // AuthPages signs people up, in and out. Its routes say "public": anyone

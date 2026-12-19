@@ -50,12 +50,19 @@ production:
 
 ## An image
 
-In a Git repository, after a commit and a tag:
+Put the project in a Git repository, commit it, and tag the version:
 
 ```sh
+git init
+git add -A
+git commit -m "Bookshelf"
 git tag v0.1.0
 go tool tenon release
 ```
+
+The version comes from the tag, so `tenon release` needs a commit with
+every file in it: with a file changed or not yet added, it refuses to
+build. `.gitignore` already keeps the database and the uploads out.
 
 `tenon release` checks the project (`tenon audit`), builds the binaries
 of `targets`, and writes in `dist/` an image for each platform, as an
