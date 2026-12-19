@@ -1,0 +1,6 @@
+CREATE TABLE orders (
+	id INTEGER PRIMARY KEY,
+	email TEXT NOT NULL,
+	quantity INTEGER NOT NULL,
+	created_at DATETIME NOT NULL
+);

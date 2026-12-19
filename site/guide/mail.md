@@ -68,7 +68,7 @@ which also previews every template with its sample data. Without
 
 `Send` waits for the SMTP server: if it is slow or down, the request
 waits or fails. For a message that must not be lost, such as an order
-confirmation, send it from a background job, which retries,
+confirmation, send it from a [background job](./jobs), which retries,
 and enqueue the job in the same transaction as the order, so that a
 rolled-back order sends nothing.
 

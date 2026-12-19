@@ -69,7 +69,7 @@ d'exemple. Sans `tenon dev`, le profil `dev` démarre sans
 `Send` attend le serveur SMTP : s'il est lent ou en panne, la requête
 attend ou échoue. Pour un message qui ne doit pas se perdre, comme une
 confirmation de commande, envoyez-le depuis une
-tâche de fond, qui réessaie, et mettez la tâche en file dans
+[tâche de fond](./jobs), qui réessaie, et mettez la tâche en file dans
 la même transaction que la commande : une commande annulée n'envoie
 rien.
 
