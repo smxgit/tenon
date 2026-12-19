@@ -44,11 +44,18 @@ func TestConfigurationReference(t *testing.T) {
 		"## sse", "`sse.max-streams`",
 		"`server.compression.min-size` | int | `1024` |",
 		"(secret)",
-		generatedMark, "::: v-pre",
+		generatedMark, "::: v-pre", "The same keys as [",
 	} {
 		if !strings.Contains(p, want) {
 			t.Errorf("configuration.md lacks %q", want)
 		}
+	}
+}
+
+func TestConfigurationOnce(t *testing.T) {
+	files, _ := Reference(fakeHelp)
+	if n := strings.Count(page(t, files, "reference/configuration.md"), "`datasource.url`"); n != 1 {
+		t.Errorf("datasource.url listed %d times", n)
 	}
 }
 

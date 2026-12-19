@@ -23,27 +23,13 @@ The MySQL starter of Tenon: the go-sql-driver/mysql driver with the dialect pack
 
 The PostgreSQL starter of Tenon: the pgx driver through database/sql, with the dialect package data needs.
 
-| Key | Type | Default | Description |
-| --- | --- | --- | --- |
-| `datasource.url` | string (secret) | required | URL locates the database: postgres://..., mysql://..., sqlite:path. It usually holds a password: give it from a secret file or the environment (TENON_DATASOURCE_URL), not from the YAML. |
-| `datasource.max-open-conns` | int | `10` | Pool settings. |
-| `datasource.max-idle-conns` | int | `10` |  |
-| `datasource.conn-max-lifetime` | duration | `30m` |  |
-| `datasource.conn-max-idle-time` | duration | `5m` |  |
-| `data.migrate-on-start` | bool |  | MigrateOnStart applies pending migrations when the application starts, before it serves. Off by default: migrations are a deployment step (tenon migrate up, TENON_MIGRATE=up). |
+The same keys as [mysql](#mysql).
 
 ## sqlite
 
 The SQLite starter of Tenon: the pure Go driver modernc.org/sqlite (no cgo, cross-compilation keeps working) with the dialect package data needs.
 
-| Key | Type | Default | Description |
-| --- | --- | --- | --- |
-| `datasource.url` | string (secret) | required | URL locates the database: postgres://..., mysql://..., sqlite:path. It usually holds a password: give it from a secret file or the environment (TENON_DATASOURCE_URL), not from the YAML. |
-| `datasource.max-open-conns` | int | `10` | Pool settings. |
-| `datasource.max-idle-conns` | int | `10` |  |
-| `datasource.conn-max-lifetime` | duration | `30m` |  |
-| `datasource.conn-max-idle-time` | duration | `5m` |  |
-| `data.migrate-on-start` | bool |  | MigrateOnStart applies pending migrations when the application starts, before it serves. Off by default: migrations are a deployment step (tenon migrate up, TENON_MIGRATE=up). |
+The same keys as [mysql](#mysql).
 
 ## mail
 

@@ -48,10 +48,21 @@ func configurationPage() []byte {
 	b := header("Configuration", "Every key Tenon reads, by module, with its type and default. "+
 		"Set a key in `config/application.yaml`, in a profile file, in an environment variable "+
 		"(`TENON_` followed by the key in upper case, dots and dashes as `_`) or as a `--key=value` argument.")
+	first := map[string]string{} // the first entry with a key set
 	for _, e := range catalog.All() {
 		if len(e.Keys) == 0 {
 			continue
 		}
+		var set []string
+		for _, k := range e.Keys {
+			set = append(set, k.Path)
+		}
+		sig := strings.Join(set, ",")
+		if name, ok := first[sig]; ok {
+			fmt.Fprintf(b, "## %s\n\n%s\n\nThe same keys as [%s](#%s).\n\n", e.Name, cell(e.Summary), name, name)
+			continue
+		}
+		first[sig] = e.Name
 		fmt.Fprintf(b, "## %s\n\n%s\n\n| Key | Type | Default | Description |\n| --- | --- | --- | --- |\n", e.Name, cell(e.Summary))
 		for _, k := range e.Keys {
 			typ, def := k.Type, "`"+k.Default+"`"
