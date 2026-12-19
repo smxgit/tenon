@@ -298,7 +298,27 @@ func (r *Router) htmlErrors(cfg routeConfig) func(http.ResponseWriter, *http.Req
 		}
 		w.Header().Set("Vary", "HX-Request")
 		view := cfg.errorView(e)
-		if cfg.layout != nil && !wantsFragment(req) {
+		if rd, ok := view.(redirect); ok {
+			if localPath(rd.url) {
+				// An error view may send the browser elsewhere, such as
+				// to the login page on a 401.
+				w.Header().Set("Cache-Control", "no-store")
+				if req.Header.Get("HX-Request") == "true" {
+					w.Header().Set("HX-Redirect", rd.url)
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				http.Redirect(w, req, rd.url, http.StatusSeeOther)
+				return
+			}
+			logFailure(log, req, fmt.Errorf("web: error view redirect to %q refused: not a local path", rd.url))
+			view = DefaultErrorView(e)
+		}
+		fragment := wantsFragment(req)
+		if dp, ok := view.(defaultErrorPage); ok && (fragment || cfg.layout != nil) {
+			view = dp.fragment()
+		}
+		if cfg.layout != nil && !fragment {
 			view = cfg.layout(view)
 		}
 		var buf bytes.Buffer

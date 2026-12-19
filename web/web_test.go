@@ -599,3 +599,57 @@ func BenchmarkTypedHandlerCodec(b *testing.B) {
 	}
 	benchHandler(b, r)
 }
+
+// The default error view is a whole HTML document on its own, and a
+// fragment inside a layout or for htmx.
+func TestDefaultErrorViewInLayout(t *testing.T) {
+	r, _ := newTestRouter(t)
+	missing := func(context.Context, NoInput) (View, error) { return nil, NotFound("gone") }
+	r.Group("/in", Public(), Layout(layout)).GET("/m", missing)
+	r.Group("/bare", Public()).GET("/m", missing)
+
+	body := do(r, "GET", "/in/m", "").Body.String()
+	if body != "<main><h1>404 Not Found</h1><p>gone</p></main>" {
+		t.Errorf("in layout: %q", body)
+	}
+	body = do(r, "GET", "/bare/m", "", "HX-Request", "true").Body.String()
+	if body != "<h1>404 Not Found</h1><p>gone</p>" {
+		t.Errorf("htmx: %q", body)
+	}
+	body = do(r, "GET", "/bare/m", "").Body.String()
+	if !strings.HasPrefix(body, "<!doctype html>") || strings.Count(body, "<html>") != 1 {
+		t.Errorf("bare: %q", body)
+	}
+}
+
+// An error view may send the browser elsewhere, such as to the login page
+// on a 401; a redirect outside the site is still refused.
+func TestErrorViewRedirect(t *testing.T) {
+	r, logs := newTestRouter(t)
+	g := r.Group("/", Public(), Layout(layout), ErrorView(func(e *Error) View {
+		switch e.Status {
+		case http.StatusUnauthorized:
+			return Redirect("/login")
+		case http.StatusForbidden:
+			return Redirect("https://evil.example")
+		}
+		return DefaultErrorView(e)
+	}))
+	g.GET("/account", func(context.Context, NoInput) (View, error) { return nil, Unauthorized("sign in") })
+	g.GET("/admin", func(context.Context, NoInput) (View, error) { return nil, Forbidden("no") })
+
+	rec := do(r, "GET", "/account", "")
+	if rec.Code != 303 || rec.Header().Get("Location") != "/login" {
+		t.Errorf("redirect: %d %v %q", rec.Code, rec.Header(), rec.Body.String())
+	}
+	rec = do(r, "GET", "/account", "", "HX-Request", "true")
+	if rec.Code != 200 || rec.Header().Get("HX-Redirect") != "/login" {
+		t.Errorf("htmx redirect: %d %v", rec.Code, rec.Header())
+	}
+	logs.Reset()
+	rec = do(r, "GET", "/admin", "")
+	if rec.Code != 403 || rec.Header().Get("Location") != "" || !strings.Contains(rec.Body.String(), "403 Forbidden") ||
+		!strings.Contains(logs.String(), "not a local path") {
+		t.Errorf("open redirect: %d %v %q, logs %s", rec.Code, rec.Header(), rec.Body.String(), logs.String())
+	}
+}

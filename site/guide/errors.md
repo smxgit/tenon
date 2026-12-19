@@ -75,8 +75,13 @@ Tenon's own error page is a minimal document:
 <html><head><meta charset="utf-8"><title>404 Not Found</title></head><body><h1>404 Not Found</h1><p>no such order</p></body></html>
 ```
 
+Inside a layout, and under htmx, only its content is written:
+`<h1>404 Not Found</h1><p>no such order</p>`.
+
 `web.ErrorView` gives yours, to a group, a controller (`a.Mount(c,
-web.ErrorView(…))`) or a route:
+web.ErrorView(…))`) or a route. It may also return `web.Redirect`, to
+send a 401 to the login page, for instance; like a handler's, the
+redirect must stay on the site:
 
 <<< @/code/examples/errors/views.templ#view
 
