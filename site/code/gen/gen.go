@@ -133,6 +133,11 @@ func cliPage(help func(args ...string) (string, error)) ([]byte, error) {
 	}
 	b := header("The tenon command", "Each command with the help it prints (`tenon <command> -h`).")
 	for _, c := range commands(top) {
+		if c[0] == "version" {
+			// Its output is the version of the binary gen built.
+			fmt.Fprintf(b, "## tenon %s\n\n%s.\n\n", c[0], inline(c[1]))
+			continue
+		}
 		out, err := help(append(strings.Fields(c[0]), "-h")...)
 		if err != nil {
 			return nil, err
