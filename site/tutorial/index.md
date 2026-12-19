@@ -1,0 +1,40 @@
+# Tutorial: a shared bookshelf
+
+In this tutorial you build, step by step, a small application where
+people add the books they own and see each other's books appear.
+At the end it has accounts, a database, book covers, a page that updates
+live, tests, and an image you can run in a container.
+
+```text
+┌──────────────────────────────────────────────┐
+│ Bookshelf                 Add a book  Log out│
+├──────────────────────────────────────────────┤
+│ Bookshelf                                    │
+│  [cover] Dune — Frank Herbert, 1965   Delete │
+│  [cover] Learning Go — Jon Bodner, 2024      │
+│  …       (a book added by someone else       │
+│           appears here without reloading)    │
+└──────────────────────────────────────────────┘
+```
+
+## Before you start
+
+You need Go and the `tenon` command: see [Installation](../guide/installation).
+No knowledge of Go is assumed: the **Go corner** boxes explain each notion
+the first time the tutorial uses it.
+
+Every step ends with the full code of the files it changes. If something
+does not work, compare your files with it.
+
+## The steps
+
+1. [Create the project](./01-create)
+2. [A first page and a layout](./02-first-page)
+3. Routes and typed handlers
+4. A form, validation, errors shown in the page
+5. A database: migration, entity, generated repository
+6. htmx: update part of a page
+7. Accounts: sessions, login, access rules
+8. Uploads: a book cover
+9. Realtime: other people see a new book appear
+10. Tests, build, and deployment in a container

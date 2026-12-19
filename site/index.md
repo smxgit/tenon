@@ -16,6 +16,9 @@ hero:
       text: Quick start
       link: /guide/quick-start
     - theme: alt
+      text: Tutorial
+      link: /tutorial/
+    - theme: alt
       text: GitHub
       link: https://github.com/smxgit/tenon
 

@@ -5,6 +5,9 @@ import { defineConfig, type DefaultTheme } from 'vitepress'
 const base = '/tenon/'
 const repo = 'https://github.com/smxgit/tenon'
 
+// The tutorial's steps, in order: tutorial/NN-<name>.md.
+const steps = ['create', 'first-page']
+
 function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sidebar {
   return [
     {
@@ -13,6 +16,13 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
         { text: t.introduction, link: `${prefix}/guide/introduction` },
         { text: t.installation, link: `${prefix}/guide/installation` },
         { text: t.quickStart, link: `${prefix}/guide/quick-start` },
+      ],
+    },
+    {
+      text: t.tutorial,
+      items: [
+        { text: t.tutorialIntro, link: `${prefix}/tutorial/` },
+        ...steps.map((s, i) => ({ text: `${i + 1}. ${t[s]}`, link: `${prefix}/tutorial/${String(i + 1).padStart(2, '0')}-${s}` })),
       ],
     },
     {
@@ -30,16 +40,32 @@ const en = {
   start: 'Getting started', introduction: 'Introduction', installation: 'Installation',
   quickStart: 'Quick start', reference: 'Reference', configuration: 'Configuration',
   modules: 'Modules', cli: 'The tenon command', guide: 'Guide',
+  tutorial: 'Tutorial', tutorialIntro: 'A shared bookshelf',
+  create: 'Create the project', 'first-page': 'A first page and a layout',
 }
 
 const fr = {
   start: 'Bien démarrer', introduction: 'Introduction', installation: 'Installation',
   quickStart: 'Démarrage rapide', reference: 'Référence', configuration: 'Configuration',
   modules: 'Modules', cli: 'La commande tenon', guide: 'Guide',
+  tutorial: 'Tutoriel', tutorialIntro: 'Une bibliothèque partagée',
+  create: 'Créer le projet', 'first-page': 'Une première page et une mise en page',
 }
+
+// regionMarker matches the lines that delimit a region of an example
+// file (// #region name, // #endregion name): pages that show a whole
+// file do not show them.
+const regionMarker = /^[ \t]*(\/\/|<!--)[ \t]*#(end)?region\b.*\n/gm
 
 export default defineConfig({
   base,
+  markdown: {
+    config(md) {
+      // Included files are read when the code is highlighted.
+      const highlight = md.options.highlight!
+      md.options.highlight = (code, lang, attrs) => highlight(code.replace(regionMarker, ''), lang, attrs)
+    },
+  },
   title: 'Tenon',
   cleanUrls: true,
   // The guide links to the application the reader runs locally.
@@ -75,6 +101,7 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: en.guide, link: '/guide/introduction', activeMatch: '/guide/' },
+          { text: en.tutorial, link: '/tutorial/', activeMatch: '/tutorial/' },
           { text: en.reference, link: '/reference/configuration', activeMatch: '/reference/' },
         ],
         sidebar: sidebar('', en),
@@ -89,6 +116,7 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: fr.guide, link: '/fr/guide/introduction', activeMatch: '/fr/guide/' },
+          { text: fr.tutorial, link: '/fr/tutorial/', activeMatch: '/fr/tutorial/' },
           { text: fr.reference, link: '/fr/reference/configuration', activeMatch: '/fr/reference/' },
         ],
         sidebar: sidebar('/fr', fr),
