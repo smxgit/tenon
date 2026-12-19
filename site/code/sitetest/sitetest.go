@@ -170,6 +170,36 @@ func Post(t testing.TB, url string, form url.Values, header ...string) (status i
 	return do(t, "POST", url, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), header)
 }
 
+// Result is a whole response: status, headers and body.
+type Result struct {
+	Status int
+	Header http.Header
+	Body   string
+}
+
+// Send sends a request with body of content type typ (none when typ is
+// empty); header holds name, value pairs.
+func Send(t testing.TB, method, url, typ, body string, header ...string) Result {
+	t.Helper()
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ != "" {
+		req.Header.Set("Content-Type", typ)
+	}
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return Result{Status: resp.StatusCode, Header: resp.Header, Body: string(b)}
+}
+
 func do(t testing.TB, method, url, typ string, body io.Reader, header []string) (int, string, string) {
 	t.Helper()
 	return send(t, client, method, url, typ, body, header)
