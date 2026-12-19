@@ -1,0 +1,85 @@
+# Containers
+
+`tenon release` builds the container image itself, with no Docker and no
+Dockerfile: the binary on an empty base, so the image holds nothing an
+attacker could use.
+
+## The image
+
+Set `build.outputs.image` in `tenon.yaml` (see [Build and
+release](./build#tenon-yaml)). The image of each linux target has:
+
+| | |
+| --- | --- |
+| Base | `scratch` (empty); another base must be pinned by digest (`image@sha256:…`) so that releases stay reproducible |
+| Files | the binary in `/app/`, CA certificates (a Mozilla bundle Tenon pins), `/tmp`, and `/data` writable by the user |
+| User | `65532:65532`, never root |
+| Working directory | `/data`, where a SQLite database can live |
+| Environment | `TENON_PROFILE=prod` |
+| Port | `8080`; the management port (`/livez`, `/readyz`) is yours to publish to the probes only |
+| Tags | the version and `latest`, or `tags:` |
+
+Try it without a registry:
+
+```sh
+docker load -i dist/shop_0.1.0_image_linux_amd64.tar
+```
+
+`tenon release --push` pushes it with the SBOM of each platform
+attached. To build the image yourself instead, `outputs.dockerfile`
+writes a Dockerfile that builds the same image from the binaries of
+`dist/`.
+
+## Deployment files
+
+`outputs.deploy` writes ready-to-adapt files in `dist/deploy`:
+`compose`, `kustomize` (a base and `dev`/`prod` overlays), `helm`,
+`systemd` and `launchd`. They follow the same rules:
+
+- **Migrations first, with the application's binary**:
+  `TENON_MIGRATE=up` runs them and exits, as an init container, a
+  Compose service the application waits for, or `ExecStartPre`. The
+  database's migration lock lets several instances start at once.
+- **Probes on the management port**: `/livez` for liveness, `/readyz`
+  for readiness. In a container, set `management.addr: ":9090"` (the
+  default listens on loopback only), and do not publish that port to
+  the public.
+- **A grace period longer than the shutdown**: `server.shutdown`'s
+  `drain-delay` plus `timeout`, so that requests in flight finish.
+- **Locked down**: read-only root file system, no capabilities, no
+  privilege escalation, secrets mounted as files in `/run/secrets`.
+
+The Compose file, for instance:
+
+```yaml
+services:
+  app:
+    image: registry.example.com/shop:v0.1.0
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/tmp]
+    ports: ["8080:8080"]
+    environment:
+      TENON_PROFILE: prod
+      TENON_DATASOURCE_URL: sqlite:/data/shop.db
+    volumes: ["data:/data"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+  migrate:
+    image: registry.example.com/shop:v0.1.0
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      TENON_PROFILE: prod
+      TENON_MIGRATE: up
+      TENON_DATASOURCE_URL: sqlite:/data/shop.db
+    volumes: ["data:/data"]
+volumes:
+  data: {}
+```
+
+Without containers, `packages` (`deb`, `rpm`, `apk`) install the binary
+with a hardened systemd service, and `deploy: [systemd]` writes the
+same unit for a manual install.
