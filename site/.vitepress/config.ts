@@ -9,7 +9,7 @@ const repo = 'https://github.com/smxgit/tenon'
 const steps = ['create', 'first-page', 'routes', 'form', 'database', 'htmx', 'accounts', 'covers', 'realtime', 'ship']
 
 // The Essentials guides, in order: guide/<name>.md.
-const essentials = ['app', 'configuration', 'routing', 'pages', 'json-api']
+const essentials = ['app', 'configuration', 'routing', 'pages', 'json-api', 'errors', 'middleware', 'html-template']
 
 function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sidebar {
   return [

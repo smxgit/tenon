@@ -31,7 +31,7 @@ A handler is a function `func(ctx context.Context, in In) (Out, error)`:
 - `Out` is the result: a `web.View` answers HTML, any other type is sent
   as JSON;
 - the `error` decides the error response: `web.NotFound("no such note")`
-  answers 404 with that message (see Errors).
+  answers 404 with that message (see [Errors](./errors)).
 
 A handler is written and tested like any function: no
 `http.ResponseWriter` to fill, no request to parse.
