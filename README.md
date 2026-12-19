@@ -131,7 +131,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | HTTP | `web` | Typed handlers `func(ctx, In) (Out, error)`, controllers, generated JSON codecs (no reflection per request), HTML views and htmx fragments, RFC 9457 errors, embedded htmx |
 | Security | `security` | CSP with nonces and the usual headers, CSRF (`http.CrossOriginProtection`), sessions, password login (PBKDF2, argon2 starter), TOTP, passkeys (WebAuthn), rate limits, access rules |
 | Server | `server`, `acme` | Timeouts, trusted proxies and PROXY protocol, TLS from files, from an ACME CA (Let's Encrypt, TLS-ALPN-01 or HTTP-01, ARI renewal) or from a local CA |
-| Data | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL on `database/sql` with `?` everywhere, generated repositories (queries from method names, `//tenon:query`, paging, optimistic locking), transactions in the context with retries, embedded migrations with checksums and a lock, SQL sessions |
+| Data | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL on `database/sql` with `?` everywhere, generated repositories (queries from method names, `//tenon:query`, paging, optimistic locking), transactions in the context with retries, embedded migrations with checksums and a lock, SQL sessions, an in-memory cache (`cache`) |
 | Observability | `observe` | `slog` JSON logs with request and trace ids, `/livez`, `/readyz` and `/openapi.json` on a separate management port |
 | Tooling | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
@@ -147,6 +147,28 @@ left alone. `web.NoCompression()` opts a route or a group out, for a
 page that shows a secret next to text an attacker could choose;
 `server.compression.enabled` and `server.compression.min-size` are the
 keys (ADR 0024).
+
+### HTTP cache
+
+`web.ETag()` on a route or a group tags each 200 response with a hash of
+its body; when the browser asks again with that tag and nothing changed,
+it gets an empty 304. An htmx fragment polled every few seconds then
+costs almost nothing to send. `web.CacheControl("max-age=60")` sets a
+route's caching policy. A response that sets a cookie is never tagged.
+
+To save the work behind a response, package `cache` keeps values in
+memory, with expiry and a bound on their number; concurrent misses on a
+key share one load:
+
+```go
+products := cache.New[int, Product](cache.Options{TTL: time.Minute, MaxEntries: 10000})
+p, err := products.Get(ctx, id, func(ctx context.Context) (Product, error) {
+	return repo.Find(ctx, id)
+})
+```
+
+Each instance of the application has its own cache: keep the TTL as
+short as the data may be stale (ADR 0025).
 
 ### Uploads
 

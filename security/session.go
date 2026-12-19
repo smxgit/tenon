@@ -357,6 +357,11 @@ func (w *sessionWriter) Flush() {
 // Unwrap lets http.ResponseController reach the connection.
 func (w *sessionWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// CommitHeader saves the session and sets its cookie now, for a writer
+// above that decides on the headers before sending them, such as that of
+// web.ETag.
+func (w *sessionWriter) CommitHeader() { w.commit() }
+
 func (w *sessionWriter) commit() {
 	s := w.s
 	s.mu.Lock()

@@ -71,6 +71,12 @@ var sources = []source{
 			Imports: []string{"github.com/smxgit/tenon/security"}, Detect: "security.NewPasskeys"},
 		Example: "ExampleNewPasskeys",
 	},
+	{
+		Name: "cache", Category: "data", Dir: "cache",
+		Wiring: Wiring{Kind: Snippet, Code: "products := cache.New[int, Product](cache.Options{TTL: time.Minute, MaxEntries: 10000})",
+			Imports: []string{"github.com/smxgit/tenon/cache", "time"}, Detect: "cache.New"},
+		Example: "ExampleNew",
+	},
 	{Name: "security", Category: "security", Dir: ".", Subject: "securityConfig", Config: []configRef{{".", "securityConfig", "security"}}},
 	{Name: "server", Category: "web", Dir: "server", Config: []configRef{{"server", "Config", "server"}}},
 	{Name: "site", Category: "web", Dir: ".", Subject: "siteConfig", Config: []configRef{{".", "siteConfig", "web"}, {".", "webConfig", "server"}, {"web", "CompressionConfig", "server.compression"}}},

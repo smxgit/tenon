@@ -136,7 +136,7 @@ TENON_PROFILE=dev go run ./examples/crud
 | HTTP | `web` | Handlers typés `func(ctx, In) (Out, error)`, contrôleurs, codecs JSON générés (aucune réflexion par requête), vues HTML et fragments htmx, erreurs RFC 9457, htmx embarqué |
 | Sécurité | `security` | CSP avec nonces et en-têtes usuels, CSRF (`http.CrossOriginProtection`), sessions, connexion par mot de passe (PBKDF2, starter argon2), TOTP, passkeys (WebAuthn), limitation des tentatives, règles d'accès |
 | Serveur | `server`, `acme` | Délais, proxys de confiance et protocole PROXY, TLS depuis des fichiers, une CA ACME (Let's Encrypt, TLS-ALPN-01 ou HTTP-01, renouvellement ARI) ou une CA locale |
-| Données | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL sur `database/sql` avec `?` partout, repositories générés (requêtes déduites du nom des méthodes, `//tenon:query`, pagination, verrou optimiste), transactions portées par le contexte avec rejeu, migrations embarquées avec empreintes et verrou, sessions en SQL |
+| Données | `data`, `starters/pg`, `starters/mysql`, `starters/sqlite` | SQL sur `database/sql` avec `?` partout, repositories générés (requêtes déduites du nom des méthodes, `//tenon:query`, pagination, verrou optimiste), transactions portées par le contexte avec rejeu, migrations embarquées avec empreintes et verrou, sessions en SQL, cache en mémoire (`cache`) |
 | Observabilité | `observe` | Logs `slog` JSON avec identifiants de requête et de trace, `/livez`, `/readyz` et `/openapi.json` sur un port de management séparé |
 | Outils | `cmd/tenon` | `new`, `add`, `dev`, `build`, `release`, `generate`, `gen resource`, `routes`, `openapi`, `config`, `migrate`, `cert`, `audit`, `doctor`, `keys`, `verify`, `ci`, `version` |
 
@@ -153,6 +153,29 @@ encodées ne sont pas touchés. `web.NoCompression()` exclut une route ou
 un groupe, pour une page qui affiche un secret à côté d'un texte qu'un
 attaquant pourrait choisir ; les clés sont `server.compression.enabled` et
 `server.compression.min-size` (ADR 0024).
+
+### Cache HTTP
+
+`web.ETag()` sur une route ou un groupe marque chaque réponse 200 d'une
+empreinte de son corps ; quand le navigateur redemande avec cette
+empreinte et que rien n'a changé, il reçoit un 304 vide. Un fragment htmx
+interrogé toutes les quelques secondes ne coûte alors presque rien à
+envoyer. `web.CacheControl("max-age=60")` fixe la politique de cache
+d'une route. Une réponse qui pose un cookie n'est jamais marquée.
+
+Pour économiser le travail derrière une réponse, le package `cache` garde
+des valeurs en mémoire, avec expiration et un nombre maximal d'entrées ;
+les absences simultanées sur une clé partagent un seul chargement :
+
+```go
+products := cache.New[int, Product](cache.Options{TTL: time.Minute, MaxEntries: 10000})
+p, err := products.Get(ctx, id, func(ctx context.Context) (Product, error) {
+	return repo.Find(ctx, id)
+})
+```
+
+Chaque instance de l'application a son propre cache : gardez le TTL aussi
+court que les données peuvent être périmées (ADR 0025).
 
 ### Envoi de fichiers
 
