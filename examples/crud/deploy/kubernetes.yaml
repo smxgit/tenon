@@ -18,8 +18,9 @@ spec:
     metadata:
       labels: { app: tenon-crud }
     spec:
-      # Longer than server.shutdown: drain-delay (5s) + timeout (25s).
-      terminationGracePeriodSeconds: 35
+      # Longer than server.shutdown at worst: drain-delay (5s) plus twice
+      # the timeout (25s), for in-flight requests then for the components.
+      terminationGracePeriodSeconds: 60
       automountServiceAccountToken: false
       # No <SERVICE>_SERVICE_HOST variables: the app finds services by DNS.
       # Tenon ignores them anyway, but they leak the namespace's topology.
