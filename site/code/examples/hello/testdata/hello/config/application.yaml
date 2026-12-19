@@ -1,0 +1,4 @@
+# Base configuration of hello, shared by every profile.
+# Profiles add application-<profile>.yaml; TENON_PROFILE selects them.
+log:
+  level: info
