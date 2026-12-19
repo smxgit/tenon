@@ -16,6 +16,8 @@ const essentials = ['app', 'configuration', 'routing', 'pages', 'json-api', 'err
 const securityPages = ['security', 'authentication', 'access']
 const dataPages: string[] = ['database', 'cache']
 const featurePages = ['files', 'mail', 'jobs', 'realtime', 'http-cache']
+const toolingPages: string[] = ['cli', 'modules']
+const productionPages: string[] = []
 
 const goPages = ['modules', 'errors', 'context', 'interfaces', 'generics', 'struct-tags', 'tests']
 
@@ -52,6 +54,14 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
       text: t.featuresGroup,
       items: featurePages.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
     },
+    ...(toolingPages.length ? [{
+      text: t.toolingGroup,
+      items: toolingPages.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
+    }] : []),
+    ...(productionPages.length ? [{
+      text: t.productionGroup,
+      items: productionPages.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
+    }] : []),
     {
       text: t.goForTenon,
       items: goPages.map((s) => ({ text: t[`go-${s}`], link: `${prefix}/go/${s}` })),
@@ -86,6 +96,11 @@ const en = {
   'g-cache': 'The in-memory cache',
   featuresGroup: 'Features', 'g-files': 'Uploads and files', 'g-mail': 'Mail',
   'g-jobs': 'Background jobs', 'g-realtime': 'Realtime', 'g-http-cache': 'Compression and HTTP cache',
+  toolingGroup: 'Tooling', 'g-cli': 'The tenon command', 'g-modules': 'Modules', 'g-dev-ui': 'The Dev UI',
+  'g-testing': 'Tests', 'g-audit': 'Audit',
+  productionGroup: 'Production', 'g-build': 'Build and release', 'g-containers': 'Containers',
+  'g-tls': 'TLS and certificates', 'g-production-config': 'Configuration and secrets',
+  'g-observability': 'Logs and health', 'g-supply-chain': 'Supply chain',
   goForTenon: 'Go for Tenon', 'go-modules': 'Modules and packages', 'go-errors': 'Errors',
   'go-context': 'context.Context', 'go-interfaces': 'Interfaces', 'go-generics': 'Generics',
   'go-struct-tags': 'Struct tags', 'go-tests': 'Tests',
@@ -110,6 +125,11 @@ const fr = {
   'g-cache': 'Le cache en mémoire',
   featuresGroup: 'Fonctionnalités', 'g-files': 'Les envois et les fichiers', 'g-mail': 'Les mails',
   'g-jobs': 'Les tâches de fond', 'g-realtime': 'Le temps réel', 'g-http-cache': 'La compression et le cache HTTP',
+  toolingGroup: 'Outillage', 'g-cli': 'La commande tenon', 'g-modules': 'Les modules', 'g-dev-ui': 'La Dev UI',
+  'g-testing': 'Les tests', 'g-audit': 'L\'audit',
+  productionGroup: 'Production', 'g-build': 'Compiler et publier', 'g-containers': 'Les conteneurs',
+  'g-tls': 'TLS et certificats', 'g-production-config': 'La configuration et les secrets',
+  'g-observability': 'Les journaux et la santé', 'g-supply-chain': 'La chaîne d\'approvisionnement',
   goForTenon: 'Go pour Tenon', 'go-modules': 'Les modules et les paquets', 'go-errors': 'Les erreurs',
   'go-context': 'context.Context', 'go-interfaces': 'Les interfaces', 'go-generics': 'Les génériques',
   'go-struct-tags': 'Les tags de struct', 'go-tests': 'Les tests',
