@@ -12,9 +12,10 @@ objet par événement, prêtes pour n'importe quel collecteur.
 | `log.source` | | ajoute le fichier et la ligne de chaque appel |
 
 `a.Logger()` est le journal de l'application. Avec le contexte de la
-requête (`slog.InfoContext(ctx, …)` ou `LogAttrs`), une ligne reçoit
+requête (`a.Logger().InfoContext(ctx, …)` ou `LogAttrs(ctx, …)`), une ligne reçoit
 l'identifiant de la requête, et celui de la trace quand la requête est
-arrivée avec un en-tête W3C `traceparent`.
+arrivée avec un en-tête W3C `traceparent`. Les fonctions `slog.Info` du paquet ne
+l'utilisent pas : passez le journal au code qui journalise.
 
 ## Les erreurs et les identifiants de requête
 
@@ -82,8 +83,8 @@ Sur `SIGTERM` (ou `SIGINT`), le serveur s'arrête dans l'ordre :
    inverse.
 
 Derrière un répartiteur de charge, réglez `drain-delay` à quelques
-secondes, et donnez à la plateforme un délai de grâce plus long que les
-deux réunis.
+secondes, et donnez à la plateforme un délai de grâce plus long que
+`drain-delay` plus deux fois `timeout`.
 
 ## Code complet
 

@@ -45,8 +45,8 @@ ici dans le journal JSON du démarrage :
 
 Donnez-le dans un fichier au nom de sa clé, `shop.webhook-key`, dans
 `/run/secrets` (secrets Docker et Kubernetes) ou
-`$CREDENTIALS_DIRECTORY` (`LoadCredential=` de systemd) ; les espaces
-et retours à la ligne de fin sont retirés. Une variable d'environnement
+`$CREDENTIALS_DIRECTORY` (`LoadCredential=` de systemd) ; un retour
+à la ligne final est retiré. Une variable d'environnement
 marche aussi, mais reste visible de quiconque peut lire l'environnement
 du processus.
 
@@ -68,9 +68,11 @@ info  provided at deploy time: datasource.url
 ```
 
 Une clé obligatoire sans valeur est listée comme fournie au déploiement
-au lieu d'échouer. `tenon audit` le lance aussi. Sur la machine même,
+au lieu d'échouer. `tenon audit` le lance aussi.
 `tenon config -profile prod` montre chaque valeur et son origine, les
-secrets masqués.
+secrets masqués ; elle exécute les sources avec `go run` : lancez-la là
+où sont les sources, avec les variables et les fichiers de secrets de
+la production.
 
 ## Code complet
 

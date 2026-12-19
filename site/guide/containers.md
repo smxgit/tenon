@@ -34,20 +34,29 @@ writes a Dockerfile that builds the same image from the binaries of
 
 `outputs.deploy` writes ready-to-adapt files in `dist/deploy`:
 `compose`, `kustomize` (a base and `dev`/`prod` overlays), `helm`,
-`systemd` and `launchd`. They follow the same rules:
+`systemd` and `launchd`. The Kubernetes ones (`kustomize`, `helm`)
+follow every rule below; the others follow most of them, and the list
+says where to complete them.
 
 - **Migrations first, with the application's binary**:
-  `TENON_MIGRATE=up` runs them and exits, as an init container, a
-  Compose service the application waits for, or `ExecStartPre`. The
+  `TENON_MIGRATE=up` runs them and exits: an init container in
+  Kubernetes, a service the application waits for in Compose. A systemd
+  unit has no such step: add
+  `ExecStartPre=/usr/bin/env TENON_MIGRATE=up /usr/local/bin/shop`. The
   database's migration lock lets several instances start at once.
 - **Probes on the management port**: `/livez` for liveness, `/readyz`
   for readiness. In a container, set `management.addr: ":9090"` (the
   default listens on loopback only), and do not publish that port to
   the public.
 - **A grace period longer than the shutdown**: `server.shutdown`'s
-  `drain-delay` plus `timeout`, so that requests in flight finish.
-- **Locked down**: read-only root file system, no capabilities, no
-  privilege escalation, secrets mounted as files in `/run/secrets`.
+  `drain-delay` plus twice `timeout` at worst (the requests in flight,
+  then the components), so that nothing is cut short.
+- **Locked down**: a non-root user and a read-only root file system
+  everywhere. Kubernetes also drops every capability and privilege
+  escalation, and mounts secrets as files in `/run/secrets`; systemd
+  hardens the unit and reads `TENON_` variables from
+  `/etc/<name>/<name>.env`. Compose has no health check: add one if you
+  need it.
 
 The Compose file, for instance:
 
@@ -80,6 +89,6 @@ volumes:
   data: {}
 ```
 
-Without containers, `packages` (`deb`, `rpm`, `apk`) install the binary
-with a hardened systemd service, and `deploy: [systemd]` writes the
-same unit for a manual install.
+Without containers, `packages` install the binary with a service: a
+hardened systemd unit for `deb` and `rpm`, an OpenRC script for `apk`.
+`deploy: [systemd]` writes the same unit for a manual install.

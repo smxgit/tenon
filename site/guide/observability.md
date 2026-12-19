@@ -11,10 +11,11 @@ event, ready for any log collector.
 | `log.format` | `json` | `text` for a person reading a terminal (the `dev` profile of `tenon new` sets it) |
 | `log.source` | | adds the file and line of each call |
 
-`a.Logger()` is the application's logger. With the request's context
-(`slog.InfoContext(ctx, …)` or `LogAttrs`), a line gets the request's
-ID, and the trace's ID when the request came with a W3C `traceparent`
-header.
+`a.Logger()` is the application's logger. Given the request's context
+(`a.Logger().InfoContext(ctx, …)` or `LogAttrs(ctx, …)`), a line gets
+the request's ID, and the trace's ID when the request came with a W3C
+`traceparent` header. The package-level `slog.Info` functions do not
+use it: pass the logger to the code that logs.
 
 ## Errors and request IDs
 
@@ -78,7 +79,8 @@ On `SIGTERM` (or `SIGINT`), the server stops in order:
    order.
 
 Behind a load balancer, set `drain-delay` to a few seconds, and give
-the platform a grace period longer than both together.
+the platform a grace period longer than `drain-delay` plus twice
+`timeout`.
 
 ## Full code
 

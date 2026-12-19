@@ -45,7 +45,7 @@ GET     /api/hello         public  main.NameInput  main.Greeting
 GET     /static/{path...}  public  -               -
 ```
 
-Without a profile, a fresh application stops on `datasource.url: is
+Without a profile, a fresh application made with `--db` stops on `datasource.url: is
 required`: the database address is only in `application-dev.yaml`.
 
 `tenon config` shows each key that has a value, with the file and line,

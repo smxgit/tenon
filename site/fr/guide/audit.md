@@ -1,24 +1,25 @@
 # L'audit
 
-`tenon audit` vérifie une application avant sa livraison. `tenon ci` et
-`tenon release` le lancent en premier ; lancez-le vous-même, ou depuis la
+`tenon audit` vérifie une application avant sa livraison.
+`tenon release` le lance en premier, `tenon ci` avant de compiler ;
+lancez-le vous-même, ou depuis la
 page Audit de la [Dev UI](./dev-ui).
 
 ```sh
-go tool tenon audit
+go tool tenon audit --offline
 ```
 
 | Vérification | Cherche |
 | --- | --- |
 | `base` | que chaque paquet du module se charge et se vérifie |
 | `rules` | les règles de sécurité de Tenon dans votre code, plus bas |
-| `vulns` | les vulnérabilités connues, avec govulncheck : par défaut seulement celles que votre code atteint |
+| `vulns` | les vulnérabilités connues, avec govulncheck : toutes sont signalées ; par défaut, seules celles que votre code atteint bloquent |
 | `assets` | les fichiers front-end embarqués dans vos modules (htmx et ses extensions, inscrits dans `assets.lock`) dans la base OSV |
 | `secrets` | des clés, jetons et mots de passe dans les fichiers suivis par git |
 | `licenses` | les licences de vos dépendances |
 | `doctor` | la configuration de production, comme `tenon doctor` |
 
-Un résultat bloquant fait échouer la commande, et une CI s'arrête là :
+Ici hors ligne, sans govulncheck ni OSV. Un résultat bloquant fait échouer la commande, et une CI s'arrête là :
 
 ```text
 FAIL  rules     token.go:9  weak-rand  math/rand/v2.IntN is predictable: use crypto/rand for newToken
@@ -70,7 +71,7 @@ Dans `tenon.yaml` :
 ```yaml
 audit:
   vulns:
-    fail-on: reachable # or any, or none
+    fail-on: reachable # or any, or never
   licenses:
     deny: [AGPL-3.0-only] # SPDX identifiers that block
   secrets:

@@ -12,7 +12,7 @@ go tool tenon keys generate
 ```
 
 ```text
-wrote tenon.key (private) and tenon.pub, key fab4d03f6324a37d
+wrote tenon.key (private) and tenon.pub, key 761566318bfde2d5
 
 Next:
   1. commit tenon.pub, and add to tenon.yaml:
@@ -27,30 +27,45 @@ post-quantique. Les deux doivent être valides : la version reste sûre
 si l'un des deux est cassé. `tenon.key` est ajouté au `.gitignore` ;
 `tenon.pub`, le **trousseau**, est commité.
 
-`tenon keys rotate` retire les clés de `tenon.pub` et en ajoute une
-nouvelle : les versions signées avant restent vérifiables, les
-nouvelles utilisent la nouvelle clé. `generate` ne remplace jamais une
-clé existante.
+`tenon keys rotate` marque les clés de `tenon.pub` comme retirées et en
+ajoute une nouvelle, qui signe désormais. Une clé retirée vérifie
+encore : les versions signées avant restent valides, et une version
+datée après le retrait passe avec un avertissement. La rotation n'est
+donc pas une révocation : si une clé fuit, retirez-la de `tenon.pub` à
+la main, en sachant que les versions qu'elle a signées ne se vérifient
+plus. `generate` ne remplace jamais une clé existante.
 
 ## Ce que contient une version
 
-Avec `release.signing` dans `tenon.yaml`, `tenon release` (voir
-[Compiler et publier](./build#tenon-release)) ajoute :
+Chaque version de `tenon release` (voir
+[Compiler et publier](./build#tenon-release)) contient :
 
 | Fichier | |
 | --- | --- |
-| `SHA256SUMS` | la somme de chaque fichier de la version |
-| `SHA256SUMS.sig` | sa signature : une signature couvre tous les fichiers |
+| `SHA256SUMS` | la somme de chaque archive, image, SBOM et provenance |
 | `*.cdx.json`, `*.spdx.json` | les SBOM : chaque module de chaque binaire, avec sa version |
 | `*.intoto.json` | la provenance : les fichiers produits, le tag, l'empreinte de `tenon.yaml`, les versions de Go et de Tenon |
+
+Avec `release.signing` dans `tenon.yaml`, elle ajoute :
+
+| Fichier | |
+| --- | --- |
+| `SHA256SUMS.sig` | la signature de `SHA256SUMS` : une signature couvre chaque fichier qu'il liste |
 | `*_image.sig` | la signature de l'image, poussée à côté d'elle |
+| `tenon.pub` | le trousseau, à titre d'information seulement (voir plus bas) |
+
+La version a besoin de la clé privée : `--key tenon.key`, ou son contenu
+dans la variable `RELEASE_SIGNING_KEY`, comme une CI fournit un
+secret.
 
 `release.signing.sigstore: true` signe aussi avec cosign, pour qui
 vérifie avec les outils de Sigstore.
 
 ## tenon verify
 
-Sur une version téléchargée :
+Sur une version téléchargée, avec la commande `tenon` de la version du
+projet (`go install github.com/smxgit/tenon/cmd/tenon@<version>` pour
+qui n'a pas le projet) :
 
 ```sh
 tenon verify --key tenon.pub shop-0.1.0/

@@ -47,7 +47,7 @@ release:
 | `outputs.archives` | des archives `tar.gz` et `zip` de chaque binaire |
 | `outputs.image` | une image OCI des cibles linux, voir [Les conteneurs](./containers) |
 | `outputs.dockerfile` | un Dockerfile, pour qui construit son image lui-même |
-| `outputs.packages` | des paquets `deb`, `rpm` et `apk`, avec un service systemd (`service: true`) |
+| `outputs.packages` | des paquets `deb`, `rpm` et `apk`, avec un service (`service: true`) : systemd, OpenRC pour `apk` |
 | `outputs.installers` | des manifestes `homebrew`, `scoop` et `winget` |
 | `outputs.deploy` | des fichiers `kustomize`, `helm`, `compose`, `systemd` et `launchd` |
 | `release.signing` | la signature de la version, voir [La chaîne d'approvisionnement](./supply-chain) |
@@ -57,10 +57,13 @@ release:
 Sur une copie propre d'un tag :
 
 ```sh
-go tool tenon release
+go tool tenon release --key tenon.key
 ```
 
-Elle lance d'abord `tenon audit`, puis écrit dans `dist/` :
+`--key` (ou la variable `RELEASE_SIGNING_KEY`) est nécessaire avec
+`release.signing`. Elle lance d'abord `tenon audit`, puis écrit dans
+`dist/` (ici une exécution avec `--offline`, qui saute les vérifications
+réseau de l'audit) :
 
 ```text
 dist/shop_0.1.0_linux_amd64.tar.gz  5.9 MB

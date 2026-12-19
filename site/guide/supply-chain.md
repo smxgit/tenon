@@ -11,7 +11,7 @@ go tool tenon keys generate
 ```
 
 ```text
-wrote tenon.key (private) and tenon.pub, key fab4d03f6324a37d
+wrote tenon.key (private) and tenon.pub, key 761566318bfde2d5
 
 Next:
   1. commit tenon.pub, and add to tenon.yaml:
@@ -26,29 +26,43 @@ Both must verify, so the release stays safe if either one is broken.
 `tenon.key` is added to `.gitignore`; `tenon.pub`, the **keyring**, is
 committed.
 
-`tenon keys rotate` retires the keys of `tenon.pub` and adds a new one:
-releases signed before stay verifiable, and new ones use the new key.
-`generate` never replaces an existing key.
+`tenon keys rotate` marks the keys of `tenon.pub` retired and adds a new
+one, which signs from then on. A retired key still verifies: releases
+signed before keep passing, and one dated after the retirement passes
+with a warning. Rotation is therefore not revocation: if a key leaks,
+remove it from `tenon.pub` by hand, knowing that the releases it signed
+no longer verify. `generate` never replaces an existing key.
 
 ## What a release carries
 
-With `release.signing` in `tenon.yaml`, `tenon release` (see [Build and
-release](./build#tenon-release)) adds:
+Every release of `tenon release` (see [Build and
+release](./build#tenon-release)) has:
 
 | File | |
 | --- | --- |
-| `SHA256SUMS` | the sum of every file of the release |
-| `SHA256SUMS.sig` | its signature: one signature covers every file |
+| `SHA256SUMS` | the sum of each archive, image, SBOM and provenance |
 | `*.cdx.json`, `*.spdx.json` | the SBOMs: every module in each binary, with its version |
 | `*.intoto.json` | the provenance: the files built, the tag, the digest of `tenon.yaml`, the versions of Go and Tenon |
+
+With `release.signing` in `tenon.yaml`, it adds:
+
+| File | |
+| --- | --- |
+| `SHA256SUMS.sig` | the signature of `SHA256SUMS`: one signature covers every file it lists |
 | `*_image.sig` | the signature of the image, pushed next to it |
+| `tenon.pub` | the keyring, for reference only (see below) |
+
+The release needs the private key: `--key tenon.key`, or its content in
+the `RELEASE_SIGNING_KEY` variable, as a CI gives a secret.
 
 `release.signing.sigstore: true` also signs with cosign, for those who
 check with Sigstore's tools.
 
 ## tenon verify
 
-On a downloaded release:
+On a downloaded release, with the `tenon` command of the project's
+version (`go install github.com/smxgit/tenon/cmd/tenon@<version>` for
+someone without the project):
 
 ```sh
 tenon verify --key tenon.pub shop-0.1.0/

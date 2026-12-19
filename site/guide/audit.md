@@ -1,24 +1,24 @@
 # Audit
 
-`tenon audit` checks an application before it ships. `tenon ci` and
-`tenon release` run it first; run it yourself, or from the Audit page of
+`tenon audit` checks an application before it ships. `tenon release`
+runs it first, `tenon ci` before it builds; run it yourself, or from the Audit page of
 the [Dev UI](./dev-ui).
 
 ```sh
-go tool tenon audit
+go tool tenon audit --offline
 ```
 
 | Check | Looks for |
 | --- | --- |
 | `base` | every package of the module loads and type-checks |
 | `rules` | Tenon's security rules in your code, below |
-| `vulns` | known vulnerabilities, with govulncheck: by default only those your code reaches |
+| `vulns` | known vulnerabilities, with govulncheck: all are reported; by default only those your code reaches block |
 | `assets` | the front-end files embedded in your modules (htmx and its extensions, recorded in `assets.lock`) against the OSV database |
 | `secrets` | keys, tokens and passwords in the files tracked by git |
 | `licenses` | the licences of your dependencies |
 | `doctor` | the production configuration, as `tenon doctor` |
 
-A blocking finding makes the command fail, so a CI stops there:
+Here offline, without govulncheck and OSV. A blocking finding makes the command fail, so a CI stops there:
 
 ```text
 FAIL  rules     token.go:9  weak-rand  math/rand/v2.IntN is predictable: use crypto/rand for newToken
@@ -70,7 +70,7 @@ In `tenon.yaml`:
 ```yaml
 audit:
   vulns:
-    fail-on: reachable # or any, or none
+    fail-on: reachable # or any, or never
   licenses:
     deny: [AGPL-3.0-only] # SPDX identifiers that block
   secrets:

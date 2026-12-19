@@ -34,23 +34,31 @@ Dockerfile qui construit la même image à partir des binaires de
 
 `outputs.deploy` écrit des fichiers prêts à adapter dans `dist/deploy` :
 `compose`, `kustomize` (une base et des surcouches `dev`/`prod`),
-`helm`, `systemd` et `launchd`. Ils suivent les mêmes règles :
+`helm`, `systemd` et `launchd`. Ceux de Kubernetes (`kustomize`,
+`helm`) suivent toutes les règles ci-dessous ; les autres en suivent la
+plupart, et la liste dit où les compléter.
 
 - **Les migrations d'abord, avec le binaire de l'application** :
-  `TENON_MIGRATE=up` les exécute puis s'arrête, comme conteneur
-  d'initialisation, service Compose que l'application attend, ou
-  `ExecStartPre`. Le verrou de migration de la base permet à plusieurs
-  instances de démarrer en même temps.
+  `TENON_MIGRATE=up` les exécute puis s'arrête : un conteneur
+  d'initialisation dans Kubernetes, un service que l'application attend
+  dans Compose. Une unité systemd n'a pas cette étape : ajoutez
+  `ExecStartPre=/usr/bin/env TENON_MIGRATE=up /usr/local/bin/shop`. Le
+  verrou de migration de la base permet à plusieurs instances de
+  démarrer en même temps.
 - **Les sondes sur le port de management** : `/livez` pour la vie,
   `/readyz` pour la disponibilité. Dans un conteneur, réglez
   `management.addr: ":9090"` (par défaut, il n'écoute que la boucle
   locale), et ne publiez pas ce port au public.
 - **Un délai d'arrêt plus long que l'arrêt de l'application** :
-  `drain-delay` plus `timeout` de `server.shutdown`, pour que les
-  requêtes en cours se terminent.
-- **Verrouillé** : système de fichiers racine en lecture seule, aucune
-  capacité, pas d'élévation de privilèges, secrets montés comme fichiers
-  dans `/run/secrets`.
+  `drain-delay` plus deux fois `timeout` de `server.shutdown` au pire
+  (les requêtes en cours, puis les composants), pour que rien ne soit
+  coupé.
+- **Verrouillé** : un utilisateur non root et un système de fichiers
+  racine en lecture seule partout. Kubernetes retire en plus toutes les
+  capacités et l'élévation de privilèges, et monte les secrets comme
+  fichiers dans `/run/secrets` ; systemd durcit l'unité et lit les
+  variables `TENON_` dans `/etc/<name>/<name>.env`. Compose n'a pas de
+  vérification de santé : ajoutez-en une si besoin.
 
 Le fichier Compose, par exemple :
 
@@ -83,6 +91,7 @@ volumes:
   data: {}
 ```
 
-Sans conteneurs, les `packages` (`deb`, `rpm`, `apk`) installent le
-binaire avec un service systemd durci, et `deploy: [systemd]` écrit la
-même unité pour une installation à la main.
+Sans conteneurs, les `packages` installent le binaire avec un service :
+une unité systemd durcie pour `deb` et `rpm`, un script OpenRC pour
+`apk`. `deploy: [systemd]` écrit la même unité pour une installation à
+la main.

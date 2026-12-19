@@ -42,8 +42,8 @@ the JSON log of the start:
 
 Give it as a file named after its key, `shop.webhook-key`, in
 `/run/secrets` (Docker and Kubernetes secrets) or
-`$CREDENTIALS_DIRECTORY` (systemd's `LoadCredential=`); trailing spaces
-and newlines are removed. An environment variable works too, but stays
+`$CREDENTIALS_DIRECTORY` (systemd's `LoadCredential=`); a trailing
+newline is removed. An environment variable works too, but stays
 visible to anyone who can read the process's environment.
 
 ## Check before deploying
@@ -64,9 +64,10 @@ info  provided at deploy time: datasource.url
 ```
 
 A required key with no value is listed as provided at deploy time
-instead of failing. `tenon audit` runs it too. On the machine itself,
-`tenon config -profile prod` shows each value and where it comes from,
-secrets masked.
+instead of failing. `tenon audit` runs it too. `tenon config -profile
+prod` shows each value and where it comes from, secrets masked; it runs
+the sources with `go run`, so use it where the sources are, with the
+production's variables and secret files.
 
 ## Full code
 

@@ -44,7 +44,7 @@ GET     /api/hello         public  main.NameInput  main.Greeting
 GET     /static/{path...}  public  -               -
 ```
 
-Sans profil, une application toute neuve s'arrête sur
+Sans profil, une application toute neuve créée avec `--db` s'arrête sur
 `datasource.url: is required` : l'adresse de la base n'est que dans
 `application-dev.yaml`.
 

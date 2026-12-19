@@ -31,11 +31,15 @@ func (s *Supplier) CheckHealth(ctx context.Context) error {
 }
 
 func wire(a *tenon.App) error {
+	return wireWith(a, &Supplier{})
+}
+
+// wireWith wires the application around supplier; the tests give their own.
+func wireWith(a *tenon.App, supplier *Supplier) error {
 	a.Access(web.Public())
-	supplier := &Supplier{}
-	a.Add("supplier", supplier) // started, stopped and checked with the app
+	a.Add("supplier", supplier) // checked by /readyz with the app
 	a.GET("/api/stock", supplier.Stock)
-	return wireDemo(a, supplier)
+	return nil
 }
 
 // #endregion health
@@ -56,12 +60,3 @@ func (s *Supplier) Stock(ctx context.Context, _ web.NoInput) (Stock, error) {
 }
 
 // #endregion error
-
-// wireDemo lets the tests take the supplier down; never in an application.
-func wireDemo(a *tenon.App, s *Supplier) error {
-	a.POST("/demo/supplier-down", func(ctx context.Context, _ web.NoInput) (web.NoContent, error) {
-		s.down.Store(true)
-		return web.NoContent{}, nil
-	})
-	return nil
-}
