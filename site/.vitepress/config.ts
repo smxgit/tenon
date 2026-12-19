@@ -15,6 +15,7 @@ const essentials = ['app', 'configuration', 'routing', 'pages', 'json-api', 'err
 // The Security and Data guide pages, in order.
 const securityPages = ['security', 'authentication', 'access']
 const dataPages: string[] = ['database', 'cache']
+const featurePages = ['files']
 
 const goPages = ['modules', 'errors', 'context', 'interfaces', 'generics', 'struct-tags', 'tests']
 
@@ -48,6 +49,10 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
       items: dataPages.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
     }] : []),
     {
+      text: t.featuresGroup,
+      items: featurePages.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
+    },
+    {
       text: t.goForTenon,
       items: goPages.map((s) => ({ text: t[`go-${s}`], link: `${prefix}/go/${s}` })),
     },
@@ -79,6 +84,8 @@ const en = {
   securityGroup: 'Security', 'g-security': 'Security defaults', 'g-authentication': 'Login',
   'g-access': 'Access rules and rate limits', dataGroup: 'Data', 'g-database': 'The database',
   'g-cache': 'The in-memory cache',
+  featuresGroup: 'Features', 'g-files': 'Uploads and files', 'g-mail': 'Mail',
+  'g-jobs': 'Background jobs', 'g-realtime': 'Realtime', 'g-http-cache': 'Compression and HTTP cache',
   goForTenon: 'Go for Tenon', 'go-modules': 'Modules and packages', 'go-errors': 'Errors',
   'go-context': 'context.Context', 'go-interfaces': 'Interfaces', 'go-generics': 'Generics',
   'go-struct-tags': 'Struct tags', 'go-tests': 'Tests',
@@ -101,6 +108,8 @@ const fr = {
   securityGroup: 'Sécurité', 'g-security': 'Les protections par défaut', 'g-authentication': 'La connexion',
   'g-access': 'Les règles d\'accès et les limites', dataGroup: 'Données', 'g-database': 'La base de données',
   'g-cache': 'Le cache en mémoire',
+  featuresGroup: 'Fonctionnalités', 'g-files': 'Les envois et les fichiers', 'g-mail': 'Les mails',
+  'g-jobs': 'Les tâches de fond', 'g-realtime': 'Le temps réel', 'g-http-cache': 'La compression et le cache HTTP',
   goForTenon: 'Go pour Tenon', 'go-modules': 'Les modules et les paquets', 'go-errors': 'Les erreurs',
   'go-context': 'context.Context', 'go-interfaces': 'Les interfaces', 'go-generics': 'Les génériques',
   'go-struct-tags': 'Les tags de struct', 'go-tests': 'Les tests',
