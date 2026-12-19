@@ -6,6 +6,16 @@ What `tenon add` knows. Run `tenon add <name>` in an application to add a module
 
 ::: v-pre
 
+## data
+
+### cache
+
+A typed in-memory cache with expiry, a bound on its size and a single load per key.
+
+```sh
+tenon add cache
+```
+
 ## database
 
 ### mysql
