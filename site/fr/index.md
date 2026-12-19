@@ -28,7 +28,7 @@ features:
     details: Des pages vérifiées par le compilateur, et des morceaux de page qui se mettent à jour sans écrire de JavaScript.
   - icon: 🔒
     title: Sûr par défaut
-    details: Protection CSRF, Content-Security-Policy stricte, sessions, limites de débit et règles d'accès, actives dès la première ligne.
+    details: Protection CSRF, Content-Security-Policy stricte, sessions sûres et une règle d'accès sur chaque page, actives dès la première ligne ; connexions ralenties contre les essais de mots de passe.
   - icon: 🗄️
     title: Du SQL sans surprise
     details: PostgreSQL, MySQL ou SQLite, avec des migrations et des repositories écrits pour vous, en Go lisible.

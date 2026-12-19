@@ -1,10 +1,11 @@
 package main
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/smxgit/tenon/internal/catalog"
 )
 
 func page(t *testing.T, files map[string][]byte, path string) string {
@@ -91,7 +92,7 @@ func TestStubs(t *testing.T) {
 		"code/README.md": {}, "node_modules/x/y.md": {}, "README.md": {},
 		".vitepress/x.md": {}, "public/z.md": {},
 	}
-	stubs, err := Stubs(site, "reference/cli.md")
+	stubs, _, err := Stubs(site, "reference/cli.md")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,5 +126,51 @@ func TestUpToDate(t *testing.T) {
 	for _, d := range diffs {
 		t.Errorf("%s is out of date: cd site/code && go run ./gen", d)
 	}
-	_ = os.Stderr
+}
+
+// Text from the catalog or the CLI never reaches the page as HTML.
+func TestEscaped(t *testing.T) {
+	entries := []catalog.Entry{{Name: "x", Category: "web", Summary: "Adds <b>bold claims.",
+		Wiring: catalog.Wiring{Kind: catalog.Install},
+		Keys:   []catalog.Key{{Path: "x.y", Type: "string", Doc: "A <tag>."}}}}
+	for name, p := range map[string]string{"modules": string(modulesPage(entries)), "configuration": string(configurationPage(entries))} {
+		if strings.Contains(p, "<b>") || strings.Contains(p, "<tag>") || !strings.Contains(p, "&lt;b&gt;") {
+			t.Errorf("%s:\n%s", name, p)
+		}
+	}
+	help := func(args ...string) (string, error) {
+		if len(args) == 1 {
+			return "Commands:\n  add       add a <module>\n", nil
+		}
+		return "Usage", nil
+	}
+	cli, _ := cliPage(help)
+	if strings.Contains(string(cli), "<module>") {
+		t.Errorf("cli:\n%s", cli)
+	}
+}
+
+// A stub gen wrote is rewritten, and removed with its English page; a
+// translated page is left alone.
+func TestStubsLifecycle(t *testing.T) {
+	site := fstest.MapFS{
+		"guide/a.md":    {},
+		"fr/guide/a.md": {Data: []byte(generatedMark + "\nold notice\n")},
+		"fr/guide/b.md": {Data: []byte(generatedMark + "\nstub of a page that is gone\n")},
+		"guide/c.md":    {},
+		"fr/guide/c.md": {Data: []byte("# Traduit\n")},
+	}
+	stubs, remove, err := Stubs(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(stubs["fr/guide/a.md"]) == generatedMark+"\nold notice\n" || !strings.Contains(string(stubs["fr/guide/a.md"]), "@/guide/a.md") {
+		t.Errorf("a not rewritten: %q", stubs["fr/guide/a.md"])
+	}
+	if _, ok := stubs["fr/guide/c.md"]; ok {
+		t.Error("a translated page was overwritten")
+	}
+	if len(remove) != 1 || remove[0] != "fr/guide/b.md" {
+		t.Errorf("remove = %v", remove)
+	}
 }

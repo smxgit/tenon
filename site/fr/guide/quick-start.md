@@ -21,12 +21,15 @@ Le dossier contient :
 | --- | --- |
 | `main.go` | Le programme : il démarre Tenon et dit de quoi l'application est faite |
 | `views.templ` | Le HTML des pages |
+| `views_templ.go` | Généré depuis `views.templ` : ne pas le modifier |
 | `pages.go` | Les fonctions qui répondent aux requêtes des pages |
 | `api.go` | L'API JSON sous `/api` |
-| `config/` | La configuration, un fichier par profil (`dev`, `prod`) |
+| `zz_tenon_gen.go` | Généré par Tenon à partir de vos types (lecture des formulaires et du JSON) : ne pas le modifier |
+| `config/` | La configuration : `application.yaml` pour tous les profils, puis un fichier par profil (`dev`, `prod`) |
 | `static/` | Le CSS et les autres fichiers servis tels quels |
 | `main_test.go` | Les tests |
-| `go.mod` | Le module : le nom du projet et ce dont il dépend |
+| `go.mod`, `go.sum` | Le module : le nom du projet, ce dont il dépend, et les sommes de contrôle de ces dépendances |
+| `README.md` | Les commandes du projet |
 
 ::: tip Côté Go
 Un **module** est un projet Go : un dossier avec un fichier `go.mod` qui
@@ -63,8 +66,11 @@ utilisent la même.
 
 <<< @/code/examples/hello/testdata/hello/main.go
 
-`a.Page("/", home())` affiche la page `home` sur `/`, et
-`a.GET("/greet", greet)` répond au formulaire. Les pages elles-mêmes sont
+`a.Access(web.Public())` donne à toutes les routes de l'application la
+règle « tout le monde peut la voir » : les routes qui suivent n'ont pas
+besoin de règle à elles ; une application avec des comptes écrit plutôt
+`a.Access(security.LoggedIn())`. `a.Page("/", home())` affiche la page
+`home` sur `/`, et `a.GET("/greet", greet)` répond au formulaire. Les pages elles-mêmes sont
 dans `views.templ` :
 
 <<< @/code/examples/hello/testdata/hello/views.templ

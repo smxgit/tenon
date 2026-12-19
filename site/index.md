@@ -28,7 +28,7 @@ features:
     details: Pages checked by the compiler, and parts of a page that update without writing JavaScript.
   - icon: 🔒
     title: Secure by default
-    details: CSRF protection, a strict Content-Security-Policy, sessions, rate limits and access rules, on from the first line.
+    details: CSRF protection, a strict Content-Security-Policy, safe sessions and an access rule on every page, on from the first line; logins slowed down against guessing.
   - icon: 🗄️
     title: SQL without surprises
     details: PostgreSQL, MySQL or SQLite, with migrations and repositories written for you as plain Go you can read.

@@ -34,9 +34,14 @@ func main() {
 		}
 		return
 	}
-	files, err := generate(*site)
+	files, remove, err := generate(*site)
 	if err != nil {
 		fail(err)
+	}
+	for _, p := range remove {
+		if err := os.Remove(filepath.Join(*site, filepath.FromSlash(p))); err != nil {
+			fail(err)
+		}
 	}
 	for p, b := range files {
 		dst := filepath.Join(*site, filepath.FromSlash(p))
@@ -55,38 +60,38 @@ func fail(err error) {
 }
 
 // generate returns every page gen writes, the stubs of untranslated pages
-// included.
-func generate(site string) (map[string][]byte, error) {
+// included, and the stubs to remove.
+func generate(site string) (map[string][]byte, []string, error) {
 	help, cleanup, err := tenonHelp()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer cleanup()
 	files, err := Reference(help)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var ref []string
 	for p := range files {
 		ref = append(ref, p)
 	}
-	stubs, err := Stubs(os.DirFS(site), ref...)
+	stubs, remove, err := Stubs(os.DirFS(site), ref...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for p, b := range stubs {
 		files[p] = b
 	}
-	return files, nil
+	return files, remove, nil
 }
 
 // check returns the generated pages that are missing or differ on disk.
 func check(site string) ([]string, error) {
-	files, err := generate(site)
+	files, remove, err := generate(site)
 	if err != nil {
 		return nil, err
 	}
-	var diffs []string
+	diffs := slices.Clone(remove) // stubs of pages that are gone
 	for p, b := range files {
 		if old, err := os.ReadFile(filepath.Join(site, filepath.FromSlash(p))); err != nil || !bytes.Equal(old, b) {
 			diffs = append(diffs, p)

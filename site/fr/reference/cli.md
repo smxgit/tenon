@@ -4,4 +4,8 @@
 Cette page n'est pas encore traduite : voici la version anglaise.
 :::
 
+<div lang="en">
+
 <!--@include: @/reference/cli.md-->
+
+</div>

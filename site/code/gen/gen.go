@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/smxgit/tenon/internal/catalog"
@@ -21,8 +22,8 @@ func Reference(help func(args ...string) (string, error)) (map[string][]byte, er
 		return nil, err
 	}
 	return map[string][]byte{
-		"reference/configuration.md": configurationPage(),
-		"reference/modules.md":       modulesPage(),
+		"reference/configuration.md": configurationPage(catalog.All()),
+		"reference/modules.md":       modulesPage(catalog.All()),
 		"reference/cli.md":           cli,
 	}, nil
 }
@@ -38,18 +39,23 @@ func footer(b *bytes.Buffer) []byte {
 	return b.Bytes()
 }
 
-// cell makes text safe in a Markdown table cell.
-func cell(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	return strings.NewReplacer("|", `\|`, "<", "&lt;", ">", "&gt;").Replace(s)
+// inline makes text from the code safe in Markdown prose: VitePress
+// renders raw HTML, which ::: v-pre does not stop.
+func inline(s string) string {
+	return strings.NewReplacer("<", "&lt;", ">", "&gt;").Replace(s)
 }
 
-func configurationPage() []byte {
+// cell makes text safe in a Markdown table cell.
+func cell(s string) string {
+	return strings.ReplaceAll(inline(strings.Join(strings.Fields(s), " ")), "|", `\|`)
+}
+
+func configurationPage(entries []catalog.Entry) []byte {
 	b := header("Configuration", "Every key Tenon reads, by module, with its type and default. "+
 		"Set a key in `config/application.yaml`, in a profile file, in an environment variable "+
 		"(`TENON_` followed by the key in upper case, dots and dashes as `_`) or as a `--key=value` argument.")
 	first := map[string]string{} // the first entry with a key set
-	for _, e := range catalog.All() {
+	for _, e := range entries {
 		if len(e.Keys) == 0 {
 			continue
 		}
@@ -83,16 +89,16 @@ func configurationPage() []byte {
 	return footer(b)
 }
 
-func modulesPage() []byte {
+func modulesPage(entries []catalog.Entry) []byte {
 	b := header("Modules", "What `tenon add` knows. Run `tenon add <name>` in an application to add a module, "+
 		"and `tenon add --info <name>` for its configuration and an example.")
 	category := ""
-	for _, e := range catalog.All() {
+	for _, e := range entries {
 		if e.Category != category {
 			category = e.Category
 			fmt.Fprintf(b, "## %s\n\n", category)
 		}
-		fmt.Fprintf(b, "### %s\n\n%s\n\n", e.Name, e.Summary)
+		fmt.Fprintf(b, "### %s\n\n%s\n\n", e.Name, inline(e.Summary))
 		if e.Wiring.Kind == catalog.Core {
 			b.WriteString("Built in: set it with its [configuration keys](./configuration).\n\n")
 		} else {
@@ -131,7 +137,7 @@ func cliPage(help func(args ...string) (string, error)) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(b, "## tenon %s\n\n%s.\n\n```text\n%s\n```\n\n", c[0], c[1], strings.TrimRight(out, "\n"))
+		fmt.Fprintf(b, "## tenon %s\n\n%s.\n\n```text\n%s\n```\n\n", c[0], inline(c[1]), strings.TrimRight(out, "\n"))
 	}
 	return footer(b), nil
 }
@@ -139,36 +145,50 @@ func cliPage(help func(args ...string) (string, error)) ([]byte, error) {
 // skip are the directories of site/ that hold no page.
 var skip = map[string]bool{"fr": true, "code": true, "node_modules": true, ".vitepress": true, "public": true}
 
-// Stubs returns, for each English page of site (and each of extra) that
-// has no French page under fr/, a French page that says so and includes
-// the English one.
-func Stubs(site fs.FS, extra ...string) (map[string][]byte, error) {
-	var english []string
+// Stubs returns the French pages gen writes: for each English page of
+// site (and each of extra) with no French page, or with one gen wrote, a
+// page that says it is not translated and includes the English one. It
+// also returns the French pages gen wrote whose English page is gone, to
+// remove. A translated page is never touched.
+func Stubs(site fs.FS, extra ...string) (map[string][]byte, []string, error) {
+	var english, written []string
 	err := fs.WalkDir(site, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
+		top := strings.Split(p, "/")[0]
 		if d.IsDir() {
-			if p != "." && skip[strings.Split(p, "/")[0]] {
+			if p != "." && skip[top] && top != "fr" {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if path.Ext(p) == ".md" && p != "README.md" {
+		if path.Ext(p) != ".md" || p == "README.md" {
+			return nil
+		}
+		if top != "fr" {
 			english = append(english, p)
+		} else if b, err := fs.ReadFile(site, p); err == nil && bytes.HasPrefix(b, []byte(generatedMark)) {
+			written = append(written, p)
 		}
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stubs := map[string][]byte{}
 	for _, p := range append(english, extra...) {
 		fr := "fr/" + p
-		if _, err := fs.Stat(site, fr); err == nil {
-			continue
+		if _, err := fs.Stat(site, fr); err == nil && !slices.Contains(written, fr) {
+			continue // translated
 		}
-		stubs[fr] = fmt.Appendf(nil, "%s\n\n::: info Page pas encore traduite\nCette page n'est pas encore traduite : voici la version anglaise.\n:::\n\n<!--@include: @/%s-->\n", generatedMark, p)
+		stubs[fr] = fmt.Appendf(nil, "%s\n\n::: info Page pas encore traduite\nCette page n'est pas encore traduite : voici la version anglaise.\n:::\n\n<div lang=\"en\">\n\n<!--@include: @/%s-->\n\n</div>\n", generatedMark, p)
 	}
-	return stubs, nil
+	var remove []string
+	for _, p := range written {
+		if _, ok := stubs[p]; !ok {
+			remove = append(remove, p)
+		}
+	}
+	return stubs, remove, nil
 }

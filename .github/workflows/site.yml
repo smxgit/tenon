@@ -2,17 +2,21 @@
 # publishes it on GitHub Pages from main.
 name: site
 
+# The site is generated from Tenon's code (catalog, CLI help, scaffold),
+# so a change of Go code rebuilds and checks it too.
 on:
   push:
     paths:
       - "site/**"
+      - "**.go"
+      - "**/go.mod"
+      - "**/go.sum"
+      - "internal/scaffold/**"
       - ".github/workflows/site.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages-${{ github.ref }}
@@ -62,6 +66,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    # Only the job that publishes may write Pages and mint a token.
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

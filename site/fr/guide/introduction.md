@@ -33,8 +33,9 @@ pour le HTML qui devient du code Go :
 <<< @/code/examples/taste/hello.templ#view
 
 Quand quelqu'un ouvre `/`, Tenon affiche `Hello("Ada")` et envoie le
-HTML. `web.Public()` dit que tout le monde peut voir la page : dans Tenon,
-une page est fermée tant qu'elle ne dit pas qui peut la voir.
+HTML. `web.Public()` dit que tout le monde peut voir la page. Chaque page
+doit dire qui peut la voir : Tenon refuse de démarrer si l'une d'elles ne
+le dit pas, et aucune page ne reste ouverte par erreur.
 
 ::: tip Côté Go
 `func Wire(a *tenon.App) error` déclare une fonction nommée `Wire`. Elle
