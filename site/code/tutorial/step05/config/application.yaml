@@ -1,0 +1,17 @@
+# Base configuration of bookshelf, shared by every profile.
+# Profiles add application-<profile>.yaml; TENON_PROFILE selects them.
+log:
+  level: info
+
+## sqlite: The SQLite starter of Tenon: the pure Go driver modernc.org/sqlite (no cgo, cross-compilation keeps working) with the dialect package data needs.
+# datasource:
+#   # URL locates the database: postgres://..., mysql://..., sqlite:path. (required, secret)
+#   url:
+#   # Pool settings.
+#   max-open-conns: 10
+#   max-idle-conns: 10
+#   conn-max-lifetime: 30m
+#   conn-max-idle-time: 5m
+# data:
+#   # MigrateOnStart applies pending migrations when the application starts, before it serves.
+#   migrate-on-start: false

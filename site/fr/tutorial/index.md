@@ -38,8 +38,8 @@ commentaires), comme le code de toute la documentation.
 2. [Une première page et une mise en page](./02-first-page)
 3. [Les routes et les handlers typés](./03-routes)
 4. [Un formulaire, la validation, les erreurs dans la page](./04-form)
-5. Une base de données : migration, entité, dépôt généré
-6. htmx : mettre à jour une partie de la page
+5. [Une base de données : migration, entité, dépôt généré](./05-database)
+6. [htmx : mettre à jour une partie de la page](./06-htmx)
 7. Les comptes : sessions, connexion, règles d'accès
 8. L'envoi de fichiers : une couverture de livre
 9. Le temps réel : les autres voient un nouveau livre apparaître

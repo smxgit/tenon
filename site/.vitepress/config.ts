@@ -6,7 +6,7 @@ const base = '/tenon/'
 const repo = 'https://github.com/smxgit/tenon'
 
 // The tutorial's steps, in order: tutorial/NN-<name>.md.
-const steps = ['create', 'first-page', 'routes', 'form']
+const steps = ['create', 'first-page', 'routes', 'form', 'database', 'htmx']
 
 function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sidebar {
   return [
@@ -43,6 +43,7 @@ const en = {
   tutorial: 'Tutorial', tutorialIntro: 'A shared bookshelf',
   create: 'Create the project', 'first-page': 'A first page and a layout',
   routes: 'Routes and typed handlers', form: 'A form and validation',
+  database: 'A database', htmx: 'htmx: part of a page',
 }
 
 const fr = {
@@ -52,12 +53,13 @@ const fr = {
   tutorial: 'Tutoriel', tutorialIntro: 'Une bibliothèque partagée',
   create: 'Créer le projet', 'first-page': 'Une première page et une mise en page',
   routes: 'Les routes et les handlers typés', form: 'Un formulaire et la validation',
+  database: 'Une base de données', htmx: 'htmx : une partie de la page',
 }
 
 // regionMarker matches the lines that delimit a region of an example
-// file (// #region name, // #endregion name): pages that show a whole
+// file (// #region name, # #region name in YAML): pages that show a whole
 // file do not show them.
-const regionMarker = /^[ \t]*(\/\/|<!--)[ \t]*#(end)?region\b.*\n/gm
+const regionMarker = /^[ \t]*(\/\/|<!--|#)[ \t]*#(end)?region\b.*\n/gm
 
 export default defineConfig({
   base,

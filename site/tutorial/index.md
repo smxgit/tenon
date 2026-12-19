@@ -32,8 +32,8 @@ does not work, compare your files with it.
 2. [A first page and a layout](./02-first-page)
 3. [Routes and typed handlers](./03-routes)
 4. [A form, validation, errors shown in the page](./04-form)
-5. A database: migration, entity, generated repository
-6. htmx: update part of a page
+5. [A database: migration, entity, generated repository](./05-database)
+6. [htmx: update part of a page](./06-htmx)
 7. Accounts: sessions, login, access rules
 8. Uploads: a book cover
 9. Realtime: other people see a new book appear

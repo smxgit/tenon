@@ -1,0 +1,137 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"unicode/utf8"
+
+	"github.com/smxgit/tenon/data"
+	"github.com/smxgit/tenon/web"
+)
+
+// #region controller
+// BookPages answers the HTML pages of the shelf. Each method says its
+// route in a //tenon: comment; tenon generate turns them into code.
+//
+//tenon:controller
+type BookPages struct {
+	books BookRepo
+}
+
+// BookID is the input of the routes that show one book: the {id} of the
+// path, a number.
+type BookID struct {
+	ID int64 `path:"id"`
+}
+
+// #region list
+// List shows the form and every book, the newest first.
+//
+//tenon:get /
+func (p *BookPages) List(ctx context.Context, _ web.NoInput) (web.View, error) {
+	return p.shelf(ctx, BookInput{}, nil)
+}
+
+// shelf renders the list page with the form's content and problems.
+func (p *BookPages) shelf(ctx context.Context, in BookInput, problems map[string]string) (web.View, error) {
+	books, err := p.books.FindAllByOrderByCreatedAtDescIDDesc(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return shelf(books, in, problems), nil
+}
+
+// #endregion list
+
+// Show shows one book, or answers 404 when there is none.
+//
+//tenon:get /books/{id}
+func (p *BookPages) Show(ctx context.Context, in BookID) (web.View, error) {
+	b, err := p.books.FindByID(ctx, in.ID)
+	if errors.Is(err, data.ErrNotFound) {
+		return nil, web.NotFound("no book with this id")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return bookPage(b), nil
+}
+
+// #endregion controller
+
+// #region input
+// BookInput is the form that adds a book. tenon generate writes the code
+// that reads it from the request; "trim" removes the spaces around.
+type BookInput struct {
+	Title  string `form:"title" validate:"trim"`
+	Author string `form:"author" validate:"trim"`
+	Year   int    `form:"year"`
+}
+
+// problems returns what is wrong with the form, by field; none means it
+// is valid.
+func (in BookInput) problems() map[string]string {
+	p := map[string]string{}
+	if in.Title == "" {
+		p["title"] = "is required"
+	} else if utf8.RuneCountInString(in.Title) > 200 {
+		p["title"] = "must be at most 200 characters"
+	}
+	if in.Author == "" {
+		p["author"] = "is required"
+	} else if utf8.RuneCountInString(in.Author) > 200 {
+		p["author"] = "must be at most 200 characters"
+	}
+	if in.Year < 1450 || in.Year > 2100 {
+		p["year"] = "must be between 1450 and 2100"
+	}
+	return p
+}
+
+// #endregion input
+
+// #region form
+// Create adds the book. Under htmx it answers the list again, with an
+// empty form; otherwise it goes back to the list. When the form has
+// problems, it is shown again with them.
+//
+//tenon:post /books
+func (p *BookPages) Create(ctx context.Context, in BookInput) (web.View, error) {
+	if problems := in.problems(); len(problems) > 0 {
+		v, err := p.shelf(ctx, in, problems)
+		return web.WithStatus(v, http.StatusUnprocessableEntity), err
+	}
+	b := Book{Title: in.Title, Author: in.Author, Year: in.Year}
+	if err := p.books.Insert(ctx, &b); err != nil {
+		return nil, err
+	}
+	if web.IsHTMX(ctx) {
+		return p.shelf(ctx, BookInput{}, nil)
+	}
+	return web.Redirect("/"), nil
+}
+
+// #endregion form
+
+// #region delete
+// Delete removes a book. Under htmx it answers nothing, and htmx removes
+// the book's line; otherwise it goes back to the list.
+//
+//tenon:post /books/{id}/delete
+func (p *BookPages) Delete(ctx context.Context, in BookID) (web.View, error) {
+	err := p.books.DeleteByID(ctx, in.ID)
+	if errors.Is(err, data.ErrNotFound) {
+		return nil, web.NotFound("no book with this id")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if web.IsHTMX(ctx) {
+		return web.ViewFunc(func(context.Context, io.Writer) error { return nil }), nil
+	}
+	return web.Redirect("/"), nil
+}
+
+// #endregion delete
