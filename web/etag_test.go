@@ -84,14 +84,17 @@ func TestETagSkips(t *testing.T) {
 		method string
 	}{
 		"post": {plainText("hello"), "POST"},
-		"201": {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(201); io.WriteString(w, "made") }, "GET"},
-		"404": {func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }, "GET"},
+		"201":  {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(201); io.WriteString(w, "made") }, "GET"},
+		"404":  {func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }, "GET"},
 		"cookie": {func(w http.ResponseWriter, r *http.Request) {
 			http.SetCookie(w, &http.Cookie{Name: "flash", Value: "1"})
 			io.WriteString(w, "hello")
 		}, "GET"},
 		"big": {plainText(big), "GET"},
-		"own": {func(w http.ResponseWriter, r *http.Request) { w.Header().Set("ETag", `"v1"`); io.WriteString(w, "hello") }, "GET"},
+		"own": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("ETag", `"v1"`)
+			io.WriteString(w, "hello")
+		}, "GET"},
 		"no-store": {func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			io.WriteString(w, "hello")
@@ -186,10 +189,15 @@ func TestCacheControl(t *testing.T) {
 		h    http.HandlerFunc
 		want string
 	}{
-		"200":  {plainText("hello"), "max-age=60"},
-		"404":  {func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }, ""},
-		"err":  {func(w http.ResponseWriter, r *http.Request) { writeProblem(w, r, slog.New(slog.DiscardHandler), NotFound("no such thing")) }, "no-store"},
-		"own":  {func(w http.ResponseWriter, r *http.Request) { w.Header().Set("Cache-Control", "private"); io.WriteString(w, "x") }, "private"},
+		"200": {plainText("hello"), "max-age=60"},
+		"404": {func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) }, ""},
+		"err": {func(w http.ResponseWriter, r *http.Request) {
+			writeProblem(w, r, slog.New(slog.DiscardHandler), NotFound("no such thing"))
+		}, "no-store"},
+		"own": {func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "private")
+			io.WriteString(w, "x")
+		}, "private"},
 		"none": {func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }, "max-age=60"},
 	}
 	for name, c := range cases {

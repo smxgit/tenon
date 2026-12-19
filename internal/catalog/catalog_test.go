@@ -190,3 +190,14 @@ func TestCatalogCompression(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogCache(t *testing.T) {
+	e, ok := Lookup("cache")
+	if !ok {
+		t.Fatal("no cache entry")
+	}
+	if e.Category != "data" || e.Wiring.Kind != Snippet || !strings.Contains(e.Wiring.Code, "cache.New") ||
+		!strings.Contains(e.Example, ".Get(") {
+		t.Errorf("entry = %+v", e)
+	}
+}

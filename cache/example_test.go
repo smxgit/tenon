@@ -8,9 +8,8 @@ import (
 	"github.com/smxgit/tenon/cache"
 )
 
-type Product struct{ Name string }
-
 func ExampleNew() {
+	type Product struct{ Name string }
 	products := cache.New[int, Product](cache.Options{TTL: time.Minute, MaxEntries: 10000})
 	find := func(ctx context.Context, id int) (Product, error) {
 		return products.Get(ctx, id, func(ctx context.Context) (Product, error) {

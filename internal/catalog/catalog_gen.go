@@ -215,6 +215,19 @@ var entries = []Entry{
 		Example: "// Passkeys are bound to the site's domain; the handlers call\n// BeginRegistration and FinishRegistration, then BeginLogin and FinishLogin.\npasskeys, err := security.NewPasskeys(security.PasskeyOptions{\n\tRPID:\t\t\"shop.example\",\n\tRPName:\t\t\"Shop\",\n\tOrigins:\t[]string{\"https://shop.example\"},\n})\nfmt.Println(passkeys != nil, err)\n",
 	},
 	{
+		Name:        "cache",
+		Category:    "data",
+		Summary:     "A typed in-memory cache with expiry, a bound on its size and a single load per key.",
+		Description: "A cache belongs to one instance of the application: several instances each keep their own, and a change made on one is not seen by the others before the entry expires. Keep the TTL as short as the data allows to be stale.",
+		Wiring: Wiring{
+			Kind:    Snippet,
+			Code:    "products := cache.New[int, Product](cache.Options{TTL: time.Minute, MaxEntries: 10000})",
+			Imports: []string{"github.com/smxgit/tenon/cache", "time"},
+			Detect:  "cache.New",
+		},
+		Example: "type Product struct{ Name string }\nproducts := cache.New[int, Product](cache.Options{TTL: time.Minute, MaxEntries: 10000})\nfind := func(ctx context.Context, id int) (Product, error) {\n\treturn products.Get(ctx, id, func(ctx context.Context) (Product, error) {\n\t\tfmt.Println(\"loading\", id)\n\t\treturn Product{Name: \"lamp\"}, nil\n\t})\n}\np, _ := find(context.Background(), 7)\np, _ = find(context.Background(), 7)\nfmt.Println(p.Name)\n",
+	},
+	{
 		Name:        "security",
 		Category:    "security",
 		Summary:     "Sets the protections of every response: Content-Security-Policy, HSTS, CSRF and session timeouts.",

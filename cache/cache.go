@@ -5,11 +5,6 @@
 // each keep their own, and a change made on one is not seen by the
 // others before the entry expires. Keep the TTL as short as the data
 // allows to be stale.
-//
-//	products := cache.New[int, Product](cache.Options{TTL: time.Minute, MaxEntries: 10000})
-//	p, err := products.Get(ctx, id, func(ctx context.Context) (Product, error) {
-//		return repo.Find(ctx, id)
-//	})
 package cache
 
 import (
