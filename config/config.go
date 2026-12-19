@@ -110,6 +110,10 @@ type Options struct {
 	Args []string
 	// DotEnv says when .env files are read.
 	DotEnv DotEnvMode
+	// DotEnvFS holds the .env files. If nil, FS is used. With the
+	// configuration embedded in the binary, set it to the working
+	// directory: .env holds local values and is never committed.
+	DotEnvFS fs.FS
 	// SecretDirs are directories of mounted secret files, one value per
 	// file. If nil, $CREDENTIALS_DIRECTORY and /run/secrets are used when
 	// they exist. Pass an empty, non-nil slice to read none.
@@ -198,8 +202,12 @@ func Load(ctx context.Context, opts Options) (*Config, error) {
 		for _, p := range profiles {
 			names = append(names, ".env."+p)
 		}
+		dotfs := opts.DotEnvFS
+		if dotfs == nil {
+			dotfs = fsys
+		}
 		for _, name := range names {
-			if err := c.loadDotEnv(fsys, name, next()); err != nil {
+			if err := c.loadDotEnv(dotfs, name, next()); err != nil {
 				return nil, err
 			}
 		}
