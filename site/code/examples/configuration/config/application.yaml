@@ -1,0 +1,11 @@
+# Every profile reads this file first.
+server:
+  addr: ":8080"
+
+# #region shop
+shop:
+  name: "Corner shop"
+  greeting: "Hello"
+  # ${NAME:default} reads an environment variable, with a default.
+  public-url: "${PUBLIC_URL:http://localhost:8080}"
+# #endregion shop

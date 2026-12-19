@@ -87,3 +87,32 @@ func TestNewFilesShownWhole(t *testing.T) {
 		t.Error(m)
 	}
 }
+
+// A French page includes the same code as its English page.
+func TestIncludeParity(t *testing.T) {
+	site := fstest.MapFS{
+		"guide/app.md":        {Data: []byte("<<< @/code/examples/app/main.go#main\n<<< @/code/examples/app/main.go\n")},
+		"fr/guide/app.md":     {Data: []byte("<<< @/code/examples/app/main.go#main\n")},
+		"tutorial/01-a.md":    {Data: []byte("<<< @/code/tutorial/step01/main.go\n")},
+		"fr/tutorial/01-a.md": {Data: []byte("<<< @/code/tutorial/step01/main.go\n")},
+		"go/tests.md":         {Data: []byte("text\n")},
+	}
+	got, err := IncludeDrift(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"fr/go/tests.md is missing",
+		"fr/guide/app.md lacks <<< @/code/examples/app/main.go",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("IncludeDrift =\n%q\nwant\n%q", got, want)
+	}
+	got, err = IncludeDrift(os.DirFS("../.."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range got {
+		t.Error(m)
+	}
+}

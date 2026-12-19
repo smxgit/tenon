@@ -1,6 +1,7 @@
-// Package tutorialtest runs a step of the tutorial in a test and makes
-// requests to it, as a browser would, without following redirects.
-package tutorialtest
+// Package sitetest starts the site's applications (tutorial steps and guide
+// examples) in tests and sends requests to them, as a browser would,
+// without following redirects.
+package sitetest
 
 import (
 	"bufio"
@@ -14,7 +15,9 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/config"
@@ -33,39 +36,121 @@ func Start(t testing.TB, wire func(*tenon.App) error, assets fs.FS, keys ...stri
 // container gives: TENON_PROFILE=prod, TENON_DATASOURCE_URL=….
 func StartEnv(t testing.TB, wire func(*tenon.App) error, assets fs.FS, env []string, keys ...string) string {
 	t.Helper()
+	app, err := Launch(t, wire, Options{Assets: assets, Env: env, Keys: keys})
+	if err != nil {
+		t.Fatalf("startup: %v", err)
+	}
+	return app.URL
+}
+
+// Options says how Launch runs an application.
+type Options struct {
+	// Assets are the embedded files: config/, static/, migrations/….
+	Assets fs.FS
+	// Env is the environment; nil means TENON_PROFILE=dev.
+	Env []string
+	// Keys are configuration overrides such as "log.level=debug".
+	Keys []string
+	// SecretDirs are directories of secret files; none by default.
+	SecretDirs []string
+}
+
+// App is an application Launch started.
+type App struct {
+	// URL and Management are the base URLs of the two ports.
+	URL, Management string
+	// Logs holds what the application logged.
+	Logs *Buffer
+
+	cancel  context.CancelFunc
+	done    chan error
+	stopped bool
+}
+
+// Stop shuts the application down and returns what RunContext returned.
+func (a *App) Stop() error {
+	if a.stopped {
+		return nil
+	}
+	a.stopped = true
+	a.cancel()
+	return <-a.done
+}
+
+// Launch runs wire on random ports. It returns the startup error, if the
+// application does not start; otherwise the application stops when the
+// test ends, unless the test stops it before.
+func Launch(t testing.TB, wire func(*tenon.App) error, o Options) (*App, error) {
+	t.Helper()
+	env := o.Env
+	if env == nil {
+		env = []string{"TENON_PROFILE=dev"}
+	}
 	args := []string{"--server.addr=127.0.0.1:0", "--management.addr=127.0.0.1:0"}
-	for _, k := range keys {
+	for _, k := range o.Keys {
 		args = append(args, "--"+k)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	addrs := make(chan string, 1)
-	done := make(chan error, 1)
-	go func() {
-		done <- tenon.RunContext(ctx, wire,
-			tenon.Embed(assets),
-			tenon.WithConfig(config.Options{
-				Env:        env,
-				Args:       args,
-				SecretDirs: []string{},
-			}),
-			tenon.WithLogOutput(io.Discard),
-			tenon.OnListen(func(app, _ net.Addr) { addrs <- app.String() }),
-		)
-	}()
+	app := &App{Logs: &Buffer{}, cancel: cancel, done: make(chan error, 1)}
+	addrs := make(chan [2]string, 1)
+	opts := []tenon.Option{
+		tenon.WithConfig(config.Options{Env: env, Args: args, SecretDirs: append([]string{}, o.SecretDirs...)}),
+		tenon.WithLogOutput(app.Logs),
+		tenon.OnListen(func(a, m net.Addr) { addrs <- [2]string{a.String(), m.String()} }),
+	}
+	if o.Assets != nil {
+		opts = append(opts, tenon.Embed(o.Assets))
+	}
+	go func() { app.done <- tenon.RunContext(ctx, wire, opts...) }()
 	select {
 	case a := <-addrs:
-		t.Cleanup(func() {
-			cancel()
-			if err := <-done; err != nil {
-				t.Errorf("shutdown: %v", err)
-			}
-		})
-		return "http://" + a
-	case err := <-done:
+		app.URL, app.Management = "http://"+a[0], "http://"+a[1]
+	case err := <-app.done:
 		cancel()
-		t.Fatalf("startup: %v", err)
-		return ""
+		return nil, err
 	}
+	// The sockets listen before the components start; the servers serve
+	// once they have. /livez answers then.
+	for {
+		select {
+		case err := <-app.done:
+			cancel()
+			return nil, err
+		case <-time.After(5 * time.Millisecond):
+		}
+		if resp, err := client.Get(app.Management + "/livez"); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				break
+			}
+		}
+	}
+	t.Cleanup(func() {
+		if err := app.Stop(); err != nil {
+			t.Errorf("shutdown: %v", err)
+		}
+	})
+	return app, nil
+}
+
+// Buffer is a bytes.Buffer safe for the application's goroutines.
+type Buffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+// Write appends p.
+func (b *Buffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.Write(p)
+}
+
+// String returns what was written.
+func (b *Buffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.b.String()
 }
 
 // client does not follow redirects, so tests see them.

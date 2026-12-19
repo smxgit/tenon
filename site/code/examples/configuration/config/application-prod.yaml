@@ -1,0 +1,4 @@
+server:
+  tls:
+    mode: "off"
+  trusted-proxies: [10.0.0.0/8]

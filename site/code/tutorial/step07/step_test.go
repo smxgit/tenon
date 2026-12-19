@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/smxgit/tenon/site/code/tutorial/tutorialtest"
+	"github.com/smxgit/tenon/site/code/sitetest"
 )
 
-func signUp(t *testing.T, base string, b *tutorialtest.Browser, email string) {
+func signUp(t *testing.T, base string, b *sitetest.Browser, email string) {
 	t.Helper()
 	code, location, body := b.Post(t, base+"/signup", url.Values{"email": {email}, "password": {"correct horse battery"}})
 	if code != 303 || location != "/" {
@@ -21,8 +21,8 @@ func signUp(t *testing.T, base string, b *tutorialtest.Browser, email string) {
 // What step 7's page says: the shelf needs an account; who added a book
 // shows, and only they can delete it.
 func TestAccounts(t *testing.T) {
-	base := tutorialtest.Start(t, wire, assets, "datasource.url=sqlite:"+filepath.Join(t.TempDir(), "b.db"))
-	ada, bob := tutorialtest.NewBrowser(t), tutorialtest.NewBrowser(t)
+	base := sitetest.Start(t, wire, assets, "datasource.url=sqlite:"+filepath.Join(t.TempDir(), "b.db"))
+	ada, bob := sitetest.NewBrowser(t), sitetest.NewBrowser(t)
 
 	code, body := ada.Get(t, base+"/")
 	if code != 401 || !strings.Contains(body, `href="/login"`) || !strings.Contains(body, `href="/signup"`) {

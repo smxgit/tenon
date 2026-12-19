@@ -13,7 +13,7 @@ import (
 
 	"github.com/smxgit/tenon"
 	"github.com/smxgit/tenon/config"
-	"github.com/smxgit/tenon/site/code/tutorial/tutorialtest"
+	"github.com/smxgit/tenon/site/code/sitetest"
 )
 
 // What step 10's page says about production: migrations run as a step of
@@ -30,11 +30,11 @@ func TestProduction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TENON_MIGRATE=up: %v", err)
 	}
-	base := tutorialtest.StartEnv(t, wire, assets, env)
-	if code, _ := tutorialtest.Get(t, base+"/login"); code != 200 {
+	base := sitetest.StartEnv(t, wire, assets, env)
+	if code, _ := sitetest.Get(t, base+"/login"); code != 200 {
 		t.Errorf("GET /login = %d", code)
 	}
-	if code, _, body := tutorialtest.Post(t, base+"/signup", url.Values{"email": {"ada@example.com"}, "password": {"correct horse battery"}}); code != 303 {
+	if code, _, body := sitetest.Post(t, base+"/signup", url.Values{"email": {"ada@example.com"}, "password": {"correct horse battery"}}); code != 303 {
 		t.Errorf("sign up in production = %d:\n%s", code, body)
 	}
 }

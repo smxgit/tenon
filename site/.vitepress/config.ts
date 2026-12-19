@@ -8,6 +8,9 @@ const repo = 'https://github.com/smxgit/tenon'
 // The tutorial's steps, in order: tutorial/NN-<name>.md.
 const steps = ['create', 'first-page', 'routes', 'form', 'database', 'htmx', 'accounts', 'covers', 'realtime', 'ship']
 
+// The Essentials guides, in order: guide/<name>.md.
+const essentials = ['app', 'configuration']
+
 function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sidebar {
   return [
     {
@@ -24,6 +27,10 @@ function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sideba
         { text: t.tutorialIntro, link: `${prefix}/tutorial/` },
         ...steps.map((s, i) => ({ text: `${i + 1}. ${t[s]}`, link: `${prefix}/tutorial/${String(i + 1).padStart(2, '0')}-${s}` })),
       ],
+    },
+    {
+      text: t.essentials,
+      items: essentials.map((s) => ({ text: t[`g-${s}`], link: `${prefix}/guide/${s}` })),
     },
     {
       text: t.reference,
@@ -46,6 +53,10 @@ const en = {
   database: 'A database', htmx: 'htmx: part of a page',
   accounts: 'Accounts', covers: 'Uploads: a cover',
   realtime: 'Realtime', ship: 'Tests, build, container',
+  essentials: 'Essentials', 'g-app': 'The application', 'g-configuration': 'Configuration',
+  'g-routing': 'Routing and handlers', 'g-pages': 'Pages, layouts and htmx',
+  'g-json-api': 'JSON APIs and OpenAPI', 'g-errors': 'Errors',
+  'g-middleware': 'Middleware', 'g-html-template': 'Pages with html/template',
 }
 
 const fr = {
@@ -58,6 +69,10 @@ const fr = {
   database: 'Une base de données', htmx: 'htmx : une partie de la page',
   accounts: 'Les comptes', covers: 'Envoi de fichiers : une couverture',
   realtime: 'Le temps réel', ship: 'Tests, compilation, conteneur',
+  essentials: 'L\'essentiel', 'g-app': 'L\'application', 'g-configuration': 'La configuration',
+  'g-routing': 'Les routes et les handlers', 'g-pages': 'Pages, mises en page et htmx',
+  'g-json-api': 'Les API JSON et OpenAPI', 'g-errors': 'Les erreurs',
+  'g-middleware': 'Les middlewares', 'g-html-template': 'Des pages avec html/template',
 }
 
 // regionMarker matches the lines that delimit a region of an example
