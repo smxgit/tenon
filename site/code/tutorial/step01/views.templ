@@ -1,0 +1,36 @@
+package main
+
+import "github.com/smxgit/tenon/web"
+
+// layout wraps every page; htmx requests that target part of the page get
+// the fragment alone. web.Head adds htmx, the stylesheets and the favicon.
+templ layout(content templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>bookshelf</title>
+			@web.Head()
+		</head>
+		<body hx-boost:inherited="true">
+			<main>
+				@content
+			</main>
+		</body>
+	</html>
+}
+
+templ home() {
+	<h1>bookshelf</h1>
+	<p>Edit <code>views.templ</code> and save: the page reloads.</p>
+	<form action="/greet" hx-get="/greet" hx-target="#greeting">
+		<label>Name <input name="name" maxlength="64"/></label>
+		<button>Greet</button>
+	</form>
+	<div id="greeting"></div>
+}
+
+templ greeting(name string) {
+	<p>Hello, { name }!</p>
+}

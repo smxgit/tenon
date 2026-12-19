@@ -1,0 +1,68 @@
+// #region head
+package main
+
+import (
+	"strconv"
+
+	"github.com/smxgit/tenon/web"
+)
+
+// #endregion head
+
+// #region layout
+// layout wraps every page; htmx requests that target part of the page get
+// the fragment alone. web.Head adds htmx, the stylesheets and the favicon.
+templ layout(content templ.Component) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>Bookshelf</title>
+			@web.Head()
+		</head>
+		<body hx-boost:inherited="true">
+			<header>
+				<nav>
+					<a href="/">Bookshelf</a>
+				</nav>
+			</header>
+			<main>
+				@content
+			</main>
+		</body>
+	</html>
+}
+
+// #endregion layout
+
+// #region list
+// bookList shows every book of the shelf.
+templ bookList(books []Book) {
+	<h1>Bookshelf</h1>
+	<ul class="books">
+		for _, b := range books {
+			<li>
+				<a href={ bookURL(b) }><strong>{ b.Title }</strong></a>
+				<span>{ b.Author }, { strconv.Itoa(b.Year) }</span>
+			</li>
+		}
+	</ul>
+}
+
+// #endregion list
+
+// #region page
+// bookPage shows one book.
+templ bookPage(b Book) {
+	<h1>{ b.Title }</h1>
+	<p>{ b.Author }, { strconv.Itoa(b.Year) }</p>
+	<p><a href="/">Back to the shelf</a></p>
+}
+
+// bookURL is the address of a book's page.
+func bookURL(b Book) templ.SafeURL {
+	return templ.URL("/books/" + strconv.FormatInt(b.ID, 10))
+}
+
+// #endregion page

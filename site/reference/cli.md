@@ -389,7 +389,7 @@ Options:
 print the version.
 
 ```text
-tenon v0.0.0
+tenon v0.5.0
 ```
 
 :::

@@ -41,6 +41,7 @@ jobs:
       - name: Examples and generated pages
         working-directory: site/code
         run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go vet ./...
           go test ./...
           go run ./gen -check

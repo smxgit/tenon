@@ -1,0 +1,37 @@
+# Base configuration of bookshelf, shared by every profile.
+# Profiles add application-<profile>.yaml; TENON_PROFILE selects them.
+log:
+  level: info
+
+## sqlite: The SQLite starter of Tenon: the pure Go driver modernc.org/sqlite (no cgo, cross-compilation keeps working) with the dialect package data needs.
+# datasource:
+#   # URL locates the database: postgres://..., mysql://..., sqlite:path. (required, secret)
+#   url:
+#   # Pool settings.
+#   max-open-conns: 10
+#   max-idle-conns: 10
+#   conn-max-lifetime: 30m
+#   conn-max-idle-time: 5m
+# data:
+#   # MigrateOnStart applies pending migrations when the application starts, before it serves.
+#   migrate-on-start: false
+
+## files: Stores the files an application receives or makes, in a public or a private zone, under keys the server chooses.
+# files:
+#   # Dir holds the public and private zones, created at startup.
+#   dir: data/files
+#   # PublicPath is where Tenon serves the public zone.
+#   public-path: /files
+#   # PublicURL is the base URL of public files when a CDN serves the public zone, such as https://cdn.example.com/files; URL uses it.
+#   public-url:
+#   # DownloadTimeout is how long sending one file may take, in place of server.write-timeout, which would cut large files.
+#   download-timeout: 30m
+
+## sse: Pushes updates to the pages people have open, with Server-Sent Events and htmx's hx-sse extension.
+# sse:
+#   # KeepAlive is the interval of the comment that keeps proxies and load balancers from closing an idle stream.
+#   keep-alive: 15s
+#   # MaxStreams is the most streams open at once on this instance; above, a new stream is refused with a 503.
+#   max-streams: 10000
+#   # MaxAge closes a stream after this time (give or take 10%): the client reconnects at once and goes through the route's access rule again, so a logout or a revoked right stops the events.
+#   max-age: 5m

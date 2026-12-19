@@ -16,6 +16,9 @@ hero:
       text: Démarrage rapide
       link: /fr/guide/quick-start
     - theme: alt
+      text: Tutoriel
+      link: /fr/tutorial/
+    - theme: alt
       text: GitHub
       link: https://github.com/smxgit/tenon
 

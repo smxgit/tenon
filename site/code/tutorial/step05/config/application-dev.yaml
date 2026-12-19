@@ -1,0 +1,14 @@
+# Local development: readable logs, plain HTTP on localhost:8080
+# (no server.tls.mode), management on localhost:9090.
+log:
+  format: text
+  level: debug
+
+# #region datasource
+# The database: a file next to the code, and the migrations applied when
+# the application starts.
+datasource:
+  url: sqlite:bookshelf.db
+data:
+  migrate-on-start: true
+# #endregion datasource
