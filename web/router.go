@@ -213,16 +213,8 @@ type holder interface {
 
 // heldBack returns the holder in the Unwrap chain of w, or nil.
 func heldBack(w http.ResponseWriter) holder {
-	for {
-		if h, ok := w.(holder); ok {
-			return h
-		}
-		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
-		if !ok {
-			return nil
-		}
-		w = u.Unwrap()
-	}
+	h, _ := below[holder](w)
+	return h
 }
 
 // startedWriter records whether the response started.

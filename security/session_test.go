@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"encoding/json/v2"
+	"github.com/smxgit/tenon/web"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -282,4 +283,27 @@ func FuzzRecord(f *testing.F) {
 			t.Fatalf("own output %s refused: %v", b, err)
 		}
 	})
+}
+
+// A response that sets the session cookie gets no ETag, so that a 304
+// never stands for it.
+func TestSessionNoETag(t *testing.T) {
+	rg := newRig(t, func(s *Session, w http.ResponseWriter) {
+		s.Set("user", "ada")
+		w.Write([]byte("hello"))
+	})
+	rg.h = func(h http.Handler) http.Handler {
+		mw, _ := Sessions(SessionOptions{
+			SessionConfig: SessionConfig{IdleTimeout: 2 * time.Hour, AbsoluteTimeout: 24 * time.Hour},
+			Store:         rg.store, Now: rg.clock.now,
+		})
+		return mw(web.ETag()(h))
+	}(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		SessionOf(r.Context()).Set("user", "ada")
+		w.Write([]byte("hello"))
+	}))
+	rec, c := rg.do("")
+	if c == nil || rec.Header().Get("ETag") != "" || rec.Body.String() != "hello" {
+		t.Errorf("cookie %v, ETag %q, body %q", c, rec.Header().Get("ETag"), rec.Body.String())
+	}
 }
