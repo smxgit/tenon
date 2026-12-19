@@ -138,8 +138,9 @@ type Enrolment struct {
 }
 
 // SetUpTOTP gives the logged-in account a new secret. A real application
-// keeps it aside until the user types a first code, to be sure the app
-// has it.
+// asks for the password (or the current code) before replacing one, and
+// keeps the new secret aside until the user types a first code, to be
+// sure the app has it.
 //
 //tenon:post /totp
 func (p *API) SetUpTOTP(ctx context.Context, _ web.NoInput) (Enrolment, error) {

@@ -20,6 +20,8 @@ tenon add sqlite   # ou pg, ou mysql
 
 <<< @/code/examples/database/config/application.yaml#datasource{yaml}
 
+<<< @/code/examples/database/config/application-dev.yaml#dev{yaml}
+
 | Base | `datasource.url` |
 | --- | --- |
 | SQLite | `sqlite:shop.db`, `sqlite:/var/lib/shop/shop.db` |
@@ -49,8 +51,10 @@ migrations/
 :::
 
 La table `tenon_migrations` enregistre ce qui a été appliqué ; chaque
-migration s'exécute dans une transaction, et un verrou empêche deux
-instances de migrer en même temps. Un fichier pour une seule base porte
+migration s'exécute dans une transaction (sur MySQL, les instructions
+DDL sont validées aussitôt : une migration qui échoue en cours de route
+laisse ses premiers changements), et un verrou empêche deux instances de
+migrer en même temps. Un fichier pour une seule base porte
 son nom : `0003_search.pg.up.sql`.
 
 | Pour | Lancez |

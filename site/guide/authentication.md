@@ -100,13 +100,16 @@ two requests:
 
 `FinishRegistration` checks the browser's answer and returns the
 `Passkey` to store with the account. At login, `BeginLogin` and
-`FinishLogin` do the same; `FinishLogin` returns the passkey, whose
-`UserHandle` names the account to pass to `SetUser`. The browser side is
+`FinishLogin` do the same; `FinishLogin` returns the passkey, to store
+again (its counter changes at each login), and its `UserHandle`, the
+user ID given at registration: find the account it belongs to, and log
+it in with `SetUser`. The browser side is
 a few lines of JavaScript, with `PublicKeyCredential.parseCreationOptionsFromJSON`
 and the credential's `toJSON()`.
 
-`RPID` is your domain (`shop.example.com`); passkeys made for it also
-work on its subdomains, and nowhere else.
+`RPID` is your domain (`shop.example.com`); passkeys made for it work
+nowhere else. `Origins` lists the exact origins allowed to use them,
+`https://` + `RPID` by default: add a subdomain there to accept it.
 
 ## Full code
 

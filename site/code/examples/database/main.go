@@ -64,7 +64,8 @@ type NewProduct struct {
 //tenon:post /products
 func (s *Shop) Create(ctx context.Context, in NewProduct) (Product, error) {
 	p := Product{Name: in.Name, PriceCents: in.PriceCents, Stock: in.Stock}
-	return p, s.products.Insert(ctx, &p)
+	err := s.products.Insert(ctx, &p)
+	return p, err
 }
 
 // PriceChange is the body of PUT /api/products/{id}/price: the version
@@ -194,8 +195,12 @@ func (s *Shop) Buy(ctx context.Context, in Purchase) (Order, error) {
 			return web.Conflict("not enough stock")
 		}
 		p.Stock -= in.Quantity
-		if err := s.products.Update(ctx, &p); err != nil {
-			return err // ErrConflict if another order changed the product meanwhile
+		err = s.products.Update(ctx, &p)
+		if errors.Is(err, data.ErrConflict) { // another order changed it meanwhile
+			return web.Conflict("the stock changed; try again")
+		}
+		if err != nil {
+			return err
 		}
 		s.db.AfterCommit(ctx, func() { s.sendReceipt(o.ID) }) // only once it is saved
 		return nil

@@ -19,6 +19,8 @@ tenon add sqlite   # or pg, or mysql
 
 <<< @/code/examples/database/config/application.yaml#datasource{yaml}
 
+<<< @/code/examples/database/config/application-dev.yaml#dev{yaml}
+
 | Database | `datasource.url` |
 | --- | --- |
 | SQLite | `sqlite:shop.db`, `sqlite:/var/lib/shop/shop.db` |
@@ -46,8 +48,9 @@ migrations/
 :::
 
 The table `tenon_migrations` records what was applied; each migration
-runs in a transaction, and a lock keeps two instances from migrating at
-once. A file for one database only carries its name:
+runs in a transaction (on MySQL, DDL statements commit at once: a
+migration that fails part way leaves its first changes), and a lock
+keeps two instances from migrating at once. A file for one database only carries its name:
 `0003_search.pg.up.sql`.
 
 | To | Run |

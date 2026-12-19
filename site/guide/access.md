@@ -2,7 +2,8 @@
 
 Every route says who may call it: anyone, a logged-in user, a role, or
 a rule of your own. A route that says nothing gets the application's
-default rule, and an application without one does not start. Rate
+default rule, and a route with no rule at all stops the application
+from starting. Rate
 limits slow down whoever repeats a failing action.
 
 ## Rules, from the application to the route
@@ -30,9 +31,9 @@ The roles are those of `security.User`, given at login (`Account.Roles`
 with `security.Auth`). A rule runs before the handler and before the
 input is read: a refused request costs nothing more.
 
-For a page, a 401 shows the error page, inside the layout. To send
-visitors to the login form instead, give the routes an
-[error view](./errors) that answers `web.Redirect("/login")` for a 401.
+For a page, a 401 shows the error page, inside the layout. Give the
+routes an [error view](./errors) that shows a link to the login form
+for a 401.
 
 ## A rule of your own
 

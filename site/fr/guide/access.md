@@ -2,8 +2,8 @@
 
 Chaque route dit qui peut l'appeler : tout le monde, un utilisateur
 connecté, un rôle, ou une règle à vous. Une route qui ne dit rien reçoit
-la règle par défaut de l'application, et une application qui n'en a pas
-ne démarre pas. Les limites ralentissent qui répète une action qui
+la règle par défaut de l'application, et une route sans aucune règle
+empêche l'application de démarrer. Les limites ralentissent qui répète une action qui
 échoue.
 
 ## Les règles, de l'application à la route
@@ -33,9 +33,8 @@ handler et avant la lecture de l'entrée : une requête refusée ne coûte
 rien de plus.
 
 Pour une page, un 401 affiche la page d'erreur, dans la mise en page.
-Pour envoyer plutôt les visiteurs vers le formulaire de connexion,
-donnez aux routes une [vue d'erreur](./errors) qui répond
-`web.Redirect("/login")` pour un 401.
+Donnez aux routes une [vue d'erreur](./errors) qui affiche un lien vers
+le formulaire de connexion pour un 401.
 
 ## Une règle à vous
 

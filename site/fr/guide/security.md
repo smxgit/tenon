@@ -52,8 +52,9 @@ n'envoie aucune politique.
 Une page d'un autre site peut faire envoyer à votre application un
 formulaire par le navigateur de votre visiteur, avec ses cookies (CSRF).
 Tenon refuse un `POST`, `PUT`, `PATCH` ou `DELETE` que le navigateur
-marque comme venant d'un autre site (`Sec-Fetch-Site`, ou `Origin` pour
-les navigateurs anciens), avec un 403 :
+marque comme venant d'une autre origine, un sous-domaine voisin compris
+(`Sec-Fetch-Site`, ou `Origin` pour les navigateurs anciens), avec un
+403 :
 
 | Requête | Réponse |
 | --- | --- |

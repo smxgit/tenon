@@ -106,14 +106,19 @@ connexion prend deux requêtes :
 
 `FinishRegistration` vérifie la réponse du navigateur et renvoie la
 `Passkey` à garder avec le compte. À la connexion, `BeginLogin` et
-`FinishLogin` font de même ; `FinishLogin` renvoie la passkey, dont le
-`UserHandle` désigne le compte à passer à `SetUser`. Le côté navigateur
+`FinishLogin` font de même ; `FinishLogin` renvoie la passkey, à garder
+de nouveau (son compteur change à chaque connexion), et son
+`UserHandle`, l'identifiant d'utilisateur donné à l'enregistrement :
+retrouvez le compte auquel il appartient, et connectez-le avec
+`SetUser`. Le côté navigateur
 tient en quelques lignes de JavaScript, avec
 `PublicKeyCredential.parseCreationOptionsFromJSON` et le `toJSON()` de la
 réponse.
 
 `RPID` est votre domaine (`shop.example.com`) ; les passkeys créées pour
-lui fonctionnent aussi sur ses sous-domaines, et nulle part ailleurs.
+lui ne fonctionnent nulle part ailleurs. `Origins` liste les origines
+exactes autorisées à s'en servir, `https://` + `RPID` par défaut :
+ajoutez-y un sous-domaine pour l'accepter.
 
 ## Code complet
 

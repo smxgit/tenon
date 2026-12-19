@@ -31,12 +31,16 @@ func wire(a *tenon.App) error {
 
 	coupons := &Coupons{failures: security.NewLimiter(3, time.Second, time.Minute, 10*time.Minute)}
 	a.POST("/api/coupons/check", coupons.Check, web.Public())
-
-	a.POST("/demo-login", demoLogin, web.Public())
-	return nil
+	return wireDemo(a)
 }
 
 // #endregion wire
+
+// wireDemo adds a login for anyone, for the example's tests only.
+func wireDemo(a *tenon.App) error {
+	a.POST("/demo-login", demoLogin, web.Public()) // never in an application
+	return nil
+}
 
 // #region rule
 // OwnerOrAdmin lets a user read their own orders, and an admin anyone's.

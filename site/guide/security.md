@@ -51,7 +51,8 @@ no policy.
 A page of another site can make your visitor's browser post a form to
 your application, with their cookies (CSRF). Tenon refuses a `POST`,
 `PUT`, `PATCH` or `DELETE` that the browser marks as coming from another
-site (`Sec-Fetch-Site`, or `Origin` for older browsers), with a 403:
+origin, a sibling subdomain included (`Sec-Fetch-Site`, or `Origin` for
+older browsers), with a 403:
 
 | Request | Answer |
 | --- | --- |
