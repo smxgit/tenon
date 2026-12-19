@@ -303,7 +303,40 @@ func (g *generator) fieldDoc(f *types.Var) string {
 			return text
 		}
 	}
-	return ""
+	return g.fieldDocFromSource(g.fset.Position(pos))
+}
+
+// fieldDocFromSource finds the doc comment of the field declared at p in
+// a package the importer type-checked without comments, such as a struct
+// of another package embedded in a configuration struct.
+func (g *generator) fieldDocFromSource(p token.Position) string {
+	if p.Filename == "" {
+		return ""
+	}
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, p.Filename, nil, parser.ParseComments)
+	if err != nil {
+		return ""
+	}
+	var text string
+	ast.Inspect(file, func(n ast.Node) bool {
+		fld, ok := n.(*ast.Field)
+		if !ok || text != "" {
+			return text == ""
+		}
+		for _, id := range fld.Names {
+			if q := fset.Position(id.Pos()); q.Line == p.Line && q.Column == p.Column {
+				if fld.Doc != nil {
+					text = strings.TrimSpace(fld.Doc.Text())
+				} else if fld.Comment != nil {
+					text = strings.TrimSpace(fld.Comment.Text())
+				}
+				return false
+			}
+		}
+		return true
+	})
+	return text
 }
 
 // isText reports a type bound from its text form (a TextUnmarshaler).

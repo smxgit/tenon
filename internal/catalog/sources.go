@@ -78,7 +78,7 @@ var sources = []source{
 		Example: "ExampleNew",
 	},
 	{Name: "security", Category: "security", Dir: ".", Subject: "securityConfig", Config: []configRef{{".", "securityConfig", "security"}}},
-	{Name: "server", Category: "web", Dir: "server", Config: []configRef{{"server", "Config", "server"}}},
+	{Name: "server", Category: "web", Dir: "server", Config: []configRef{{"server", "Config", "server"}, {".", "shutdownConfig", "server.shutdown"}}},
 	{Name: "site", Category: "web", Dir: ".", Subject: "siteConfig", Config: []configRef{{".", "siteConfig", "web"}, {".", "webConfig", "server"}, {"web", "CompressionConfig", "server.compression"}}},
 	{
 		Name: "acme", Category: "web", Dir: "server", Subject: "ACMEConfig", Wiring: Wiring{Kind: ConfigOnly},

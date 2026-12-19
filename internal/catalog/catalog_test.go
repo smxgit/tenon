@@ -201,3 +201,21 @@ func TestCatalogCache(t *testing.T) {
 		t.Errorf("entry = %+v", e)
 	}
 }
+
+// Keys from a struct of another package keep their doc, and the
+// server.shutdown section is listed.
+func TestKeysDocAcrossPackages(t *testing.T) {
+	sec, _ := Lookup("security")
+	for _, k := range sec.Keys {
+		if k.Doc == "" {
+			t.Errorf("security key %s has no doc", k.Path)
+		}
+	}
+	server, _ := Lookup("server")
+	if k := key(t, server, "server.shutdown.drain-delay"); k.Type != "duration" || k.Default != "0s" || k.Doc == "" {
+		t.Errorf("drain-delay = %+v", k)
+	}
+	if k := key(t, server, "server.shutdown.timeout"); k.Default != "30s" {
+		t.Errorf("timeout = %+v", k)
+	}
+}
