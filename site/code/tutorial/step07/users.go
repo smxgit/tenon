@@ -16,7 +16,7 @@ import (
 // User is an account: a row of the table users. The password is never
 // stored, only a hash of it.
 type User struct {
-	ID           int64     `db:",pk"`
+	ID           int64 `db:",pk"`
 	Email        string
 	PasswordHash string
 	CreatedAt    time.Time `db:",created"`

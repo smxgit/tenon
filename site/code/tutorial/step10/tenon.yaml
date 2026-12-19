@@ -1,0 +1,11 @@
+# What tenon build and tenon release make of the application.
+build:
+  # tenon build fails when the binary grows past this size.
+  max-size: 40MB
+  # tenon release builds for these platforms.
+  targets: [linux/amd64, linux/arm64]
+  outputs:
+    # A container image, for docker or podman, with a non-root user.
+    image:
+      repository: registry.example.com/bookshelf
+      platforms: [linux/amd64, linux/arm64]

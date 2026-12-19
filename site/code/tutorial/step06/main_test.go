@@ -26,7 +26,7 @@ func start(t *testing.T) string {
 		done <- tenon.RunContext(ctx, wire,
 			tenon.Embed(assets),
 			tenon.WithConfig(config.Options{
-				Env:        []string{"TENON_PROFILE=dev"},
+				Env: []string{"TENON_PROFILE=dev"},
 				Args: []string{"--server.addr=127.0.0.1:0", "--management.addr=127.0.0.1:0",
 					"--datasource.url=sqlite:" + filepath.Join(t.TempDir(), "test.db")},
 				SecretDirs: []string{},

@@ -3,6 +3,7 @@
 package tutorialtest
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"io"
@@ -25,6 +26,13 @@ import (
 // the application when the test ends.
 func Start(t testing.TB, wire func(*tenon.App) error, assets fs.FS, keys ...string) string {
 	t.Helper()
+	return StartEnv(t, wire, assets, []string{"TENON_PROFILE=dev"}, keys...)
+}
+
+// StartEnv is Start with env as the environment, such as the variables a
+// container gives: TENON_PROFILE=prod, TENON_DATASOURCE_URL=….
+func StartEnv(t testing.TB, wire func(*tenon.App) error, assets fs.FS, env []string, keys ...string) string {
+	t.Helper()
 	args := []string{"--server.addr=127.0.0.1:0", "--management.addr=127.0.0.1:0"}
 	for _, k := range keys {
 		args = append(args, "--"+k)
@@ -36,7 +44,7 @@ func Start(t testing.TB, wire func(*tenon.App) error, assets fs.FS, keys ...stri
 		done <- tenon.RunContext(ctx, wire,
 			tenon.Embed(assets),
 			tenon.WithConfig(config.Options{
-				Env:        []string{"TENON_PROFILE=dev"},
+				Env:        env,
 				Args:       args,
 				SecretDirs: []string{},
 			}),
@@ -172,4 +180,36 @@ func (b *Browser) Response(t testing.TB, url string) (*http.Response, []byte) {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	return resp, body
+}
+
+// Stream opens url, an event stream, with the browser's cookies, and
+// returns its lines as they come; the stream closes when the test ends.
+func (b *Browser) Stream(t testing.TB, url string) <-chan string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := b.client.Do(req)
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 {
+		cancel()
+		resp.Body.Close()
+		t.Fatalf("GET %s = %d", url, resp.StatusCode)
+	}
+	lines := make(chan string, 64)
+	go func() {
+		defer close(lines)
+		s := bufio.NewScanner(resp.Body)
+		for s.Scan() {
+			lines <- s.Text()
+		}
+	}()
+	t.Cleanup(func() { cancel(); resp.Body.Close() })
+	return lines
 }

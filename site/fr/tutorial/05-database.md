@@ -32,8 +32,10 @@ La base a besoin d'une adresse. Sur votre ordinateur, mettez-la dans
 `sqlite:bookshelf.db` est un fichier `bookshelf.db` dans le dossier où
 le programme tourne. `migrate-on-start` crée ou met à jour les tables au
 démarrage, ce qui convient sur votre ordinateur ; en production, les
-migrations sont une étape du déploiement (étape 10). Ajoutez
-`*.db` au `.gitignore`, pour ne pas enregistrer ce fichier dans Git.
+migrations sont une étape du déploiement ([étape 10](./10-ship)). Ajoutez
+`*.db`, `*.db-shm` et `*.db-wal` au `.gitignore`, pour ne pas enregistrer
+dans Git la base, ni les deux fichiers que SQLite écrit à côté pendant
+qu'il travaille.
 
 ## La table
 

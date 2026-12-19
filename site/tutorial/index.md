@@ -36,5 +36,5 @@ does not work, compare your files with it.
 6. [htmx: update part of a page](./06-htmx)
 7. [Accounts: sessions, login, access rules](./07-accounts)
 8. [Uploads: a book cover](./08-covers)
-9. Realtime: other people see a new book appear
-10. Tests, build, and deployment in a container
+9. [Realtime: other people see a new book appear](./09-realtime)
+10. [Tests, build, and deployment in a container](./10-ship)

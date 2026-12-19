@@ -30,8 +30,9 @@ The database needs an address. On your computer, put it in
 `sqlite:bookshelf.db` is a file `bookshelf.db` in the folder where the
 program runs. `migrate-on-start` creates or updates the tables at start,
 which is right on your computer; in production, migrations are a step of
-the deployment (step 10). Add `*.db` to `.gitignore`, so the
-file is not committed.
+the deployment ([step 10](./10-ship)). Add `*.db`, `*.db-shm` and `*.db-wal`
+to `.gitignore`, so that the database, and the two files SQLite writes
+next to it while it works, are not committed.
 
 ## The table
 
