@@ -1,0 +1,10 @@
+datasource:
+  url: sqlite:shop.db
+# #region config
+jobs:
+  queues: {default: 10, mail: 2} # workers per queue
+  max-attempts: 10 # then the job fails for good
+  backoff: {base: 15s, max: 6h} # 15s, 30s, 1m… up to 6h between attempts
+  timeout: 5m # the deadline of each run
+  timezone: Europe/Paris # the zone of the schedules
+# #endregion config

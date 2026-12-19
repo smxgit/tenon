@@ -1,0 +1,10 @@
+# #region config
+mail:
+  from: "Corner shop <shop@example.com>"
+  smtp:
+    host: smtp.example.com # port 587 and STARTTLS by default
+    username: shop@example.com
+    # password: from TENON_MAIL_SMTP_PASSWORD or a secret file
+  theme:
+    color: "#0f766e" # buttons and links
+# #endregion config

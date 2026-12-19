@@ -93,7 +93,6 @@ The local CA signs the certificates of server.tls.mode local. It can only
 sign for localhost, .test, .internal, .lan, home.arpa, private addresses,
 and the domains given with -domain when it is created.
 Firefox and Java keep their own trust stores: add rootCA.pem there by hand.
-tenon: unknown cert command "-h"
 ```
 
 ## tenon ci
@@ -218,7 +217,6 @@ Options:
     	the directory of the application's main package (default ".")
   -table string
     	the table name (default: the snake_case plural of the name)
-tenon: tenon gen: the only kind is "resource"
 ```
 
 ## tenon generate
@@ -387,9 +385,5 @@ Options:
 ## tenon version
 
 print the version.
-
-```text
-tenon v0.5.0
-```
 
 :::

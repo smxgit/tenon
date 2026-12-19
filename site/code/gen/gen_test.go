@@ -83,6 +83,11 @@ func TestCLIReference(t *testing.T) {
 	if !strings.Contains(p, "Usage: tenon new app [options]") || !strings.Contains(p, "create a new application") {
 		t.Errorf("cli.md:\n%s", p)
 	}
+	// tenon version prints the version of the binary gen built, which
+	// is not Tenon's: the page keeps the purpose only.
+	if v := p[ver:]; strings.Contains(v, "```") {
+		t.Errorf("version section:\n%s", v)
+	}
 }
 
 func TestStubs(t *testing.T) {
