@@ -30,8 +30,8 @@ does not work, compare your files with it.
 
 1. [Create the project](./01-create)
 2. [A first page and a layout](./02-first-page)
-3. Routes and typed handlers
-4. A form, validation, errors shown in the page
+3. [Routes and typed handlers](./03-routes)
+4. [A form, validation, errors shown in the page](./04-form)
 5. A database: migration, entity, generated repository
 6. htmx: update part of a page
 7. Accounts: sessions, login, access rules

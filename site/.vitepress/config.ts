@@ -6,7 +6,7 @@ const base = '/tenon/'
 const repo = 'https://github.com/smxgit/tenon'
 
 // The tutorial's steps, in order: tutorial/NN-<name>.md.
-const steps = ['create', 'first-page']
+const steps = ['create', 'first-page', 'routes', 'form']
 
 function sidebar(prefix: string, t: Record<string, string>): DefaultTheme.Sidebar {
   return [
@@ -42,6 +42,7 @@ const en = {
   modules: 'Modules', cli: 'The tenon command', guide: 'Guide',
   tutorial: 'Tutorial', tutorialIntro: 'A shared bookshelf',
   create: 'Create the project', 'first-page': 'A first page and a layout',
+  routes: 'Routes and typed handlers', form: 'A form and validation',
 }
 
 const fr = {
@@ -50,6 +51,7 @@ const fr = {
   modules: 'Modules', cli: 'La commande tenon', guide: 'Guide',
   tutorial: 'Tutoriel', tutorialIntro: 'Une bibliothèque partagée',
   create: 'Créer le projet', 'first-page': 'Une première page et une mise en page',
+  routes: 'Les routes et les handlers typés', form: 'Un formulaire et la validation',
 }
 
 // regionMarker matches the lines that delimit a region of an example

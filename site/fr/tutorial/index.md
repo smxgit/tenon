@@ -36,8 +36,8 @@ commentaires), comme le code de toute la documentation.
 
 1. [Créer le projet](./01-create)
 2. [Une première page et une mise en page](./02-first-page)
-3. Les routes et les handlers typés
-4. Un formulaire, la validation, les erreurs dans la page
+3. [Les routes et les handlers typés](./03-routes)
+4. [Un formulaire, la validation, les erreurs dans la page](./04-form)
 5. Une base de données : migration, entité, dépôt généré
 6. htmx : mettre à jour une partie de la page
 7. Les comptes : sessions, connexion, règles d'accès
