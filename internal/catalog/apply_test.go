@@ -531,3 +531,26 @@ func TestApplyAfterErrorView(t *testing.T) {
 		}
 	}
 }
+
+// Every router default must come before the first route, whatever its
+// form: a.Layout or a.Access after a.Database, or a router held in a
+// variable.
+func TestApplyAfterRouterDefaults(t *testing.T) {
+	for name, body := range map[string]string{
+		"layout after database": "\tdb := a.Database(sqlite.Driver())\n\ta.Layout(layout)\n\ta.Access(web.Public())\n",
+		"router variable":       "\tdb := a.Database(sqlite.Driver())\n\tr := a.Router()\n\tr.ErrorView(errorPage)\n\tr.SetLayout(layout)\n",
+	} {
+		src := strings.Replace(errorViewMain, "\ta.Access(web.Public())\n\ta.Layout(layout)\n\tdb := a.Database(sqlite.Driver())\n\ta.Router().ErrorView(errorPage)\n", body, 1)
+		if src == errorViewMain {
+			t.Fatal("replacement failed")
+		}
+		r, err := Apply(Project{"main.go": []byte(src)}, ".", mustLookup(t, "jobs"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := string(change(t, r, "main.go").New)
+		if !strings.Contains(m, "\ta.Install(jobs.Module(db))\n\ta.Page(\"/\", home())\n") {
+			t.Errorf("%s: main.go =\n%s", name, m)
+		}
+	}
+}

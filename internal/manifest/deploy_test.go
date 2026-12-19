@@ -152,6 +152,12 @@ func TestDeployShutdownAndProbes(t *testing.T) {
 			t.Errorf("%s:\n%s", name, dep)
 		}
 	}
+	if c := string(files["compose.yaml"]); !strings.Contains(c, "    stop_grace_period: 70s\n") {
+		t.Errorf("compose:\n%s", c)
+	}
+	if l := string(files["launchd/com.github.acme.shop.plist"]); !strings.Contains(l, "<key>ExitTimeOut</key>\n\t<integer>70</integer>") {
+		t.Errorf("launchd:\n%s", l)
+	}
 	if u := string(files["systemd/shop.service"]); !strings.Contains(u, "TimeoutStopSec=70\n") {
 		t.Errorf("systemd:\n%s", u)
 	}

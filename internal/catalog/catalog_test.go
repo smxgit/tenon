@@ -232,3 +232,11 @@ func TestDescriptionKeepsCode(t *testing.T) {
 		t.Errorf("blank lines: %q", m.Description)
 	}
 }
+
+// Code nested inside a code block keeps its own indentation.
+func TestDescriptionKeepsNestedIndent(t *testing.T) {
+	s, _ := Lookup("sse")
+	if !strings.Contains(s.Description, "\n\t\tu, _ := security.CurrentUser(ctx)\n") {
+		t.Errorf("sse description = %q", s.Description)
+	}
+}

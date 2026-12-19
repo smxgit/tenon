@@ -141,7 +141,7 @@ func description(text, first string) string {
 			if len(para) > 0 {
 				flush()
 			}
-			code = append(code, "\t"+strings.TrimLeft(line, " \t"))
+			code = append(code, "\t"+line[1:]) // one indentation unit becomes a tab
 		default:
 			if len(code) > 0 {
 				flush()
