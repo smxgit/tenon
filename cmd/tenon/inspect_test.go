@@ -65,3 +65,24 @@ func TestPrintMigrations(t *testing.T) {
 		t.Errorf("up/down: %q", out.String())
 	}
 }
+
+// Inspection runs on a developer's machine: without a profile given or
+// set, it uses dev, so that a fresh application's dev settings apply.
+func TestInspectProfile(t *testing.T) {
+	for _, tt := range []struct{ flag, env, want string }{
+		{"", "", "dev"},
+		{"", "prod", ""},
+		{"prod", "", "prod"},
+		{"prod", "staging", "prod"},
+	} {
+		getenv := func(k string) string {
+			if k == "TENON_PROFILE" {
+				return tt.env
+			}
+			return ""
+		}
+		if got := inspectProfile(tt.flag, getenv); got != tt.want {
+			t.Errorf("inspectProfile(%q) with TENON_PROFILE=%q = %q, want %q", tt.flag, tt.env, got, tt.want)
+		}
+	}
+}
