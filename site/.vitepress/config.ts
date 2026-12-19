@@ -13,7 +13,7 @@ const essentials = ['app', 'configuration', 'routing', 'pages', 'json-api', 'err
 
 // The Go for Tenon pages, in order: go/<name>.md.
 // The Security and Data guide pages, in order.
-const securityPages = ['security', 'authentication']
+const securityPages = ['security', 'authentication', 'access']
 const dataPages: string[] = []
 
 const goPages = ['modules', 'errors', 'context', 'interfaces', 'generics', 'struct-tags', 'tests']
