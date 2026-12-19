@@ -1,0 +1,6 @@
+# #region datasource
+datasource:
+  url: sqlite:shop.db # a file next to the binary
+data:
+  migrate-on-start: true # apply new migrations at each start
+# #endregion datasource
