@@ -28,6 +28,10 @@ starting any task, and never change that file unless asked.
 - Zero-dependency check: `go list -m all` in the root module prints only the module itself.
 - Starters and `examples/crud` are separate modules: run vet and tests in each
   (`for m in starters/* examples/crud; do (cd $m && go test -race ./...); done`).
+- Documentation site (`site/`, VitePress): its examples and generator are a
+  separate module (`cd site/code && go vet ./... && go test ./... && go run ./gen -check`;
+  `go run ./gen` after a change in the catalog or the CLI, or a new page);
+  `cd site && npm ci && npm run build` checks the pages and their links.
 - SQL tests: `compose.yaml` (the user starts it), then `TENON_TEST_PG_URL` and
   `TENON_TEST_MYSQL_URL`; the example takes `TENON_TEST_DB=sqlite|pg|mysql`.
   Registry tests (`internal/oci`, `tenon release --push`) take
